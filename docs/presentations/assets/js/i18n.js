@@ -490,7 +490,7 @@
       tip_exe_scoring:
         'Per-session quality scoring tracking delegations, corrections and proactive hits. Compares scores automatically and alerts on >15% regression or anomalies.',
       tip_exe_security:
-        'Pre-input scanning of every prompt, audit pipeline (JSONL logs with query/archive/prune), policy enforcement and guardrails. Governed by 76+ normatives.',
+        'Pre-input scanning of every prompt, audit pipeline (JSONL logs with query/archive/prune), policy enforcement and guardrails. Governed by 80+ normatives.',
       tip_exe_state:
         'Checkpoint, snapshot and rollback with dry-run validation. Checkpoints auto-create at session start; rollback restores state safely from the last good checkpoint.',
       tip_exe_tracing:
@@ -556,7 +556,7 @@
       tip_patterns_docs:
         'Cognitive load reduction and progressive disclosure in technical documentation.',
       // ── autonomy.html (contenido — 2026-09-23) ──
-      aut_badge: '✦ v4.5.0 — Autonomous Executive Layer',
+      aut_badge: '✦ v4.8.0 — Autonomous Executive Layer',
       aut_title: 'Autonomous Systems',
       aut_lead:
         'The Autonomous Executive Layer coordinates 12 interconnected executive systems operating in a continuous Detection → Evaluation → Decision → Execution → Verification → Learning cycle — enabling 100% autonomous operation with human oversight at critical decision points.',
@@ -788,7 +788,7 @@
       nav_arch: 'Arq',
       nav_autonomy: 'Autonomía',
       // ── autonomy.html (contenido — 2026-09-23) ──
-      aut_badge: '✦ v4.5.0 — Capa Ejecutiva Autónoma',
+      aut_badge: '✦ v4.8.0 — Capa Ejecutiva Autónoma',
       aut_title: 'Sistemas Autónomos',
       aut_lead:
         'La Capa Ejecutiva Autónoma coordina 12 sistemas ejecutivos interconectados que operan en un ciclo continuo Detección → Evaluación → Decisión → Ejecución → Verificación → Aprendizaje — habilitando operación 100% autónoma con supervisión humana en los puntos de decisión críticos.',
@@ -1560,7 +1560,7 @@
       nav_arch: 'Arq',
       nav_autonomy: 'Autonomia',
       // ── autonomy.html (conteúdo — 2026-09-23) ──
-      aut_badge: '✦ v4.5.0 — Camada Executiva Autônoma',
+      aut_badge: '✦ v4.8.0 — Camada Executiva Autônoma',
       aut_title: 'Sistemas Autônomos',
       aut_lead:
         'A Camada Executiva Autônoma coordena 12 sistemas executivos interconectados operando em um ciclo contínuo Detecção → Avaliação → Decisão → Execução → Verificação → Aprendizado — habilitando operação 100% autônoma com supervisão humana nos pontos críticos de decisão.',

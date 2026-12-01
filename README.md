@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.5.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.8.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -13,7 +13,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.5.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.8.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -48,30 +48,34 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.5.0
+## Inventario y novedades de la versión 4.8.0
 
 El inventario del stack se genera desde la configuración viva, no desde cifras escritas a mano
-(`npm run stack:facts`, snapshot del 2026-11-21):
+(`npm run stack:facts`, snapshot del 2026-12-01):
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.5.0                             |
+| Versión del paquete   | 4.8.0                             |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
-| Comandos npm          | 712                               |
+| Comandos npm          | 727                               |
 
-Novedades incorporadas en 4.5.0:
+Novedades incorporadas en 4.8.0:
 
-- **Puente MCP a demanda** — los servidores MCP se invocan por necesidad en lugar de precargarse en
-  cada turno (`npm run mcp:on-demand`, `npm run mcp:suggest`, `npm run mcp:probe`).
-- **Cuarto eje de verificación MCP** — preflight declarativo y sonda real que separa _declarado /
-  alcanzable / descubrible / operable_ (`config/mcp-registry.json`, `config/mcp-demand-map.json`).
-- **Gate de módulos huérfanos** — verificación de que cada módulo del workspace tiene consumidor
-  (`npm run orphans:check`).
-- **Gate de mutación en pre-release** — umbral de mutation score exigido antes de publicar
-  (`npm run safety:mutation-scorer`).
-- **Watcher de ventanas fantasma** — captura forense de procesos persistidos sin consumidor.
+- **Gestión de caché por capas** — política `NORM-CACHE-001`; el puente MCP gana un cache read-only
+  de key exacta, deny-by-default, con métricas visibles en `npm run mcp:usage`.
+- **Ruteo de modelos con liveness real** — router y cadenas de fallback alineados a la matriz
+  medida; los defaults locales quedan como último recurso explícito y la evidencia de inferencia no
+  se cruza entre providers.
+- **Política de errores ejecutable** — ratchet de catch silencioso (`npm run errors:check`) y
+  `json-io` como lector JSON de disco con contratos explícitos.
+- **Publicación con verificación de lectura remota** — el recibo de publicación es el árbol que el
+  remoto sirve (`release:manual` construye el instalador NSIS cuando está disponible).
+- **Homologación visual verificada** — las 17 aplicaciones nativas homologadas y 22 superficies en
+  verde con capturas renderizadas y gate del registro único (`npm run visual:sweep`).
+- **Deuda técnica a la baja** — knip ratchet 801→585, secret-scan sin falsos positivos de contexto y
+  persistencia operativa de malabis en SQLite propia (`malabis.db`).
 
 ---
 
@@ -129,8 +133,8 @@ Linux.
 
 ### Instalador para Windows
 
-Descargue **Gentle-Vanguard-Setup-4.5.0.exe** y su archivo de comprobación `.sha256` desde el
-[Release oficial v4.5.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.5.0).
+Descargue **Gentle-Vanguard-Setup-4.8.0.exe** y su archivo de comprobación `.sha256` desde el
+[Release oficial v4.8.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.8.0).
 
 El instalador es un preparador de entorno (bootstrapper) de código abierto; no incluye binarios
 firmados comercialmente, por lo que Windows SmartScreen puede solicitar confirmación al ejecutar.
@@ -138,8 +142,8 @@ firmados comercialmente, por lo que Windows SmartScreen puede solicitar confirma
 Para verificar la integridad del archivo antes de instalar:
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.5.0.exe -Algorithm SHA256
-# Suma esperada: 8ba6acc00a04f6d1b92817ace063707a49e451eb64ced928a973c5a545152c87
+Get-FileHash .\Gentle-Vanguard-Setup-4.8.0.exe -Algorithm SHA256
+# Suma esperada: 024c6767882f578b9bad767a5eed6d9fbfbc75d42611ae41e29d8648ff9d2fb7
 ```
 
 ### Instalación desde el código fuente
