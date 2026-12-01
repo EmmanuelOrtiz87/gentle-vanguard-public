@@ -216,8 +216,15 @@ export function readZcodeRollout(sinceCompletedMs = 0): {
       if (!u || ((u.inputTokens ?? 0) === 0 && (u.outputTokens ?? 0) === 0)) continue;
       // El id de sesión cae al nombre del archivo: usar la ruta completa metía
       // una ruta de Windows como session_id (y como nombre de carpeta).
+      // `model-io-no-session.jsonl` no identifica sesión: agruparlo TODO bajo
+      // un solo id acumula días de uso en una sesión ficticia eterna. Se usa un
+      // bucket diario honesto (declarado, no una sesión fabricada).
+      const fromFile = basename(file).replace(/^model-io-|\.jsonl$/g, '');
       const sessionId =
-        r.sessionId || basename(file).replace(/^model-io-|\.jsonl$/g, '') || 'zcode-unknown';
+        r.sessionId ||
+        (fromFile && fromFile !== 'no-session'
+          ? fromFile
+          : `zcode-nosession-${new Date(completed).toISOString().slice(0, 10)}`);
       const model = r.model?.modelId || 'unknown';
       const { agent, agentName } = classifyZcodeAgent(r);
       txns.push({

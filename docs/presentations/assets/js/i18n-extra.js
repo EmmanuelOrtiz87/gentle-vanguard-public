@@ -11,7 +11,10 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
   const extra = {
     en: {
       presence_hero_lead: 'Local-first AI orchestration · automation with verification',
-      presence_skills: 'Indexed skills', presence_agents: 'OpenCode agents', presence_nexus: 'Nexus · local', presence_migrations: 'Migrations',
+      presence_skills: 'Indexed skills',
+      presence_agents: 'OpenCode agents',
+      presence_nexus: 'Nexus · local',
+      presence_migrations: 'Migrations',
       presentation_evidence_note:
         'Quantified or capability claims on this page (counts, percentages, PASS scores) are historical or illustrative, not current verification. Check dated evidence and run the referenced command before relying on them as current.',
       /* Nav */
@@ -82,7 +85,7 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
       /* index.html — book cards */
       c_index_118: '💻 Commands & CLI',
       c_index_119:
-        '718 npm scripts cataloged in 12 categories — session, tokens, security, research and more, searchable and copyable',
+        '727 npm scripts cataloged in 12 categories — session, tokens, security, research and more, searchable and copyable',
       c_index_120: '🔤 Glossary & Index',
       c_index_121:
         '280 alphabetical stack terms with A-Z navigation — acronyms, concepts, tools, standards and nomenclatures',
@@ -92,7 +95,10 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
     },
     es: {
       presence_hero_lead: 'Orquestación de IA local-first · automatización con verificaciones',
-      presence_skills: 'Skills indexadas', presence_agents: 'Agentes OpenCode', presence_nexus: 'Nexus · local', presence_migrations: 'Migraciones',
+      presence_skills: 'Skills indexadas',
+      presence_agents: 'Agentes OpenCode',
+      presence_nexus: 'Nexus · local',
+      presence_migrations: 'Migraciones',
       presentation_evidence_note:
         'Las afirmaciones cuantificadas o de capacidad de esta página (conteos, porcentajes, resultados PASS) son históricas o ilustrativas; no verifican el estado actual. Consulta evidencia fechada y ejecuta el comando indicado antes de tratarlas como vigentes.',
       /* Nav */
@@ -163,7 +169,7 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
       /* index.html — book cards */
       c_index_118: '💻 Comandos y CLI',
       c_index_119:
-        'Más de 660 scripts npm catalogados en 12 categorías — sesión, tokens, seguridad, investigación y más, buscables y copiables',
+        'Más de 727 scripts npm catalogados en 12 categorías — sesión, tokens, seguridad, investigación y más, buscables y copiables',
       c_index_120: '🔤 Glosario e Índice',
       c_index_121:
         '280 términos alfabéticos del stack con navegación A-Z — siglas, conceptos, herramientas, estándares y nomenclaturas',
@@ -173,7 +179,10 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
     },
     'pt-BR': {
       presence_hero_lead: 'Orquestração de IA local-first · automação com verificação',
-      presence_skills: 'Skills indexadas', presence_agents: 'Agentes OpenCode', presence_nexus: 'Nexus · local', presence_migrations: 'Migrações',
+      presence_skills: 'Skills indexadas',
+      presence_agents: 'Agentes OpenCode',
+      presence_nexus: 'Nexus · local',
+      presence_migrations: 'Migrações',
       presentation_evidence_note:
         'Afirmações quantitativas ou de capacidade nesta página (contagens, percentuais e resultados PASS) são históricas ou ilustrativas, não uma verificação atual. Consulte evidências datadas e execute o comando indicado antes de tratá-las como atuais.',
       /* Nav */
@@ -244,7 +253,7 @@ window.__GV_CONTENT = window.__GV_CONTENT || {};
       /* index.html — book cards */
       c_index_118: '💻 Comandos e CLI',
       c_index_119:
-        'Mais de 660 scripts npm catalogados em 12 categorias — sessão, tokens, segurança, pesquisa e mais, pesquisáveis e copiáveis',
+        'Mais de 727 scripts npm catalogados em 12 categorias — sessão, tokens, segurança, pesquisa e mais, pesquisáveis e copiáveis',
       c_index_120: '🔤 Glossário e Índice',
       c_index_121:
         '280 termos alfabéticos da stack com navegação A-Z — siglas, conceitos, ferramentas, padrões e nomenclaturas',
