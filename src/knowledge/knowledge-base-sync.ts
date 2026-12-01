@@ -24,6 +24,7 @@ import { runSync } from '../core/run-command.js';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { buildSessionSummaryParts } from './kb-session-summary.js';
+import { curateInbox, type CurateReport } from './kb-curate.js';
 
 function findRoot(dir: string): string {
   let current = resolve(dir);
@@ -433,6 +434,7 @@ async function main(): Promise<void> {
     export?: { exported: number; errors: string[] };
     import?: { imported: number; skipped: number; errors: string[] };
     summary?: { path?: string; error?: string };
+    curate?: CurateReport;
   } = {};
 
   switch (opts.mode) {
@@ -450,6 +452,9 @@ async function main(): Promise<void> {
       results.export = await exportFromEngram(opts.sessionId, opts.dryRun);
       results.import = await importToEngram(opts.dryRun);
       results.summary = await generateSessionSummary(opts.sessionId, opts.dryRun);
+      // Curación del inbox (patrón wiki, auditoría 2026-11-29): el proceso declarado
+      // en knowledge-base/SKILL.md, ahora ejecutado por el mismo pipeline de sync.
+      results.curate = await curateInbox({ apply: !opts.dryRun });
       break;
   }
 
@@ -479,6 +484,13 @@ async function main(): Promise<void> {
     } else if (results.summary.error) {
       console.log(`  Summary error: ${results.summary.error}`);
     }
+  }
+
+  if (results.curate) {
+    const c = results.curate;
+    console.log(
+      `  Curated inbox: ${c.inboxBefore} → ${c.inboxAfter} (moved ${c.moved}, conflicts ${c.conflicts})${c.dryRun ? ' [dry-run]' : ''}`,
+    );
   }
 
   console.log('');

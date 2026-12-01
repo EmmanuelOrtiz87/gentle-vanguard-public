@@ -39,10 +39,11 @@
  *     (`codex mcp add/remove`), no editando TOML a mano.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { runSync } from '../core/run-command.js';
+import { readJsonOrNull } from '../core/json-io.js';
 import { auditMcpUsage, matchesServer } from './mcp-usage-audit.js';
 import {
   activationFor,
@@ -114,13 +115,10 @@ export interface SurfaceState {
 }
 
 function readJsonFile(path: string): Record<string, unknown> | null {
-  try {
-    const raw = readFileSync(path, 'utf-8').replace(/^\uFEFF/, '');
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  const parsed = readJsonOrNull<unknown>(path);
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : null;
 }
 
 function entriesFromRecord(

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { removePrivatePublicSources } from '../../src/infrastructure/public-source-boundary.js';
@@ -23,13 +24,11 @@ describe('public source boundary', () => {
 
       removePrivatePublicSources(target);
 
-      expect(() => readFileSync(join(target, 'src/atlassian-kit/index.ts'))).toThrow();
-      expect(() =>
-        readFileSync(join(target, 'src/content-operations/import-campaign.ts')),
-      ).toThrow();
-      expect(() => readFileSync(join(target, 'src/rdd/rdd-core.ts'))).toThrow();
-      expect(() => readFileSync(join(target, 'src/tools/verify-native-design.ts'))).toThrow();
-      expect(readFileSync(publicPath, 'utf8')).toContain('publicTool');
+      assert.throws(() => readFileSync(join(target, 'src/atlassian-kit/index.ts')));
+      assert.throws(() => readFileSync(join(target, 'src/content-operations/import-campaign.ts')));
+      assert.throws(() => readFileSync(join(target, 'src/rdd/rdd-core.ts')));
+      assert.throws(() => readFileSync(join(target, 'src/tools/verify-native-design.ts')));
+      assert.ok(readFileSync(publicPath, 'utf8').includes('publicTool'));
     } finally {
       rmSync(target, { recursive: true, force: true });
     }

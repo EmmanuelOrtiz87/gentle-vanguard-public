@@ -30,6 +30,7 @@ import {
   countInvocations,
   type InvocationFormat,
 } from './mcp-invocation-detector.js';
+import { summarizeCacheStats } from './mcp-cache.js';
 
 const DAYS = (() => {
   const i = process.argv.indexOf('--days');
@@ -93,6 +94,12 @@ export interface McpUsageReport {
   usedButNotDeclared: string[];
   /** Usados y a demanda (fuera del canon por diseno, pero registrados). */
   usedOnDemand: string[];
+  /**
+   * Servidores retirados cuyo unico uso observado es ANTERIOR a su fecha de
+   * baja (`retiredServers` en mcp-registry.json): historial esperado, no
+   * deriva. Se reportan aparte para no perder el rastro (2026-11-27).
+   */
+  retiredHistorical: string[];
 }
 
 interface HostSpec {
@@ -218,6 +225,31 @@ export function readPolicyMcpServers(root = process.cwd()): string[] {
   }
 }
 
+/**
+ * Tombstone de servidores retirados con su fecha de baja (2026-11-27, clase
+ * mcp/deteccion-sin-ventana-temporal): llamadas ANTERIORES a la baja son
+ * historial esperado, no deriva. Llamadas posteriores a `retiredAt` siguen
+ * siendo deriva real y se reportan.
+ */
+export function readRetiredServers(root = process.cwd()): Map<string, number> {
+  const path = join(root, 'config', 'mcp-registry.json');
+  const retired = new Map<string, number>();
+  if (!existsSync(path)) return retired;
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf-8')) as {
+      retiredServers?: Array<{ name?: string; retiredAt?: string }>;
+    };
+    for (const entry of parsed.retiredServers ?? []) {
+      if (typeof entry.name !== 'string') continue;
+      const at = entry.retiredAt ? Date.parse(entry.retiredAt) : NaN;
+      retired.set(entry.name, Number.isFinite(at) ? at : 0);
+    }
+  } catch {
+    /* registro ilegible: sin tombstones */
+  }
+  return retired;
+}
+
 /** Nombres de tool que pertenecen a un servidor MCP (`mcp__server__tool`). */
 export function matchesServer(server: string): (name: string) => boolean {
   const mcpPrefixed = new RegExp(`^mcp__${server}__`, 'i');
@@ -262,12 +294,30 @@ export function scanHost(
     }
     for (const line of text.split('\n')) {
       if (!line) continue;
+      // Timestamp por LINEA (2026-11-27): un jsonl append-only (el del puente)
+      // tiene mtime siempre fresco, así que la ventana por mtime deja pasar el
+      // historial completo del archivo — tubemaster dado de baja el 25-11
+      // seguía apareciendo como deriva actual por llamadas del 22-11. Si la
+      // línea declara `at`, manda el timestamp de la línea.
+      const atMatch = /"at"\s*:\s*"([^"]+)"/.exec(line);
+      let lineAt = 0;
+      if (atMatch) {
+        const parsed = Date.parse(atMatch[1]);
+        if (Number.isFinite(parsed)) {
+          lineAt = parsed;
+          if (parsed < since) continue;
+        }
+      }
       const counted = countInvocations(line, () => true);
       for (const tool of counted.tools) {
         scan.toolCalls[tool] = (scan.toolCalls[tool] ?? 0) + 1;
         const entry = hits.get(tool) ?? { count: 0, lastHit: 0 };
         entry.count++;
-        if (mtime > entry.lastHit) entry.lastHit = mtime;
+        // El mtime es SOLO fallback para líneas sin `at`: con timestamp por
+        // línea, pisar con el mtime (hoy, por el append del archivo) inventa
+        // uso actual de historial viejo.
+        const hitAt = lineAt > 0 ? lineAt : mtime;
+        if (hitAt > entry.lastHit) entry.lastHit = hitAt;
         hits.set(tool, entry);
       }
       // Lado resultado: el `toolName` del resultado nombra la tool llamada.
@@ -294,6 +344,7 @@ export function auditMcpUsage(
   // para toda capacidad a demanda.
   const registered = readRegisteredMcpServers(root);
   const policyServers = readPolicyMcpServers(root);
+  const retired = readRetiredServers(root);
   const hosts: HostScan[] = [];
   const perTool = new Map<string, { count: number; lastHit: number; hosts: Set<string> }>();
 
@@ -375,6 +426,7 @@ export function auditMcpUsage(
     .sort((a, b) => b.hits - a.hits);
   const usedButNotDeclared: string[] = [];
   const usedOnDemand: string[] = [];
+  const retiredHistorical: string[] = [];
   for (const s of observedServers) {
     if (s.hits <= 0) continue;
     if (declared.includes(s.server)) continue;
@@ -383,6 +435,16 @@ export function auditMcpUsage(
     if (registered.includes(s.server) || policyServers.includes(s.server)) {
       usedOnDemand.push(s.server);
       continue;
+    }
+    // Tombstone (2026-11-27): llamadas previas a la baja del servidor son
+    // historial esperado; solo la llamada POSTERIOR a retiredAt es deriva.
+    const retiredAt = retired.get(s.server);
+    if (retiredAt !== undefined) {
+      const last = s.lastHitAt ? Date.parse(s.lastHitAt) : 0;
+      if (!last || last < retiredAt) {
+        retiredHistorical.push(s.server);
+        continue;
+      }
     }
     usedButNotDeclared.push(s.server);
   }
@@ -398,6 +460,7 @@ export function auditMcpUsage(
     used,
     usedButNotDeclared,
     usedOnDemand,
+    retiredHistorical,
   };
 }
 
@@ -434,6 +497,19 @@ function main(): void {
     );
   }
   console.log(`\n  calibracion: ${report.calibration.pass ? 'PASS' : 'FAIL'}`);
+  // Cache read-only del puente (2026-11-27): hits/misses visibles en la misma
+  // auditoría — la visibilidad que la capa semántica huérfana nunca tuvo.
+  const cacheStats = summarizeCacheStats(report.days);
+  if (cacheStats.hits > 0 || cacheStats.stored > 0) {
+    console.log(
+      `  cache read-only: ${cacheStats.hits} hit(s), ${cacheStats.stored} almacenado(s), ${cacheStats.expired} vencido(s) · latencia ahorrada ~${Math.round(cacheStats.msSavedTotal / 1000)}s`,
+    );
+    for (const [tool, bucket] of Object.entries(cacheStats.byTool)
+      .sort((a, b) => b[1].hits - a[1].hits)
+      .slice(0, 5)) {
+      console.log(`    ${tool}: ${bucket.hits} hit(s)`);
+    }
+  }
   console.log(`  declarados sin uso: ${report.declaredButUnused.join(', ') || 'ninguno'}`);
   console.log(`  declarados con uso: ${report.used.join(', ') || 'ninguno'}`);
   console.log('  observados (todos los MCP que un host invoco):');
@@ -446,6 +522,11 @@ function main(): void {
   if (report.usedOnDemand.length) {
     console.log(
       `  usados a demanda (fuera del canon por diseno, registrados): ${report.usedOnDemand.join(', ')}`,
+    );
+  }
+  if (report.retiredHistorical.length) {
+    console.log(
+      `  retirados con historial esperado (llamadas previas a la baja, no es deriva): ${report.retiredHistorical.join(', ')}`,
     );
   }
   if (report.usedButNotDeclared.length) {

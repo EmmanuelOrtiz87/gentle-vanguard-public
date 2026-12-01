@@ -4,7 +4,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ChildProcess } from 'child_process';
 import { run, runNpxTsx } from '../../adapters/command-runner.js';
+import {
+  findDeadRouterModels,
+  findDeadFallbackModels,
+  healthRegistryKeys,
+  type RouterLike,
+  type FallbackLike,
+} from '../ml/model-router-liveness.js';
 import { readDashboardPorts } from '../ops/dashboard-common.js';
+import { readJsonOrThrow } from './json-io.js';
 import { getEffectiveProcessTimeout } from './timeout-config.js';
 import { printBanner } from '../cli/banner.js';
 
@@ -50,8 +58,8 @@ function isValidPort(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 65535;
 }
 
-function readJson(...parts: string[]) {
-  return JSON.parse(fs.readFileSync(path.resolve(ROOT, ...parts), 'utf-8'));
+function readJson<T = Record<string, unknown>>(...parts: string[]): T {
+  return readJsonOrThrow<T>(path.resolve(ROOT, ...parts));
 }
 
 interface AsyncRunResult {
@@ -500,13 +508,55 @@ function checkCostTracking(log: CheckLog) {
   }
   writeCheck(log, 'model-router.json exists', true);
   try {
-    const config = readJson('config/model-router.json');
+    const config = readJson<
+      RouterLike & {
+        costTracking?: unknown;
+        routingPolicy?: { fastCheapToStrongReasoning?: unknown };
+      }
+    >('config/model-router.json');
     writeCheck(log, 'costTracking section present', config.costTracking !== undefined);
     writeCheck(
       log,
       'routingPolicy section present',
       config.routingPolicy?.fastCheapToStrongReasoning !== undefined,
     );
+    // Liveness (2026-11-27, clase modelo/registro-stale-sin-enforcement):
+    // todo modelo operativo del router debe existir en el registro de salud.
+    // Sin esto, un modelo deprecado upstream vive meses en defaults/agentBindings.
+    const health = readJson('config/model-health-registry.json');
+    const known = healthRegistryKeys(health);
+    const report = findDeadRouterModels(config, known);
+    writeCheck(
+      log,
+      'router models live in health registry',
+      report.ok,
+      report.ok
+        ? `${report.operational.length} operativo(s) vivo(s)`
+        : `muerto(s): ${report.deadOperational.join(', ')}`,
+    );
+    if (report.staleExamples.length > 0) {
+      writeCheck(
+        log,
+        'modelLevels examples live (informativo)',
+        false,
+        `stale: ${report.staleExamples.join(', ')}`,
+      );
+    }
+    // Mismo contrato para las cadenas de fallback: un primario muerto quema
+    // intentos de delegación antes de llegar al local.
+    const fallbackPath = path.resolve(ROOT, 'config/model-fallback.json');
+    if (fs.existsSync(fallbackPath)) {
+      const fallback = readJson<FallbackLike>('config/model-fallback.json');
+      const fbReport = findDeadFallbackModels(fallback, known);
+      writeCheck(
+        log,
+        'fallback chains live in health registry',
+        fbReport.ok,
+        fbReport.ok
+          ? `${fbReport.referenced.length} modelo(s) en cadenas vivo(s)`
+          : `muerto(s): ${fbReport.dead.join(', ')}`,
+      );
+    }
   } catch (e: unknown) {
     writeCheck(
       log,

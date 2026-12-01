@@ -26,7 +26,6 @@
 import {
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   writeFileSync,
   appendFileSync,
@@ -37,6 +36,7 @@ import {
 } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { homedir } from 'os';
+import { readJsonSafe } from '../core/json-io.js';
 import { runNpxTsxSync } from '../core/run-command.js';
 import { loadConfigFile } from '../core/config-loader.js';
 import { pathToFileURL } from 'url';
@@ -91,12 +91,7 @@ const DEFAULT_STATE: HealthState = {
 // ─── Config / State helpers ───────────────────────────────────────────
 
 function loadJsonSafe<T>(path: string, fallback: T | null = null): T | null {
-  try {
-    if (!existsSync(path)) return fallback;
-    return JSON.parse(readFileSync(path, 'utf-8')) as T;
-  } catch {
-    return fallback;
-  }
+  return readJsonSafe<T | null>(path, fallback);
 }
 
 function loadConfig(): HealthConfig {

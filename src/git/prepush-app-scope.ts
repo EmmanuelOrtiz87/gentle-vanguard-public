@@ -17,6 +17,9 @@ const STACK_ONLY = new Set([
   // Tooling del stack: no alimentan runtime de apps (el gate lo abria antes de
   // correr ningun check por alcance desconocido).
   '.deadcode-baseline.txt',
+  // Baseline del ratchet de catch silencioso (NORM-ERROR-POLICY-001): lo lee
+  // solo su gate, ninguna app lo consume en runtime.
+  '.catch-swallow-baseline.txt',
   // Canon de servidores MCP del stack. Lo consumen los HOSTS de agentes
   // (mcp-usage-audit, codegraph-toggle, json-lint); ninguna app lo lee en
   // runtime -> no aporta entrada de runtime a las apps.

@@ -248,8 +248,8 @@ export default {
       items: [
         {
           icon: 'shield',
-          heading: '79 quality gates',
-          body: '26 en pre-commit, 2 en commit-msg, 2 en post-commit, 35 registrados en pre-push, 8 en CI, 1 de gobernanza, 1 de despliegue y 4 en runtime. 74 de 79 aplicados de forma estricta; el gate de alertas Dependabot corre en cada push.',
+          heading: '80 quality gates',
+          body: '26 en pre-commit, 2 en commit-msg, 2 en post-commit, 36 registrados en pre-push, 8 en CI, 1 de gobernanza, 1 de despliegue y 4 en runtime. 75 de 80 aplicados de forma estricta; el gate de alertas Dependabot corre en cada push.',
         },
         {
           icon: 'search',

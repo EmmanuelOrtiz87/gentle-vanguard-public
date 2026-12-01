@@ -1,6 +1,6 @@
 {
   "type": "module",
-  "version": "4.7.1",
+  "version": "4.8.0",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "pnpm": ">=11.0.0",
@@ -162,6 +162,8 @@
     "docs:facts:show": "node --import tsx src/tools/docs-facts-drift-gate.ts --facts",
     "duplicates:check": "node --import tsx src/tools/duplicate-mechanism-gate.ts",
     "duplicates:show": "node --import tsx src/tools/duplicate-mechanism-gate.ts --json",
+    "errors:check": "node --import tsx src/tools/catch-swallow-gate.ts",
+    "errors:update": "node --import tsx src/tools/catch-swallow-gate.ts --update-baseline",
     "decks:guion": "node --import tsx src/tools/decks-guion-coverage-gate.ts",
     "decks:hero": "pnpm --filter @gentle-vanguard/decks hero",
     "decks:hero:ai": "pnpm --filter @gentle-vanguard/decks hero:ai",
@@ -264,7 +266,7 @@
     "gates:dependabot": "node --import tsx src/tools/dependabot-alerts-gate.ts",
     "gates:gitignore": "node --import tsx src/tools/gitignore-source-guard.ts",
     "gates:script-policy": "node --import tsx src/tools/script-policy-gate.ts --check",
-    "gates:selftest": "node --import tsx --test src/tools/skills-accessibility-gate.test.ts src/tools/conflict-marker-gate.test.ts src/tools/gitignore-source-guard.test.ts src/tools/dependabot-alerts-gate.test.ts src/tools/app-typecheck-coverage-gate.test.ts src/tools/app-design-gate.test.ts src/tools/skills-surfaces.test.ts src/tools/decks-guion-coverage-gate.test.ts src/tools/quality-gates-verify.test.ts src/tools/decks-facts-drift-gate.test.ts src/tools/glossary-export.test.ts src/tools/script-policy-gate.test.ts src/ops/stack-audit-apps.test.ts src/monitor/multi-channel-alert.test.ts src/tokens/token-spike-guard.test.ts src/tools/model-inference-probe.test.ts src/tools/orphan-module-gate.test.ts && node src/tools/src-tests-runner.mjs",
+    "gates:selftest": "node --import tsx --test src/tools/skills-accessibility-gate.test.ts src/tools/conflict-marker-gate.test.ts src/tools/gitignore-source-guard.test.ts src/tools/dependabot-alerts-gate.test.ts src/tools/app-typecheck-coverage-gate.test.ts src/tools/app-design-gate.test.ts src/tools/skills-surfaces.test.ts src/tools/decks-guion-coverage-gate.test.ts src/tools/quality-gates-verify.test.ts src/tools/decks-facts-drift-gate.test.ts src/tools/glossary-export.test.ts src/tools/script-policy-gate.test.ts src/ops/stack-audit-apps.test.ts src/monitor/multi-channel-alert.test.ts src/tokens/token-spike-guard.test.ts src/tools/visual-sweep.test.ts src/tools/model-inference-probe.test.ts src/tools/orphan-module-gate.test.ts && node src/tools/src-tests-runner.mjs",
     "gates:skills": "node --import tsx src/tools/skills-accessibility-gate.ts",
     "gates:stats": "node --import tsx src/tools/quality-gates-stats.ts",
     "gates:stats:check": "node --import tsx src/tools/quality-gates-stats.ts --check",
@@ -334,6 +336,7 @@
     "kb:manager": "npx tsx src/knowledge/knowledge-base-manager.ts",
     "kb:sync": "npx tsx src/knowledge/knowledge-base-sync.ts",
     "kb:sync:dry": "npx tsx src/knowledge/knowledge-base-sync.ts --mode full --dry-run",
+    "kb:curate": "node --import tsx src/knowledge/kb-curate.ts",
     "keys:registry": "node --import tsx src/integrations/key-registry-server.ts",
     "keys:registry:start": "node --import tsx src/integrations/key-registry-autostart.ts",
     "keys:registry:status": "node --import tsx src/integrations/key-registry.ts --status",
@@ -579,6 +582,7 @@
     "setup": "npx tsx src/setup/orchestrator.ts",
     "setup:complete": "npx tsx src/ops/setup-complete.ts",
     "shell:verify": "npx tsx src/design/shell-visual-verify.ts",
+    "visual:sweep": "node --import tsx src/tools/visual-sweep.ts",
     "sia:run": "npx tsx src/orchestration/sia-orchestrator.ts",
     "skill:export": "npx tsx src/knowledge/skill-export.ts",
     "skill:export:dry": "npx tsx src/knowledge/skill-export.ts --dry-run",
@@ -726,6 +730,7 @@
     "agent:compat": "node --import tsx src/ops/agent-compat-audit.ts",
     "release:manual": "node --import tsx src/ops/release-manual.ts",
     "publish:public": "node --import tsx src/infrastructure/sync-to-public.ts",
+    "publish:readback": "node --import tsx src/infrastructure/public-readback.ts",
     "academy:delivery": "node apps/academy-portal/scripts/verify-delivery-contract.mjs",
     "owasp:top10:agentic": "npx tsx src/security/owasp/owasp-agentic-top10.ts report --agentic --strict",
     "atlassian:report": "node --import tsx src/atlassian/reports/ott-confluence/cli.ts"
@@ -769,7 +774,7 @@
     "@types/nodemailer": "^8.0.2",
     "better-sqlite3": "^13.0.3",
     "docx": "^9.15.0",
-    "glob": "^14.0.3",
+    "glob": "^14.0.6",
     "nodemailer": "^10.3.1",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"

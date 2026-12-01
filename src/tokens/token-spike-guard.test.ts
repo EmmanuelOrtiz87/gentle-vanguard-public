@@ -21,14 +21,17 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
   NEXUS_TOKEN_SQL,
   TOKEN_GUARD_CONFIG,
   TOKEN_THRESHOLDS,
+  collectTokenCandidates,
+  getTokenSnapshot,
   parseTokenSource,
   pickMostComplete,
   readSessionTokens,
@@ -283,6 +286,75 @@ describe('token-spike-guard: calibracion de umbrales', () => {
       );
     } finally {
       db.close();
+    }
+  });
+});
+
+describe('token-spike-guard: desglose por fuente (atribucion de saltos)', () => {
+  const makeFixture = (files: Record<string, unknown>): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'spike-guard-'));
+    for (const [rel, data] of Object.entries(files)) {
+      const file = join(dir, rel);
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, JSON.stringify(data), 'utf-8');
+    }
+    return dir;
+  };
+
+  it('POSITIVO: cada fuente reportada conserva su nombre', async () => {
+    const dir = makeFixture({
+      'reports/stack-live-observability-latest.json': {
+        token: { current_session: { input_tokens: 300000, output_tokens: 20000 } },
+      },
+      '.session/token-usage.json': { totalInputTokens: 100, totalOutputTokens: 900 },
+    });
+    try {
+      const candidates = await collectTokenCandidates(dir);
+      const bySource = Object.fromEntries(
+        candidates.map((c) => [c.source, c.metrics?.total ?? null]),
+      );
+      assert.equal(bySource['observability'], 320000);
+      assert.equal(bySource['token-usage'], 1000);
+      assert.equal(
+        bySource['session-current'],
+        undefined,
+        'una fuente ausente no debe aparecer como candidata',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('POSITIVO: getTokenSnapshot toma el maximo y devuelve el desglose', async () => {
+    const dir = makeFixture({
+      'reports/stack-live-observability-latest.json': {
+        token: { current_session: { input_tokens: 10, output_tokens: 20 } },
+      },
+      '.session/session-current.json': { totalInputTokens: 640000, totalOutputTokens: 1000 },
+    });
+    try {
+      const { metrics, candidates } = await getTokenSnapshot(dir);
+      assert.equal(metrics.total, 641000, 'el maximo entre fuentes es la metrica');
+      assert.ok(
+        candidates.some((c) => c.source === 'session-current' && c.metrics?.total === 641000),
+        'el desglose debe identificar la fuente del maximo',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('NEGATIVO: un archivo corrupto no tumba la lectura; queda sin-dato', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spike-guard-'));
+    mkdirSync(join(dir, 'reports'), { recursive: true });
+    writeFileSync(join(dir, 'reports/stack-live-observability-latest.json'), '{not json', 'utf-8');
+    try {
+      const candidates = await collectTokenCandidates(dir);
+      const observability = candidates.find((c) => c.source === 'observability');
+      assert.ok(observability, 'la fuente corrupta debe listarse, no desaparecer');
+      assert.equal(observability.metrics, null, 'corrupta = sin-dato, no 0 silencioso');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

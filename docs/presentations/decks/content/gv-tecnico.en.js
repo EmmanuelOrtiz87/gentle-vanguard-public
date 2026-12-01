@@ -304,9 +304,9 @@ export default {
       cols: 4,
       items: [
         {
-          value: '79',
+          value: '80',
           label: 'Quality gates',
-          sub: '74 of 79 enforced strictly',
+          sub: '75 of 80 enforced strictly',
           accent: '06b6d4',
         },
         {

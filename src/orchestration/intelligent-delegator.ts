@@ -80,15 +80,17 @@ export function getDefaultModelIds(): string[] {
   return DEFAULT_MODEL_CHAIN.map((model) => model.id);
 }
 
-// Modelos por tipo de agente (especialización)
+// Modelos por tipo de agente (especialización). Alineado a la cadena canónica
+// del registry (2026-11-28: mimo salió de la matriz medida — preferencias
+// ⊆ [primary, big-pickle, ollama]; el contratest del catálogo lo exige).
 const AGENT_MODEL_PREFERENCES: Record<string, string[]> = {
-  BA: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  SAD: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  DEV: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  QA: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  OPS: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  GOV: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
-  DOC: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free'],
+  BA: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  SAD: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  DEV: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  QA: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  OPS: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  GOV: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
+  DOC: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
 };
 
 export function getConfiguredAgentModelIds(): string[] {

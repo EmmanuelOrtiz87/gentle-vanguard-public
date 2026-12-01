@@ -84,8 +84,14 @@ export function isIgnored(absPath: string, rules: IgnoreRule[]): boolean {
   return ignored;
 }
 
-export function isFalsePositive(value: string, falsePositives: string[]): boolean {
+/**
+ * `falsePositives` se evalua contra el valor capturado Y contra la linea que lo
+ * contiene. Entradas como 'facebook.com' describen el CONTEXTO del falso
+ * positivo (links del help center), no el valor capturado (los digitos del
+ * client ID): la version que solo miraba el valor jamas podia dispararlas.
+ */
+export function isFalsePositive(value: string, falsePositives: string[], line?: string): boolean {
   if (falsePositives.length === 0) return false;
-  const lower = value.toLowerCase();
-  return falsePositives.some((fp) => lower.includes(fp.toLowerCase()));
+  const haystack = `${value}\n${line ?? ''}`.toLowerCase();
+  return falsePositives.some((fp) => haystack.includes(fp.toLowerCase()));
 }

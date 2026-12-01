@@ -8,8 +8,8 @@
  *   - Spawns the Vite dev server detached, writes `.runtime/app-analytics-vite.pid`.
  *   - Cleans up pidfiles on SIGINT/SIGTERM.
  *
- * Pattern follows src/dashboard-cmd-launcher.ts (CMD native, no PowerShell,
- * `windowsHide:true`, daemon survives parent by design).
+ * Pattern: CMD native, no PowerShell, `windowsHide:true`, daemon survives
+ * parent by design.
  *
  * CLI:
  *   node --import tsx src/gv-analytics-launcher.ts                # full start

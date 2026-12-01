@@ -1,5 +1,47 @@
 # Changelog
 
+## [4.8.0] - 2026-12-01
+
+### Highlights
+
+- feat(cache): `NORM-CACHE-001` con la gestion de cache en 3 capas; el puente MCP gana un cache
+  read-only de key exacta, deny-by-default y metricas visibles en `mcp:usage`; se retiran las 4
+  capas semanticas huerfanas (-975 lineas) y el response cache semantico deja de auto-activarse
+  (operaba en perdida).
+- feat(models): router y cadenas de fallback alineados a la matriz medida con liveness enforced; el
+  substrate deja de fabricar UNKNOWN eterno en el probe de inferencia; los creditos free de OpenCode
+  quedan verificados como del cliente; OpenCode 2.4.2 hereda la sesion y se retiran 43 pins
+  anulados; Qoder CLI calificado con recibo exacto y Kimi CLI diagnosticado a nivel cuenta/modelo.
+- feat(errores): politica de errores con ratchet de catch silencioso (`errors:check`) y `json-io`
+  como lector JSON de disco con tres contratos explicitos; `scanSource` determinista sin regex
+  ambiguo; baseline de prepush acotado a tooling del stack; un solo runner para `tests/unit` con
+  guard contra specs que ningun suite ejecutaba.
+- feat(publicacion): readback post-push — el recibo es el arbol que el remoto sirve;
+  `release:manual` construye el instalador NSIS cuando esta disponible y el verificador usa GET de 1
+  byte.
+- feat(design): homologacion visual VERIFICADA con capturas renderizadas de 17 apps nativas y 22
+  superficies en verde con el gate del registro unico; las apps cliente quedan explicitamente NO
+  homologadas con definiciones propias; nuevo `visual:sweep`; copias stale del shell homologadas al
+  canon GV; topbar y mobile del web-dashboard corregidos; CSS legacy eliminado; deuda i18n de
+  archify cerrada (es/en/pt).
+- feat(kops): release 0.24.0 con costos verificados al 2026-11-29 y seed convergente (de insert-once
+  a convergencia total); respaldo diario automatizado y runbook de mantenimiento; vista wiki
+  exportable a Obsidian; curacion del inbox de knowledge-base con supersede por fecha de export.
+- feat(deadcode): knip ve los spawns por ruta (ratchet 801→585) y se elimina el submodulo huerfano
+  del lsp-server; spawn de process-cleanup corregido a su ruta real.
+- feat(malabis): los datos operativos de la tienda (pedidos, favoritos y metricas de visitas) pasan
+  a una SQLite propia de la app (`malabis.db`) con importacion one-time desde los JSON legados; el
+  catalogo sigue en JSON. Cierra el pendiente "migrar a Nexus": la app es dueña de su base, misma
+  convencion que gv-analytics.
+- fix(security): `secret-scan` deja de marcar falsos positivos de contexto y las
+  migraciones/ejemplos de kops no llevan identificadores S3 literales.
+- feat(tokens): desglose por fuente cuando la metrica salta anomalamente; spike-guard sin
+  reentrancia y con spawn nativo.
+
+### Changes
+
+- Detalle completo: `git log v4.7.1..v4.8.0 --oneline` (el tag v4.8.0 se crea con esta publicacion).
+
 ## [4.7.1] - 2026-11-26
 
 ### Highlights

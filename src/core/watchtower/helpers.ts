@@ -1,8 +1,9 @@
 // Shared helpers for the maintenance watchtower checks (F2.5 split).
 // Extracted verbatim from src/core/maintenance-watchtower.ts — no logic changes.
 
-import { readFileSync, existsSync, statSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import { join } from 'path';
+import { readJsonOrThrow } from '../json-io.js';
 import { execFileSync } from 'child_process';
 import { createConnection } from 'net';
 import { runSync } from '../run-command.js';
@@ -122,7 +123,7 @@ export function fileExists(p: string): boolean {
 }
 
 export function readJson(p: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(p, 'utf-8')) as Record<string, unknown>;
+  return readJsonOrThrow<Record<string, unknown>>(p);
 }
 
 export function getOpenCodeMcpServerConfig(

@@ -1,4 +1,9 @@
-/** Shared language preference smoke test. Does not prove translation of every sentence/route. */
+/**
+ * Shared language preference smoke (es/en/pt) — NORM-I18N-001.
+ * Proves: html[lang] follows the injected preference and visible text changes per locale.
+ * Does NOT prove translation of every sentence/route or content localization: the max claim is
+ * "the startup preference is applied". Contract and limits: rules/NORM-I18N-001-verificacion-de-idioma.md
+ */
 import {chromium} from 'playwright';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';

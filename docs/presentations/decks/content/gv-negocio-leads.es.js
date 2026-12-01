@@ -163,7 +163,7 @@ export default {
         {
           icon: 'shield',
           heading: 'Gobernanza',
-          body: '79 quality gates, escaneo de secretos y políticas fail-closed.',
+          body: '80 quality gates, escaneo de secretos y políticas fail-closed.',
         },
         {
           icon: 'cloud',

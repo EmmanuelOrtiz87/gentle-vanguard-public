@@ -147,6 +147,51 @@ describe('Secret Scanner — pattern detection', () => {
     assert.strictEqual(m.filter((x) => x.pattern.name === 'Codecov Token').length, 1);
   });
 
+  it('should NOT flag wiki-link slugs near azure/kong keywords', () => {
+    // Regresion 2026-11-30: el espejo wiki de kops (knowledge-base/kops) bloqueaba
+    // el push por slugs de URL capturados como "secretos" (Azure→slug, Kong→slug).
+    const azureSlug =
+      '- [[guia-multi-cloud-deploy|Decidir entre AWS, Azure, GCP e IBM Cloud]]\n- [[guia-docker-compose-production-setup|Deploy production-ready con Docker Compose]]';
+    const kongSlug =
+      '- Apigee vs Kong comparison — <https://zuplo.com/learning-center/kong-vs-apigee-api-gateway-comparison-2026>';
+    for (const text of [azureSlug, kongSlug]) {
+      const m = scanText(text);
+      assert.strictEqual(
+        m.length,
+        0,
+        `slug falsely flagged: ${JSON.stringify(m.map((x) => x.pattern.name))}`,
+      );
+    }
+  });
+
+  it('should apply declared falsePositives against the match line (facebook.com)', () => {
+    // La excepcion declarada en el patron es un CONTEXTO (link del help center),
+    // no el valor capturado: debe evaluarse contra la linea, no solo el valor.
+    const helpUrl =
+      '- WhatsApp Display Name Guidelines — <https://www.facebook.com/business/help/218704057564138>';
+    const m = scanText(helpUrl);
+    assert.strictEqual(
+      m.filter((x) => x.pattern.name === 'Facebook Client ID').length,
+      0,
+      'help-center URL falsely flagged as Facebook Client ID',
+    );
+    const real = scanText('facebook app id: "1234567890123456"');
+    assert.strictEqual(real.filter((x) => x.pattern.name === 'Facebook Client ID').length, 1);
+  });
+
+  it('should still detect real client-secret and standalone API keys', () => {
+    const azure = scanText('AZURE_CLIENT_SECRET=Ab1~cD_ef-ghIjkLmNoPqRsTuVwXyZ012345');
+    assert.strictEqual(azure.filter((x) => x.pattern.name === 'Azure AD Client Secret').length, 1);
+    const kong = scanText('kong api key: abcdef0123456789abcdef0123456789');
+    assert.strictEqual(kong.filter((x) => x.pattern.name === 'Kong API Key').length, 1);
+  });
+
+  it('should NOT flag an explicit s3://<bucket> documentation placeholder', () => {
+    const doc = '# pg_dump | gzip | aws s3 cp s3://<bucket>/medusa/pg-$(date +%Y%m%d).sql.gz';
+    const m = scanText(doc);
+    assert.strictEqual(m.filter((x) => x.pattern.name === 'AWS S3 Bucket URL').length, 0);
+  });
+
   it('should record line numbers and context', () => {
     const m = scanText(
       'line one\nline two\nSECRET = "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"\nline four',

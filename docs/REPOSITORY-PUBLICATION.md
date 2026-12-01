@@ -282,4 +282,25 @@ git -C $dir status --porcelain   # <- el diff real, ya sin ruido de fin de linea
 git -C $dir -c user.name="gentle-vanguard-bot" -c user.email="bot@gentle-vanguard" `
   commit -m "sync: automated sync from private repo - <YYYY-MM-DD> (manual run; CI Actions blocked by billing)"
 git -C $dir push origin main
+npm run publish:readback -- --repo "$dir" --branch main --remote-url origin
 ```
+
+### Readback: a push exiting 0 is not evidence of publication
+
+The sync runs the QA gate **before** the push and, since 2026-11-30, a **readback** **after** it
+(`src/infrastructure/public-readback.ts`, wired into `pushToAllBranches`). The readback asks the
+remote which commit it serves right now (`git ls-remote`, not the cached local ref), and when that
+commit differs it fetches the served tree and compares it file by file against the published commit.
+The verdict is a `[READBACK] rama '<b>': OK` line carrying the file count, the commit and a sha256
+**fingerprint** over the sorted `path\0blob` pairs of the certified tree. Any missing, extra or
+changed file marks the branch as NOT published (the sync exits non-zero), listing up to ten paths
+with both blob hashes.
+
+- On demand, for any checkout/branch:
+  `npm run publish:readback -- --repo <checkout> --branch main --remote-url origin` (`--json` for
+  machine-readable output).
+- Blob shas are content hashes, so the comparison is byte-exact without reading every file; for
+  drift the fingerprint describes what the remote **serves today**, not what was intended.
+- This also covers the "Nothing to commit — up to date" path: the branch only certifies if the
+  destination remote already serves that content, closing the silent gap where a different
+  destination lagged and nobody noticed.

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
+import { readJsonSafe } from '../../core/json-io.js';
 const logger = log('ML-KNOWLEDGE-SYNTHESIZER-CONFIG');
 import { log } from '../../utils/logger.js';
 
@@ -35,12 +36,7 @@ export const DEFAULT_CONFIG = {
 };
 
 export function loadJson<T>(path: string, fallback: T): T {
-  try {
-    if (!existsSync(path)) return fallback;
-    return JSON.parse(readFileSync(path, 'utf-8')) as T;
-  } catch {
-    return fallback;
-  }
+  return readJsonSafe(path, fallback);
 }
 
 export function loadJsonLines(path: string): Record<string, unknown>[] {
