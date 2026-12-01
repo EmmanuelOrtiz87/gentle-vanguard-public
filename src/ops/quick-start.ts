@@ -35,7 +35,7 @@ function log(message: string, type: 'info' | 'success' | 'warning' | 'error' = '
 function cleanupProcesses(): void {
   log('Limpiando procesos zombie...', 'info');
   try {
-    runNpxTsxSync('src/process-cleanup.ts', [], {
+    runNpxTsxSync('src/ops/process-cleanup.ts', [], {
       cwd: ROOT,
       stdio: 'pipe',
       timeout: 10000,

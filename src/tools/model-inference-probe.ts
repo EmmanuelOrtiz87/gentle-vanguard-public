@@ -22,9 +22,9 @@
  *   npm run models:infer -- --json             # salida machine-readable
  *
  * Exit codes (contrato de la norma de verificaciones):
- *   0 = AL MENOS UN objetivo respondio OK (si otros fallaron, el probe reporta
- *       DEGRADED y deja cada fallo escrito en la evidencia por modelo; el
- *       enforcer puede enrutar al que si responde)
+ *   0 = AL MENOS UN objetivo respondio OK, o el modelo activo vive en un
+ *       substrate host CLI (EXTERNAL_SUBSTRATE — codex/zcode/...: sin HTTP que
+ *       sondear; servicio acreditado por el doctor del host, DEGRADED)
  *   1 = NINGUN objetivo respondio OK y al menos uno respondio con error
  *       (corte comprobado: no queda ningun modelo cualificado)
  *   2 = INDETERMINADO (sin config/credencial, o solo fallos de transporte)
@@ -35,7 +35,10 @@
  * fallar cuando el stack SI puede inferir.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { spawn as nodeSpawn } from 'child_process';
+import { join } from 'path';
 import { discoverLocalModels } from '../ml/local-provider-discovery.js';
 import { dirname } from 'path';
 import { createRequire } from 'module';
@@ -76,6 +79,125 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_LOCAL_TIMEOUT_MS = 90_000;
 /** Session id del probe: NO es el id de la sesion del agente (no suma al budget). */
 const PROBE_SESSION_ID = 'probe:model-inference';
+
+/**
+ * Hosts CLI que sirven modelos FUERA del HTTP de OpenCode: un target con
+ * provider en este set no es sondeable por `{baseURL}/chat/completions` y su
+ * servicio lo verifica el doctor del host (`codex:doctor`, `token:safety`,
+ * ...). Clasificarlo NOT_FOUND fabricaba un UNKNOWN eterno mientras el
+ * substrate real servia (regresión 2026-11-27: streak exit=2 de ~21 h).
+ */
+const EXTERNAL_SUBSTRATE_PROVIDERS = new Set([
+  'codex',
+  'zcode',
+  'kimi',
+  'minimax',
+  'qoder',
+  'copilot',
+  'antigravity',
+  'claude',
+]);
+
+/**
+ * Providers cuya ruta de CONSUMO es el cliente OpenCode (sesión interactiva,
+ * credencial OAuth `opencode`), no la API raw con la API key del account
+ * (`oc_sk_*`). Medido 2026-11-27: la API raw de las 3 cuentas zen reportó
+ * `FreeUsageLimitError` mientras una sesión real del cliente sirvió 34.8k
+ * input tokens a costo 0 en `opencode-zen-C/big-pickle` — dos cuotas
+ * separadas. Un fallo de cuota de la API NO es evidencia de que el cliente
+ * no sirva: se verifica por la ruta del cliente antes de descalificar.
+ */
+const CLIENT_PATH_PROVIDERS = /^opencode-(zen|go)/i;
+/** Presupuesto de verificación por cliente por corrida (latencia del autostart). */
+const MAX_CLIENT_VERIFICATIONS_PER_RUN = 1;
+let clientVerificationsUsed = 0;
+
+/**
+ * true si un fallo de cuota API en este provider exige verificación por
+ * cliente. CONSUME presupuesto al decidir true (átomo: decidir y gastar es
+ * una sola operación — la llamada que decide es la que verifica).
+ */
+export function shouldVerifyViaClient(status: string, provider: string): boolean {
+  if (!CLIENT_PATH_PROVIDERS.test(provider)) return false;
+  if (status !== 'USAGE_LIMIT' && status !== 'SUBSCRIPTION_REQUIRED') return false;
+  if (clientVerificationsUsed >= MAX_CLIENT_VERIFICATIONS_PER_RUN) return false;
+  clientVerificationsUsed += 1;
+  return true;
+}
+
+interface ClientVerification {
+  served: boolean;
+  detail: string;
+  latencyMs: number;
+}
+
+/**
+ * Verificación por la ruta de consumo real: `opencode run -m <id>`.
+ * NORM-OPENCODE-001: la config viaja como COPIA temporal — el canon del repo
+ * nunca se muta por una sesión headless. `--pure` evita plugins externos
+ * (más liviano y sin hooks de la sesión del agente).
+ */
+async function verifyViaOpencodeClient(
+  target: Target,
+  timeoutMs: number,
+): Promise<ClientVerification> {
+  // El presupuesto se consume en shouldVerifyViaClient (decisión átomo).
+  const started = Date.now();
+  let tempConfig: string | null = null;
+  try {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gv-opencode-probe-'));
+    tempConfig = join(tempDir, 'opencode.json');
+    copyFileSync(join(ROOT, 'opencode.json'), tempConfig);
+  } catch {
+    tempConfig = null; // sin canon legible: correr igual (mejor esfuerzo)
+  }
+  return await new Promise<ClientVerification>((resolve) => {
+    const child = nodeSpawn(
+      'opencode',
+      [
+        'run',
+        '-m',
+        target.key,
+        '--pure',
+        '--format',
+        'json',
+        // Sin tarea ejecutable: cualquier instrucción de trabajo dispara el
+        // protocolo de inicio de sesión del AGENTS.md y el agente corre steps
+        // en vez de responder (medido 2026-11-27).
+        'Ping de infraestructura: no ejecutes ninguna herramienta. Responde unicamente con la palabra OK.',
+      ],
+      {
+        env: { ...process.env, ...(tempConfig ? { OPENCODE_CONFIG: tempConfig } : {}) },
+        windowsHide: true,
+        // stdin ignorado: opencode sin TTY lo interpreta como prompt por pipe
+        // y se queda esperando (mismo contrato que harness-loop).
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (d) => (stdout += String(d)));
+    child.stderr?.on('data', (d) => (stderr += String(d)));
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const finish = (served: boolean, detail: string): void => {
+      clearTimeout(timer);
+      resolve({ served, detail: detail.slice(0, 160), latencyMs: Date.now() - started });
+    };
+    child.on('close', (code) => {
+      // Un step-finish del stream NDJSON prueba inferencia servida (la
+      // respuesta puede ser tool-calls o texto — lo que acredita es que el
+      // modelo respondió, no el contenido).
+      const ok = code === 0 && /"type":"step-finish"/.test(stdout);
+      finish(
+        ok,
+        ok
+          ? 'servido por el CLIENTE OpenCode (la cuota free del cliente es separada de la API raw)'
+          : `cliente exit=${code}: ${(stderr || stdout).slice(-120)}`,
+      );
+    });
+    child.on('error', (err) => finish(false, `spawn cliente: ${err.message}`));
+  });
+}
 
 interface Target {
   provider: string;
@@ -324,6 +446,21 @@ async function probeTarget(
   const started = Date.now();
 
   if (!provider) {
+    // Un provider host CLI (codex, zcode, ...) no es un agujero de config: el
+    // modelo activo se sirve por el CLI del host y la evidencia de servicio la
+    // produce el doctor del host. Solo un provider que no es ni HTTP ni host
+    // CLI conocido es un NOT_FOUND real.
+    if (EXTERNAL_SUBSTRATE_PROVIDERS.has(target.provider)) {
+      return {
+        key: target.key,
+        status: 'EXTERNAL_SUBSTRATE',
+        responded: false,
+        quota: false,
+        detail: `modelo servido por el host CLI '${target.provider}' (fuera del HTTP de OpenCode); servicio verificado por el doctor del host`,
+        latencyMs: 0,
+        checkedAt,
+      };
+    }
     return {
       key: target.key,
       status: 'NOT_FOUND',
@@ -381,12 +518,32 @@ async function probeTarget(
     if (!res.ok) {
       const text = await res.text();
       const classified = classifyProviderResponse(res.status, text);
+      // La API raw NO es la ruta de consumo de los providers cliente (zen/go):
+      // un límite de cuota de la API se verifica por el CLIENTE antes de
+      // descalificar (regresión 2026-11-27: créditos free del cliente vivos
+      // mientras la API reportaba FreeUsageLimitError).
+      if (shouldVerifyViaClient(classified.status, target.provider)) {
+        const client = await verifyViaOpencodeClient(target, timeoutMs);
+        if (client.served) {
+          return {
+            key: target.key,
+            status: 'OK',
+            responded: true,
+            quota: false,
+            detail: `${client.detail} (API raw: ${classified.status})`,
+            latencyMs: client.latencyMs,
+            checkedAt,
+          };
+        }
+      }
       return {
         key: target.key,
         status: classified.status,
         responded: classified.responded,
         quota: classified.quota,
-        detail: classified.detail,
+        detail: CLIENT_PATH_PROVIDERS.test(target.provider)
+          ? `${classified.detail} — ruta de consumo = cliente OpenCode (cuota free del cliente es separada de la API raw)`
+          : classified.detail,
         latencyMs,
         checkedAt,
       };
@@ -510,12 +667,16 @@ export function verdictOf(outcomes: Array<Pick<ProbeOutcome, 'status' | 'respond
   okTargets: number;
   failedTargets: number;
 } {
-  const ok = outcomes.filter((o) => o.status === 'OK');
+  // EXTERNAL_SUBSTRATE alcanza para el veredicto (el stack SI puede servir el
+  // modelo activo, por el host CLI) pero marca degraded: la inferencia HTTP no
+  // fue medida, el servicio lo acredita el doctor del host.
+  const ok = outcomes.filter((o) => o.status === 'OK' || o.status === 'EXTERNAL_SUBSTRATE');
+  const external = outcomes.some((o) => o.status === 'EXTERNAL_SUBSTRATE');
   const failed = outcomes.filter((o) => o.responded && o.status !== 'OK');
   const verdict = ok.length > 0 ? 'PASS' : failed.length > 0 ? 'FAIL' : 'UNKNOWN';
   return {
     verdict,
-    degraded: ok.length > 0 && failed.length > 0,
+    degraded: (ok.length > 0 && failed.length > 0) || (external && failed.length === 0),
     okTargets: ok.length,
     failedTargets: failed.length,
   };
@@ -527,6 +688,7 @@ export function verdictOf(outcomes: Array<Pick<ProbeOutcome, 'status' | 'respond
  * para mantener la evidencia del modelo activo fresca entre sesiones.
  */
 export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+  clientVerificationsUsed = 0;
   const args = parseArgs(argv);
   const targets = await resolveTargets(args.models, args.registry);
 
@@ -626,7 +788,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     );
   } else {
     for (const outcome of outcomes) {
-      const icon = outcome.status === 'OK' ? 'OK  ' : 'FAIL';
+      const icon =
+        outcome.status === 'OK'
+          ? 'OK  '
+          : outcome.status === 'EXTERNAL_SUBSTRATE'
+            ? 'EXT '
+            : 'FAIL';
       log(
         `[model-inference-probe] ${icon} ${outcome.key}: ${outcome.status}` +
           `${outcome.detail ? ` (${outcome.detail.slice(0, 120)})` : ''} ${outcome.latencyMs}ms`,
@@ -635,9 +802,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     log(`[model-inference-probe] evidencia -> ${evidencePath} (TTL ${args.ttl}s)`);
     if (recorded > 0) log('[model-inference-probe] inferencia registrada en token_usage');
     if (degraded) {
+      const externo = outcomes.some((o) => o.status === 'EXTERNAL_SUBSTRATE');
       log(
-        `[model-inference-probe] DEGRADED: ${okTargets} objetivo(s) OK, ${failedTargets} con error` +
-          ' (cada fallo queda en la evidencia; el enforcer enruta a los que responden)',
+        externo && failedTargets === 0
+          ? `[model-inference-probe] DEGRADED: modelo activo en substrate host CLI (sin inferencia HTTP medida; servicio acreditado por el doctor del host)`
+          : `[model-inference-probe] DEGRADED: ${okTargets} objetivo(s) OK, ${failedTargets} con error` +
+              ' (cada fallo queda en la evidencia; el enforcer enruta a los que responden)',
       );
     }
   }

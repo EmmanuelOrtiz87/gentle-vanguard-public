@@ -42,6 +42,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'node:url';
 import { runSync, runNpxTsxSync } from '../core/run-command.js';
+import { formatReadback, readbackPublishedTree } from './public-readback.js';
 
 interface SyncOptions {
   privateRepo: string;
@@ -829,6 +830,16 @@ function pushToAllBranches(opts: SyncOptions): string[] {
     return r.stdout;
   };
 
+  // Recibo de publicación: lee el árbol REAL de la rama en el remoto y lo
+  // compara contra el commit publicado (public-readback.ts). Un push que
+  // "sale con exit 0" no basta: acá la rama cuenta como publicada solo si el
+  // remoto sirve exactamente ese contenido.
+  const certify = (branch: string): void => {
+    const readback = readbackPublishedTree({ repoDir: publicRepo, remoteUrl, branch });
+    console.log(formatReadback(readback));
+    if (!readback.ok) failed.push(branch);
+  };
+
   try {
     git(['fetch', '--all', '--prune']);
   } catch {
@@ -923,6 +934,9 @@ function pushToAllBranches(opts: SyncOptions): string[] {
       console.log(`[OK] Committed to '${branch}': ${commitMsg}`);
     } else if (/nothing to commit/i.test(`${commitResult.stdout}${commitResult.stderr}`)) {
       console.log(`i  Nothing to commit on '${branch}' — up to date`);
+      // Sin commit nada nuevo sale, pero el destino puede estar atrasado: la
+      // rama solo certifica si el remoto YA sirve este contenido.
+      certify(branch);
       continue;
     } else {
       console.log(
@@ -952,6 +966,7 @@ function pushToAllBranches(opts: SyncOptions): string[] {
     const pushResult = pushBranch(publicRepo, remote, branch);
     if (pushResult.status === 0) {
       console.log(`[OK] Pushed to ${publicRepoSlug} (${branch}) via ${remote}`);
+      certify(branch);
     } else if (isWorkflowScopeRejection(pushResult.output)) {
       // La credencial que usa git no puede tocar workflows aunque `gh` diga lo
       // contrario (GH_TOKEN del entorno con otros scopes, token fine-grained).
@@ -969,6 +984,7 @@ function pushToAllBranches(opts: SyncOptions): string[] {
       const retry = pushBranch(publicRepo, remote, branch);
       if (retry.status === 0) {
         console.log(`[OK] Pushed to ${publicRepoSlug} (${branch}) sin workflows`);
+        certify(branch);
         console.log(
           '[WARN] Drift de workflows pendiente: credencial sin scope `workflow`. ' +
             'Correr con `env -u GH_TOKEN -u GITHUB_TOKEN` o refrescar el scope.',

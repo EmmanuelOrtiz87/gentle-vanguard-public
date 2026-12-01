@@ -11,9 +11,10 @@
  * Este modulo es la unica fuente: una funcion, una verdad.
  */
 
-import { existsSync, readFileSync } from 'fs';
+import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
+import { readJsonOrNull } from '../core/json-io.js';
 
 export interface ProviderConfig {
   name?: string;
@@ -48,25 +49,17 @@ export type AuthSource =
   | 'NONE';
 
 function openCodeConfigPath(): string {
-  return (
-    process.env.OPENCODE_CONFIG ||
-    join(homedir(), '.config', 'opencode', 'opencode.json')
-  );
+  return process.env.OPENCODE_CONFIG || join(homedir(), '.config', 'opencode', 'opencode.json');
 }
 
 function openCodeAuthPath(): string {
   return (
-    process.env.OPENCODE_AUTH_FILE ||
-    join(homedir(), '.local', 'share', 'opencode', 'auth.json')
+    process.env.OPENCODE_AUTH_FILE || join(homedir(), '.local', 'share', 'opencode', 'auth.json')
   );
 }
 
 function readJsonFile<T>(path: string): T | null {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T;
-  } catch {
-    return null;
-  }
+  return readJsonOrNull<T>(path);
 }
 
 export function loadOpenCodeConfig(path = openCodeConfigPath()): OpenCodeConfig | null {

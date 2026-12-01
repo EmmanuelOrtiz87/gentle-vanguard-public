@@ -9,6 +9,8 @@ packages:
   - 'src/core'
   - 'docs/presentations/decks'
 
+# GHSA-ghv9-86vm-4v8m: cross-spawn <7.1.0 (inyección de comandos en Windows) es
+# transitivo de @modelcontextprotocol/sdk; el parche 7.1.x es compatible con el rango ^7.
 allowBuilds:
   better-sqlite3: true
   esbuild: true
@@ -22,6 +24,11 @@ minimumReleaseAgeExclude:
   - '@modelcontextprotocol/sdk@1.30.0'
 
 overrides:
+  # GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, critical, inyección de comandos en
+  # Windows): transitivo de @modelcontextprotocol/sdk. Pin exacto a 7.1.0: el
+  # rango '>=7.1.0' resolvía 8.0.0 (ESM sin export default) y rompía a los
+  # consumidores que importan spawn por default.
+  'cross-spawn@<7.1.0': '7.1.0'
   # pptxgenjs@4.0.1 (deck toolkit) declara image-size ^1.2.1 pero no lo importa:
   # la version pineada arrastra dos DoS de severidad alta (GHSA-5p2g-fcmc-qvqq
   # JXL/HEIF, GHSA-w3rx-r6r6-pgpr ICNS). Parcheado desde 2.0.3.

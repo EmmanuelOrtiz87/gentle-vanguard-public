@@ -37,15 +37,29 @@ try {
   log(`refresh: FATAL ${error instanceof Error ? error.message : String(error)}`);
 }
 
+// Backup diario de la biblioteca (rotacion 14): antes corria solo a mano y el
+// ultimo respaldo real era de 2026-10-15 (auditoria 2026-11-29).
+try {
+  const backup = runSync(process.execPath, [join(APP, 'scripts', 'backup.mjs')], {
+    cwd: APP,
+    windowsHide: true,
+  });
+  const lastLine = String(backup.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
+  if (backup.status === 0) log(`backup: OK ${lastLine}`);
+  else log(`backup: FAIL (exit ${backup.status}) ${String(backup.stderr).slice(-300)}`);
+} catch (error) {
+  log(`backup: FATAL ${error instanceof Error ? error.message : String(error)}`);
+}
+
 // Dedup recurrente de memoria: vincula relaciones de conflicto/duplicado.
 // Fail-safe: nunca rompe la tarea diaria; el proximo dia continua la pagina.
 try {
   const engram = process.env.ENGRAM_BIN || 'engram';
   const dedup = runSync(engram, [
     'conflicts', 'scan', '--project', 'gentle-vanguard', '--apply', '--yes',
-    '--limit', '100', '--concurrency', '4',
+    '--limit', '500', '--concurrency', '4',
   ], { cwd: ROOT, windowsHide: true, timeout: 300000 });
-  const out = String(dedup.stdout || '').trim().split(String.fromCharCode(10)).slice(-4).join(' | ');
+  const out = String(dedup.stdout || '').trim().split('\n').slice(-4).join(' | ');
   if (dedup.status === 0) log('engram-dedup: OK ' + out);
   else log('engram-dedup: FAIL (exit ' + dedup.status + ') ' + out);
 } catch (error) {

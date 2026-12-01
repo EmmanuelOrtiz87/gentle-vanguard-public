@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { readJsonOrNull } from '../core/json-io.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -33,14 +34,7 @@ export function getSessionDir(repoRoot: string): string {
 }
 
 export function readJsonFile<T>(path: string): T | null {
-  if (!existsSync(path)) return null;
-  try {
-    const raw = readFileSync(path, 'utf8');
-    if (raw) return JSON.parse(raw) as T;
-  } catch {
-    /* ignore */
-  }
-  return null;
+  return readJsonOrNull<T>(path);
 }
 
 export function saveJsonFile(path: string, data: unknown): void {

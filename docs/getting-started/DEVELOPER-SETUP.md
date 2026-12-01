@@ -210,13 +210,13 @@ git config --global core.hooksPath
 ## Getting Help
 
 - Gentle-Vanguard docs: `docs/`
-- Skills: `skills/SKILL_INDEX.md`
+- Skills: `skills/INDEX.md`
 - CLI help: `gv --help`
 
 ## Next Steps
 
 1. Read [ARCHITECTURE.md](../reference/ARCHITECTURE.md) to understand the system
-2. Explore available [skills](../../skills/SKILL_INDEX.md)
+2. Explore available [skills](../../skills/INDEX.md)
 3. Setup your first project
 
 - Los hooks automticos de Gentle-Vanguard - Development Stack ahora cubren 7 dimensiones: Seguridad,

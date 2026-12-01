@@ -13,7 +13,7 @@
  * Uso:      npm run shell:verify
  * Exit 0 = todas las apps homologadas · Exit 1 = algún FAIL (detalle en tabla).
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 
@@ -28,20 +28,56 @@ interface AppTarget {
   contract: 'full' | 'keys-only' | 'waiver';
 }
 
+interface RegistryApp {
+  id: string;
+  url: string;
+  ports: number[];
+  scope: string;
+}
+
+// Fuente de verdad de puertos: config/apps.registry.json (registro único).
+// Antes los puertos estaban hardcodeados acá y se desalinearon dos veces
+// (academy-landing :4174 vs :4188, command-center :8092 vs runtime) — el gate
+// fallaba en falso. Si una app cambia de puerto, se cambia en el registro.
+function registryUrl(id: string): string {
+  const reg = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, '../../config/apps.registry.json'), 'utf8'),
+  ) as { apps: RegistryApp[] };
+  const app = reg.apps.find((a) => a.id === id);
+  if (!app) throw new Error(`app '${id}' sin entrada en config/apps.registry.json`);
+  return app.url;
+}
+
+// command-center no está en el registro (es el centro mismo): resuelve su puerto
+// igual que apps/command-center/start.ts — .runtime/command-center-ports.json
+// (ccPort runtime) con fallback 8090.
+function commandCenterUrl(): string {
+  try {
+    const ports = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, '../../.runtime/command-center-ports.json'), 'utf8'),
+    ) as { ccPort?: number };
+    if (ports.ccPort) return `http://127.0.0.1:${ports.ccPort}`;
+  } catch {
+    // sin runtime ports → default canónico
+  }
+  return 'http://127.0.0.1:8090';
+}
+
+// alexandria quedó fuera (deprecada y borrada, decisión owner 2026-11-25;
+// el gate la seguía pidiendo y fallaba en falso).
 const APPS: AppTarget[] = [
-  { name: 'academy-web', url: 'http://127.0.0.1:4173', contract: 'full' },
+  { name: 'academy-web', url: registryUrl('academy'), contract: 'full' },
   // Public conversion surface: its explicit DESIGN-WAIVER permits a custom
   // landing structure while retaining canonical tokens, fonts and brand assets.
-  { name: 'academy-landing', url: 'http://127.0.0.1:4174', contract: 'waiver' },
-  { name: 'content-cms', url: 'http://127.0.0.1:5175', contract: 'full' },
-  { name: 'academy-crm', url: 'http://127.0.0.1:4792', contract: 'full' },
-  { name: 'archify', url: 'http://127.0.0.1:5181', contract: 'full' },
-  { name: 'web-dashboard', url: 'http://127.0.0.1:5173', contract: 'keys-only' },
-  { name: 'gv-analytics', url: 'http://127.0.0.1:5174', contract: 'keys-only' },
-  { name: 'alexandria', url: 'http://127.0.0.1:5180', contract: 'keys-only' },
-  { name: 'prompt-studio', url: 'http://127.0.0.1:5178', contract: 'full' },
-  { name: 'design-hub', url: 'http://127.0.0.1:8095', contract: 'full' },
-  { name: 'command-center', url: 'http://127.0.0.1:8092', contract: 'full' },
+  { name: 'academy-landing', url: registryUrl('academy-landing'), contract: 'waiver' },
+  { name: 'content-cms', url: registryUrl('cms'), contract: 'full' },
+  { name: 'academy-crm', url: registryUrl('academy-crm'), contract: 'full' },
+  { name: 'archify', url: registryUrl('archify'), contract: 'full' },
+  { name: 'web-dashboard', url: registryUrl('dashboard'), contract: 'keys-only' },
+  { name: 'gv-analytics', url: registryUrl('analytics'), contract: 'keys-only' },
+  { name: 'prompt-studio', url: registryUrl('prompts'), contract: 'full' },
+  { name: 'design-hub', url: registryUrl('design-hub'), contract: 'full' },
+  { name: 'command-center', url: commandCenterUrl(), contract: 'full' },
 ];
 
 const PROBE_FULL = `(() => {

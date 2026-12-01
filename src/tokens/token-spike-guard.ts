@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } fr
 import { pathToFileURL } from 'url';
 import { dispatchAlert } from '../monitor/alert-dispatcher.js';
 import { join, resolve } from 'path';
-import { run } from '../core/run-command.js';
+import { runNpxTsx } from '../core/run-command.js';
 
 const ROOT = resolve(process.cwd());
 const LOG_DIR = join(ROOT, '.runtime', 'token-guard-logs');
@@ -308,29 +308,58 @@ export function pickMostComplete(candidates: (TokenMetrics | null)[]): TokenMetr
 }
 
 async function getCurrentTokens(): Promise<TokenMetrics> {
-  const sources = [
-    join(ROOT, 'reports', 'stack-live-observability-latest.json'),
-    join(ROOT, '.session', 'session-current.json'),
-    join(ROOT, '.session', 'token-usage.json'),
+  return (await getTokenSnapshot()).metrics;
+}
+
+export interface TokenCandidate {
+  source: string;
+  metrics: TokenMetrics | null;
+}
+
+/**
+ * Metricas por fuente, con su nombre: el loop las usa para explicar un salto
+ * anomalo (el flapping 320k/641k del arranque 2026-11-30 no se podia atribuir
+ * a ninguna fuente porque solo se veia el maximo).
+ */
+export async function collectTokenCandidates(baseDir: string = ROOT): Promise<TokenCandidate[]> {
+  const sources: Array<[string, string]> = [
+    ['observability', join(baseDir, 'reports', 'stack-live-observability-latest.json')],
+    ['session-current', join(baseDir, '.session', 'session-current.json')],
+    ['token-usage', join(baseDir, '.session', 'token-usage.json')],
   ];
 
-  const candidates: (TokenMetrics | null)[] = [];
-  for (const source of sources) {
+  const candidates: TokenCandidate[] = [];
+  for (const [source, file] of sources) {
     try {
-      if (!existsSync(source)) continue;
-      candidates.push(parseTokenSource(JSON.parse(readFileSync(source, 'utf-8'))));
-    } catch {}
+      if (!existsSync(file)) continue;
+      candidates.push({
+        source,
+        metrics: parseTokenSource(JSON.parse(readFileSync(file, 'utf-8'))),
+      });
+    } catch {
+      candidates.push({ source, metrics: null });
+    }
   }
 
   // Nexus (tokens acumulados de la sesion actual)
   try {
     const { default: Database } = await import('better-sqlite3');
-    const db = new Database(join(ROOT, '.runtime', 'gentle-vanguard.db'), { readonly: true });
-    candidates.push(readSessionTokens(db, resolveSessionId()));
-    db.close();
+    const db = new Database(join(baseDir, '.runtime', 'gentle-vanguard.db'), { readonly: true });
+    try {
+      candidates.push({ source: 'nexus', metrics: readSessionTokens(db, resolveSessionId()) });
+    } finally {
+      db.close();
+    }
   } catch {}
 
-  return pickMostComplete(candidates);
+  return candidates;
+}
+
+export async function getTokenSnapshot(
+  baseDir: string = ROOT,
+): Promise<{ metrics: TokenMetrics; candidates: TokenCandidate[] }> {
+  const candidates = await collectTokenCandidates(baseDir);
+  return { metrics: pickMostComplete(candidates.map((c) => c.metrics)), candidates };
 }
 
 // ─── Burn Rate Calculation ──────────────────────────────────────────────────────
@@ -366,15 +395,32 @@ async function createCheckpoint(reason: string): Promise<boolean> {
   log('INFO', `Creating checkpoint: ${reason}`);
 
   try {
-    // run() resolves the npm .cmd shim safely on Windows (raw spawn('npm')
-    // fails with EINVAL without a shell).
-    const checkpoint = run('npm', ['run', 'checkpoint:create'], {
+    // runNpxTsx (node --import tsx) en vez de `npm run checkpoint:create`:
+    // el script de npm relanzaba `npx tsx` como NIETO sin windowsHide y bajo
+    // carga tardaba mas de 30s, dejando el checkpoint en timeout.
+    // stdio 'ignore': create imprime el manifiesto (~850KB) y con 'pipe' nadie
+    // lo drenaba: el hijo se bloqueaba al llenar el buffer y moria por timeout.
+    const checkpoint = runNpxTsx(join(ROOT, 'src', 'ops', 'checkpoint-manager.ts'), ['create'], {
       cwd: ROOT,
-      stdio: 'pipe',
+      stdio: 'ignore',
     });
 
-    return new Promise((resolve) => {
+    return await new Promise((resolve) => {
+      let settled = false;
+      // El timeout se limpia al cerrar: antes seguia vivo, mataba un proceso
+      // ya terminado y logueaba "failed with code null" una vez por checkpoint.
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        checkpoint.kill();
+        log('WARN', 'Checkpoint timeout');
+        resolve(false);
+      }, 30000);
+
       checkpoint.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (code === 0) {
           log('INFO', 'Checkpoint created successfully');
           resolve(true);
@@ -383,12 +429,6 @@ async function createCheckpoint(reason: string): Promise<boolean> {
           resolve(false);
         }
       });
-
-      setTimeout(() => {
-        checkpoint.kill();
-        log('WARN', 'Checkpoint timeout');
-        resolve(false);
-      }, 30000);
     });
   } catch (err) {
     log('ERROR', 'Failed to create checkpoint', { error: String(err) });
@@ -519,11 +559,31 @@ export async function runGuardLoop(): Promise<void> {
   let lastMetrics: TokenMetrics | null = null;
   let lastTime = Date.now();
 
+  let inFlight = false;
   const guardLoop = async () => {
+    // setInterval no espera al await anterior: si un checkpoint tarda, el tick
+    // siguiente re-entraba con lastAlertLevel todavia sin actualizar y lanzaba
+    // otro checkpoint (4 spawns y 4 timeouts por un solo cruce de umbral).
+    if (inFlight) return;
+    inFlight = true;
     try {
-      const metrics = await getCurrentTokens();
+      const { metrics, candidates } = await getTokenSnapshot();
       const now = Date.now();
       const timeDelta = (now - lastTime) / 1000;
+
+      // Un salto sin explicacion fue la causa no atribuida del flapping del
+      // arranque 2026-11-30 (320k <-> 641k, pico 4-8M): registrar el desglose
+      // por fuente cuando la metrica salta mas de 1M o 1.5x en un ciclo.
+      if (
+        lastMetrics &&
+        Math.abs(metrics.total - lastMetrics.total) >= 1_000_000 &&
+        metrics.total > lastMetrics.total * 1.5
+      ) {
+        const detail = candidates
+          .map((c) => `${c.source}=${c.metrics ? c.metrics.total : 'sin-dato'}`)
+          .join(', ');
+        log('WARN', `Token metric jump: ${lastMetrics.total} -> ${metrics.total} (${detail})`);
+      }
 
       // Calcular burn rate
       if (lastMetrics) {
@@ -573,6 +633,12 @@ export async function runGuardLoop(): Promise<void> {
 
       // Solo alertar si cambió el nivel (evitar spam)
       if (alertLevel && alertLevel !== state.lastAlertLevel) {
+        // La transicion se registra ANTES de las acciones lentas: mientras el
+        // checkpoint corre 30s no debe re-dispararse en cada tick.
+        state.lastAlertLevel = alertLevel;
+        state.lastAlertTime = now;
+        saveState(state);
+
         await sendAlert(
           alertLevel,
           metrics,
@@ -586,9 +652,6 @@ export async function runGuardLoop(): Promise<void> {
           await createCheckpoint(`Token guard: ${alertLevel}`);
           state.checkpoints.push(Date.now());
         }
-
-        state.lastAlertLevel = alertLevel;
-        state.lastAlertTime = now;
       }
 
       // Log periódico del estado (cada minuto)
@@ -604,6 +667,8 @@ export async function runGuardLoop(): Promise<void> {
       lastTime = now;
     } catch (err) {
       log('ERROR', 'Guard loop error', { error: String(err) });
+    } finally {
+      inFlight = false;
     }
   };
 

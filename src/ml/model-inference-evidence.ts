@@ -87,7 +87,10 @@ export function bareModelId(modelId: string): string {
  * registry `opencode-go/gpt-5.6-luna`.
  */
 export function providerBaseId(providerId: string): string {
-  return providerId.trim().toLowerCase().replace(/-[a-z]$/, '');
+  return providerId
+    .trim()
+    .toLowerCase()
+    .replace(/-[a-z]$/, '');
 }
 
 function splitModelId(modelId: string): { provider: string; bare: string } {
@@ -95,7 +98,10 @@ function splitModelId(modelId: string): { provider: string; bare: string } {
   if (slash <= 0) return { provider: '', bare: modelId.trim().toLowerCase() };
   return {
     provider: modelId.slice(0, slash).trim().toLowerCase(),
-    bare: modelId.slice(slash + 1).trim().toLowerCase(),
+    bare: modelId
+      .slice(slash + 1)
+      .trim()
+      .toLowerCase(),
   };
 }
 
@@ -159,6 +165,9 @@ export function findInferenceEntry(
  *  - entrada ausente o vencida -> UNKNOWN (no hay veredicto, no hay PASS)
  *  - no respondio (timeout/red) -> UNKNOWN (no hay respuesta que clasificar)
  *  - respondio OK               -> PASS
+ *  - EXTERNAL_SUBSTRATE         -> PASS (el modelo activo vive en un host CLI
+ *    fuera del HTTP de OpenCode: no hay inferencia HTTP que clasificar y el
+ *    servicio lo acredita el doctor del host; reglas 2026-11-27)
  *  - respondio con error        -> FAIL
  */
 export function evaluateInferenceEntry(
@@ -171,6 +180,9 @@ export function evaluateInferenceEntry(
   if (!Number.isFinite(checkedAt)) return 'UNKNOWN';
   const ageMs = now - checkedAt;
   if (ageMs < 0 || ageMs > ttlSeconds * 1000) return 'UNKNOWN';
+  // EXTERNAL_SUBSTRATE va ANTES del chequeo de responded: el outcome es
+  // `responded:false` por diseño (no hay HTTP), pero acredita servicio.
+  if (entry.status === 'EXTERNAL_SUBSTRATE') return 'PASS';
   if (!entry.responded) return 'UNKNOWN';
   return entry.status === 'OK' ? 'PASS' : 'FAIL';
 }

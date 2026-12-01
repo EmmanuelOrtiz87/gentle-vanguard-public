@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as yaml from 'js-yaml';
 import { z } from 'zod';
+import { readJsonOrThrow } from '../core/json-io.js';
 
 const digest = /^sha256:[a-f0-9]{64}$/i;
 const contractSchema = z.object({
@@ -51,7 +52,7 @@ interface K8sDocument {
 }
 
 function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, 'utf8')) as unknown;
+  return readJsonOrThrow(path);
 }
 
 function externalInput(

@@ -247,7 +247,7 @@ graph LR
 
 - [ARCHITECTURE.md](../reference/ARCHITECTURE.md) - System design
 - [AI-CONFIGURATION.md](../guides/AI-CONFIGURATION.md) - AI setup
-- [SKILL_INDEX.md](../../skills/SKILL_INDEX.md) - Available skills
+- [INDEX.md](../../skills/INDEX.md) - Available skills
 
 ### External Resources
 

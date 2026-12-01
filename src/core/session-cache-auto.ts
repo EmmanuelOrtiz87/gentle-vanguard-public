@@ -38,8 +38,13 @@ interface GlobalWithSessionCache {
 }
 
 // ─── Configuration ────────────────────────────────────────────────────────────
+// P3 medido 2026-11-27 (token:status): 0 hits acumulados, 227 tokens ahorrados
+// en meses — el cache semántico operó en pérdida (costo de embedding por query
+// sin retorno). AUTO-ACTIVACIÓN APAGADA: el feature queda disponible opt-in
+// (ResponseCache directo) pero ya no corre en cada arranque de sesión.
+// Re-evaluar con evidencia de hits reales antes de reactivar.
 const CACHE_CONFIG = {
-  enabled: true,
+  enabled: false,
   defaultTtlMinutes: 60,
   autoCleanup: true,
   logHits: true,

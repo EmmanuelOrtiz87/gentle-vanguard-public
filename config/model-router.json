@@ -1,27 +1,27 @@
 {
   "version": "2.3.0",
   "enabled": true,
-  "description": "Model Router: per-agent model/temperature binding. Nivelación 2026-11-13: Primario gratuito glm-5.3-flash-free (mismo motor GLM de ZCode en Zen free tier) para evitar el agotamiento de créditos de pago. Fallback gratuito MiMo. Cero consumo de saldo en uso estándar.",
-  "lastModified": "2026-07-31T04:45:00-03:00",
-  "modifiedBy": "orchestrator",
+  "description": "Model Router: per-agent model/temperature binding. 2026-11-27 v2 (corrección por evidencia del owner): los créditos free de OpenCode FUNCIONAN por la ruta de consumo real (cliente con OAuth — sesión real medida 34.8k tokens a costo 0); el FreeUsageLimitError que vio el probe HTTP era la cuota de la API raw (keys oc_sk_*), separada de la del cliente. defaults/agentBindings vuelven al preferredModel canon (big-pickle), fallback al free MiMo, local solo último recurso. El probe ahora verifica la ruta cliente antes de descalificar (client-path verification).",
+  "lastModified": "2026-11-27T20:30:00-03:00",
+  "modifiedBy": "zcode-sweep-20261127",
   "defaults": {
-    "model": "opencode-zen-C/glm-5.3-flash-free",
+    "model": "opencode-zen-C/big-pickle",
     "provider": "opencode",
     "temperature": 0.3,
     "hallucinationGuard": "medium",
-    "notes": "Base model for agents without specific override. All agents inherit the orchestrator session model dynamically (agent frontmatter no longer pins a model). Fallback to local providers (ollama/lm-studio2) if the native model is unavailable."
+    "notes": "Base model for agents without specific override: el preferredModel canon (model-preference.json) vía cliente OpenCode (créditos free activos, medido 2026-11-27). Todos los agentes heredan dinámicamente el modelo de la sesión del orquestador (el canon operativo de pins es opencode.json). El substrate de suscripción (gpt-5.6-luna vía codex) entra solo si el enforcer mide que ningún free sirve; el local es el último recurso."
   },
   "fallback": {
     "model": "opencode-zen-C/mimo-v2.6-flash-free",
-    "description": "Free-tier opencode model, the only model guaranteed available in this environment; fallback chain to local providers",
+    "description": "Free MiMo vía cliente OpenCode (créditos free activos); el substrate de suscripción y el local quedan después según cadena del enforcer.",
     "quotaExhaustedBehavior": "auto-switch",
     "notifyOnSwitch": true,
-    "notificationMessage": "[FALLBACK] Native model unavailable. Switched to opencode-zen-C/mimo-v2.6-flash-free (free tier).",
+    "notificationMessage": "[FALLBACK] Modelo preferido no disponible. Cambiado a opencode-zen-C/mimo-v2.6-flash-free (free).",
     "resetOnRenewal": true
   },
   "agentBindings": {
     "BA": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.7,
       "hallucinationGuard": "low",
@@ -29,7 +29,7 @@
       "rationale": "BA explora/analiza — modelo nativo disponible"
     },
     "SAD": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.3,
       "hallucinationGuard": "medium",
@@ -37,7 +37,7 @@
       "rationale": "SAD diseña arquitectura — modelo nativo disponible"
     },
     "DEV": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.15,
       "hallucinationGuard": "high",
@@ -45,7 +45,7 @@
       "rationale": "DEV implementa código — modelo nativo disponible"
     },
     "QA": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -53,7 +53,7 @@
       "rationale": "QA valida — modelo nativo disponible"
     },
     "OPS": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -61,7 +61,7 @@
       "rationale": "OPS despliega — modelo nativo disponible"
     },
     "GOV": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -69,7 +69,7 @@
       "rationale": "GOV audita — modelo nativo disponible"
     },
     "DOC": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.4,
       "hallucinationGuard": "low",
@@ -77,7 +77,7 @@
       "rationale": "DOC documenta — modelo nativo disponible"
     },
     "SESSION": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "high",
@@ -85,7 +85,7 @@
       "rationale": "SESSION trackea estado — modelo nativo disponible"
     },
     "MKT": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.5,
       "hallucinationGuard": "low",
@@ -93,7 +93,7 @@
       "rationale": "MKT crea contenido — modelo nativo disponible"
     },
     "SALES": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.3,
       "hallucinationGuard": "medium",
@@ -101,7 +101,7 @@
       "rationale": "SALES sigue metodología — modelo nativo disponible"
     },
     "FINANCE": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.15,
       "hallucinationGuard": "high",
@@ -109,7 +109,7 @@
       "rationale": "FINANCE calcula — modelo nativo disponible"
     },
     "HR": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.4,
       "hallucinationGuard": "medium",
@@ -117,7 +117,7 @@
       "rationale": "HR procesa — modelo nativo disponible"
     },
     "LEGAL": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -125,7 +125,7 @@
       "rationale": "LEGAL cumple normativa — modelo nativo disponible"
     },
     "BUS-TELE": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.2,
       "hallucinationGuard": "high",
@@ -133,7 +133,7 @@
       "rationale": "Telemetría — agente específico bus-tele-agent (modelo nativo disponible)"
     },
     "PREMORTEM": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.5,
       "hallucinationGuard": "medium",
@@ -141,7 +141,7 @@
       "rationale": "PREMORTEM analiza riesgos — modelo nativo disponible"
     },
     "SELF-DIAG": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "high",
@@ -149,7 +149,7 @@
       "rationale": "SELF-DIAG diagnóstico — agente específico self-diag-agent (modelo nativo disponible)"
     },
     "SCRIPT-GOV": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.15,
       "hallucinationGuard": "high",
@@ -157,7 +157,7 @@
       "rationale": "Script governance — hereda modelo de sdd-verify"
     },
     "GITFLOW-BRANCH": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -165,49 +165,49 @@
       "rationale": "GitFlow — agente específico gitflow-agent (modelo nativo disponible)"
     },
     "GITFLOW-PR": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "GITFLOW-HOOKS": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "GITFLOW-MERGE": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "GITFLOW-WORKFLOW": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "GITFLOW-COMMIT": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "GITFLOW-CONFLICT": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
       "subagent": "gitflow-agent"
     },
     "REPORT": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.4,
       "hallucinationGuard": "low",
@@ -215,7 +215,7 @@
       "rationale": "Reportes — hereda modelo de doc-agent"
     },
     "PR-REVIEW": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -223,7 +223,7 @@
       "rationale": "Code review — hereda modelo de sdd-verify"
     },
     "RELEASE": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "critical",
@@ -231,7 +231,7 @@
       "rationale": "Release — modelo nativo disponible"
     },
     "SESSION-CLOSE": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.1,
       "hallucinationGuard": "high",
@@ -239,7 +239,7 @@
       "rationale": "Session close — modelo nativo disponible"
     },
     "DAILY": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.3,
       "hallucinationGuard": "medium",
@@ -247,7 +247,7 @@
       "rationale": "Daily — modelo nativo disponible"
     },
     "ORCHESTRATOR": {
-      "model": "opencode-zen-C/glm-5.3-flash-free",
+      "model": "opencode-zen-C/big-pickle",
       "provider": "opencode",
       "temperature": 0.3,
       "hallucinationGuard": "high",
@@ -264,19 +264,15 @@
     "unlockRequiresAdmin": true,
     "auditChanges": true,
     "validationRange": {
-      "min": 0.0,
-      "max": 2.0
+      "min": 0,
+      "max": 2
     }
   },
   "admin": {
     "enabled": true,
     "credentialSource": "keys/master.key",
     "passwordHash": null,
-    "pcIdentitySource": [
-      "machineGuid",
-      "macAddress",
-      "hostname"
-    ],
+    "pcIdentitySource": ["machineGuid", "macAddress", "hostname"],
     "currentPcFingerprint": null,
     "trustedPcs": [],
     "authMode": "auto",
@@ -291,11 +287,7 @@
   "failover": {
     "enabled": true,
     "script": "scripts/utilities/MODEL-ROUTER/provider-failover.ts",
-    "chain": [
-      "opencode",
-      "ollama",
-      "lm-studio2"
-    ],
+    "chain": ["opencode", "ollama", "lm-studio2"],
     "autoCheck": "on-route",
     "cacheMinutes": 5,
     "fallbackModel": "opencode-zen-C/mimo-v2.6-flash-free",
@@ -307,12 +299,7 @@
   },
   "providerPriority": {
     "description": "Ordered list for model selection UI (first = default)",
-    "order": [
-      "opencode",
-      "ollama",
-      "lm-studio2",
-      "custom"
-    ]
+    "order": ["opencode", "ollama", "lm-studio2", "custom"]
   },
   "audit": {
     "enabled": true,
@@ -325,23 +312,11 @@
       "description": "Escalate to strong reasoning when task complexity exceeds threshold",
       "textLengthChars": 10000,
       "itemCount": 30,
-      "indicators": [
-        "architectural decision",
-        "security review",
-        "data model design"
-      ]
+      "indicators": ["architectural decision", "security review", "data model design"]
     },
     "retryStrategy": {
-      "transientErrors": [
-        "APIConnectionError",
-        "RateLimitError",
-        "InternalServerError"
-      ],
-      "failFastErrors": [
-        "AuthenticationError",
-        "BadRequestError",
-        "NotFoundError"
-      ],
+      "transientErrors": ["APIConnectionError", "RateLimitError", "InternalServerError"],
+      "failFastErrors": ["AuthenticationError", "BadRequestError", "NotFoundError"],
       "maxRetries": 3,
       "backoffMs": 1000
     }
@@ -367,33 +342,25 @@
     "description": "Abstract model capability levels used by routing policy. fastCheap = free tier Console/Zen. Paid capability examples use Console/Zen prepaid credit, not Go subscription. GLM-5.3-Flash inference verified 2026-10-20; GLM-5.3 listed in authenticated catalog.",
     "fastCheap": {
       "description": "Fast, low-cost model for deterministic/structured tasks",
-      "examples": [
-        "opencode-zen-C/mimo-v2.6-flash-free"
-      ],
+      "examples": ["opencode-zen-C/mimo-v2.6-flash-free"],
       "thinking": "off",
       "rationale": "Speed over reasoning — structured data, git ops, session tracking"
     },
     "strongCoding": {
       "description": "Strong coding model for implementation tasks",
-      "examples": [
-        "opencode-zen-C/glm-5.3-flash"
-      ],
+      "examples": ["codex/gpt-6.1-sol"],
       "thinking": "medium",
       "rationale": "Code generation needs robust tool-use model"
     },
     "strongReasoning": {
       "description": "Strong reasoning model for architectural decisions",
-      "examples": [
-        "opencode-zen-C/glm-5.3"
-      ],
+      "examples": ["codex/gpt-6.1-sol"],
       "thinking": "high",
       "rationale": "Deep reasoning for architecture, design, risk analysis"
     },
     "strongReview": {
       "description": "Strong review model for audits and validation",
-      "examples": [
-        "opencode-zen-C/glm-5.3"
-      ],
+      "examples": ["codex/gpt-6.1-sol"],
       "thinking": "high",
       "rationale": "Fresh-context model for thorough review and compliance"
     }
@@ -401,11 +368,7 @@
   "profiles": {
     "description": "Multi-profile-per-SDD-phase convention (absorbed from gentle-ai). Named profile sets route model/temperature/hallucinationGuard per SDD phase. Switch with the model-profile-switcher. All profiles map to the single native model in this environment; the value is the per-phase temperature/guard tuning.",
     "active": "balanced",
-    "available": [
-      "cheap",
-      "balanced",
-      "premium"
-    ],
+    "available": ["cheap", "balanced", "premium"],
     "sets": {
       "cheap": {
         "description": "Fast/low-cost: lower temperature, lower hallucination guard. For high-volume deterministic phases.",
@@ -465,7 +428,7 @@
             "hallucinationGuard": "critical"
           },
           "QA": {
-            "temperature": 0.0,
+            "temperature": 0,
             "hallucinationGuard": "critical"
           }
         }
@@ -476,34 +439,19 @@
     "description": "Per-domain quality tier for business agents (M6). finance/legal are correctness-critical -> premium (low temperature, high guard). Marketing/sales are creative -> balanced. Determined by domain risk, mirrored in config/agents.json temperatures.",
     "tiers": {
       "premium": {
-        "domains": [
-          "finance",
-          "legal",
-          "gov"
-        ],
+        "domains": ["finance", "legal", "gov"],
         "temperature": 0.1,
         "hallucinationGuard": "critical",
         "rationale": "Financial models must balance; legal output escalates on doubt. Zero tolerance for hallucination."
       },
       "balanced": {
-        "domains": [
-          "mkt",
-          "sales",
-          "hr",
-          "bus-tele",
-          "knowledge",
-          "sia"
-        ],
+        "domains": ["mkt", "sales", "hr", "bus-tele", "knowledge", "sia"],
         "temperature": 0.25,
         "hallucinationGuard": "high",
         "rationale": "Creative/analytical work needs quality without over-constraining."
       },
       "fastCheap": {
-        "domains": [
-          "gitflow",
-          "ops",
-          "session"
-        ],
+        "domains": ["gitflow", "ops", "session"],
         "temperature": 0.15,
         "hallucinationGuard": "medium",
         "rationale": "Deterministic governance/ops - speed over reasoning."

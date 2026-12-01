@@ -30,6 +30,15 @@ apps/web-dashboard/pnpm-lock.yaml
 sbom.json
 assets/tokens.css
 assets/tokens.json
+# Copias byte-idénticas del canon de diseño GV (las escribe el sync de
+# superficies desde packages/gv-design-system/dist; el canon usa hex en
+# mayúsculas a propósito — #8B5CF6 — y prettier lo forzaría minúsculas:
+# conflicto permanente entre dos enforcements. El dueño del formato es el
+# generador, misma política que assets/tokens.css arriba):
+apps/**/gv-tokens.css
+apps/**/gv-shell.css
+apps/**/gv-fonts.css
+apps/**/main.css
 config/installer-manifest.json
 content/operations/master-manifest.json
 docs/sessions/

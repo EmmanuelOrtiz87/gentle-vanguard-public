@@ -1,7 +1,8 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildSessionSummaryParts,
   renderLatestCloseReport,
@@ -35,20 +36,20 @@ describe('resolveSession', () => {
   it('honors an explicit id and finds its directory', () => {
     writeState('session-20260101T0101', { sessionId: 'session-20260101T0101' });
     const resolved = resolveSession(root, 'session-20260101T0101', {});
-    expect(resolved.sessionId).toBe('session-20260101T0101');
-    expect(resolved.dir).toBe(join(root, '.session', 'context-log', 'session-20260101T0101'));
+    assert.equal(resolved.sessionId, 'session-20260101T0101');
+    assert.equal(resolved.dir, join(root, '.session', 'context-log', 'session-20260101T0101'));
   });
 
   it('prefers env GV_SESSION_ID when no explicit id is given', () => {
     const resolved = resolveSession(root, undefined, { GV_SESSION_ID: 'session-env' });
-    expect(resolved.sessionId).toBe('session-env');
-    expect(resolved.dir).toBeNull();
+    assert.equal(resolved.sessionId, 'session-env');
+    assert.equal(resolved.dir, null);
   });
 
   it('falls back to the dated id when no session directories exist', () => {
     const resolved = resolveSession(root, undefined, {});
-    expect(resolved.sessionId).toMatch(/^session-\d{8}$/);
-    expect(resolved.dir).toBeNull();
+    assert.match(resolved.sessionId, /^session-\d{8}$/);
+    assert.equal(resolved.dir, null);
   });
 });
 
@@ -60,7 +61,7 @@ describe('renderStateData', () => {
       messageCount: 0,
       turns: [],
     });
-    expect(renderStateData(dir)).toBeNull();
+    assert.equal(renderStateData(dir), null);
   });
 
   it('renders real counters when the state has activity', () => {
@@ -75,10 +76,10 @@ describe('renderStateData', () => {
       metadata: { toolCalls: 7, filesEdited: 2, skillsUsed: ['a', 'b'] },
     });
     const block = renderStateData(dir);
-    expect(block).toContain('orchestrator');
-    expect(block).toContain('Tokens**: 1234');
-    expect(block).toContain('toolCalls: 7');
-    expect(block).toContain('skillsUsed: 2');
+    assert.ok(block?.includes('orchestrator'));
+    assert.ok(block?.includes('Tokens**: 1234'));
+    assert.ok(block?.includes('toolCalls: 7'));
+    assert.ok(block?.includes('skillsUsed: 2'));
   });
 });
 
@@ -98,16 +99,16 @@ describe('renderLatestCloseReport', () => {
       },
     });
     const rendered = renderLatestCloseReport(root);
-    expect(rendered?.sessionId).toBe('session-20260101T0900');
-    expect(rendered?.block).toContain('PASS');
-    expect(rendered?.block).toContain('total=30');
+    assert.equal(rendered?.sessionId, 'session-20260101T0900');
+    assert.ok(rendered?.block.includes('PASS'));
+    assert.ok(rendered?.block.includes('total=30'));
   });
 });
 
 describe('buildSessionSummaryParts', () => {
   it('produces no parts when nothing real exists (caller must skip writing)', () => {
     const { parts } = buildSessionSummaryParts(root, undefined, {});
-    expect(parts).toHaveLength(0);
+    assert.equal(parts.length, 0);
   });
 
   it('prefers session state over the close report', () => {
@@ -119,7 +120,7 @@ describe('buildSessionSummaryParts', () => {
     });
     writeCloseReport('20260101T0900', { overall: 'PASS', passed: 1, totalPhases: 1 });
     const result = buildSessionSummaryParts(root, 'session-live', {});
-    expect(result.parts.join('\n')).toContain('Tokens**: 99');
-    expect(result.parts.join('\n')).not.toContain('Last close report');
+    assert.ok(result.parts.join('\n').includes('Tokens**: 99'));
+    assert.ok(!result.parts.join('\n').includes('Last close report'));
   });
 });

@@ -22,6 +22,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readJsonOrThrow } from './json-io.js';
 import { refusal, type TypedRefusal } from './typed-refusal.js';
 
 export interface ContractDescriptor {
@@ -177,7 +178,7 @@ export function listContracts(filter?: {
 }
 
 function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  return readJsonOrThrow(path);
 }
 
 function tableDataRows(markdown: string): string[] {

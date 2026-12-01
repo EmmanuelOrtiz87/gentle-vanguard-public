@@ -121,9 +121,12 @@ export function scanText(input: string, options: ScanOptions = {}): SecretMatch[
           ? m[pattern.captureGroup]
           : m[0];
       if (maxLen > 0 && value.length > maxLen) continue;
-      if (isFalsePositive(value, pattern.falsePositives)) continue;
 
       const line = lineFor(m.index, lineStarts);
+      const lineStart = lineStarts[line - 1] ?? 0;
+      const lineEnd = lineStarts[line] ?? input.length;
+      if (isFalsePositive(value, pattern.falsePositives, input.slice(lineStart, lineEnd))) continue;
+
       const key = `${line}:${value}`;
       if (seen.has(key)) continue;
       seen.add(key);

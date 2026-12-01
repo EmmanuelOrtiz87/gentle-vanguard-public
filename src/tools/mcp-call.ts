@@ -46,6 +46,7 @@ import { join, resolve } from 'node:path';
 import { runSync } from '../core/run-command.js';
 import { activationFor, loadPolicy } from '../mcp/mcp-policy.js';
 import { resolveRemoteOAuthToken } from '../mcp/mcp-inventory.js';
+import { lookupCached, storeCached, recordCacheEvent } from './mcp-cache.js';
 
 const ROOT = resolve(process.cwd());
 const CALL_LOG = join(ROOT, '.runtime', 'mcp-calls.jsonl');
@@ -262,6 +263,10 @@ export interface CallOutcome {
   ms: number;
   content?: unknown;
   error?: string;
+  /** true cuando el resultado vino del cache read-only (no se ejecutó la tool). */
+  fromCache?: boolean;
+  /** Edad del resultado cacheado en ms (solo con fromCache). */
+  cacheAgeMs?: number;
 }
 
 /** Registra la invocacion en el log que lee la auditoria de uso. */
@@ -299,6 +304,17 @@ export async function callServer(
   },
 ): Promise<CallOutcome> {
   const started = Date.now();
+  // Cache read-only (2026-11-27): la misma llamada idéntica a una tool de
+  // LECTURA declarada en la política no re-ejecuta el server — su resultado
+  // vuelve a entrar al contexto del agente y re-pagarlo es tokens + latencia.
+  // Deny-by-default: sin entrada en config/mcp-cache-policy.json, cero cache.
+  if (options.tool) {
+    const cached = lookupCached<CallOutcome>(spec.name, options.tool, options.args ?? {}, ROOT);
+    if (cached) {
+      recordCacheEvent('hit', spec.name, options.tool, cached.outcome.ms ?? 0, ROOT);
+      return { ...cached.outcome, fromCache: true, cacheAgeMs: cached.ageMs, ms: 0 };
+    }
+  }
   const oauthToken =
     spec.transport === 'http'
       ? await resolveRemoteOAuthToken(spec.name, { serverUrl: spec.url, home: options.oauthHome })
@@ -339,7 +355,7 @@ export async function callServer(
       name: options.tool,
       arguments: options.args ?? {},
     })) as { isError?: boolean; content?: unknown };
-    return {
+    const outcome: CallOutcome = {
       server: spec.name,
       tool: options.tool,
       ok: !result.isError,
@@ -347,6 +363,10 @@ export async function callServer(
       content: result.content,
       ms: Date.now() - started,
     };
+    // Solo resultados OK y tools en la política quedan cacheados (los errores
+    // nunca: un fallo transitorio cacheado mentiría durante todo el TTL).
+    storeCached(spec.name, options.tool ?? '', options.args ?? {}, outcome, ROOT);
+    return outcome;
   } catch (err) {
     return {
       server: spec.name,
@@ -465,7 +485,14 @@ async function main(): Promise<void> {
     console.log(`[mcp-call] ${spec.name} expone ${outcome.tools} tools (sin precargar en el host)`);
     for (const name of outcome.toolNames ?? []) console.log(`  - ${name}`);
   } else {
-    console.log(`[mcp-call] ${spec.name}.${outcome.tool} → ${outcome.ms}ms`);
+    if (outcome.fromCache) {
+      const ageSec = Math.round((outcome.cacheAgeMs ?? 0) / 1000);
+      console.log(
+        `[mcp-call] ${spec.name}.${outcome.tool} → CACHED (edad ${ageSec}s, sin re-ejecutar el server)`,
+      );
+    } else {
+      console.log(`[mcp-call] ${spec.name}.${outcome.tool} → ${outcome.ms}ms`);
+    }
     const content = outcome.content as Array<{ type?: string; text?: string }> | undefined;
     if (Array.isArray(content)) {
       for (const item of content) {

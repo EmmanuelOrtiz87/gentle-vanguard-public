@@ -68,10 +68,11 @@ export const PATTERNS: SecretPattern[] = [
   // ── Azure ─────────────────────────────────────────────────────────────────
   {
     name: 'Azure AD Client Secret',
-    description: 'Azure AD / Entra client secret value near an azure/client-secret keyword.',
+    description:
+      'Azure AD / Entra client secret value near a client-secret keyword (bare "azure" alone matched wiki-link slugs).',
     category: 'azure',
     risk: 'high',
-    regex: /(?:azure|client[_-]?secret)[\s\S]{0,30}["']?([A-Za-z0-9_~-]{34,44})["']?/i,
+    regex: /(?:client[\s_-]?secret|azure[\s_-]?ad[\s_-]?secret)[\s\S]{0,30}["']?([A-Za-z0-9_~.-]{34,44})["']?/i,
     falsePositives: [],
     captureGroup: 1,
     builtin: false,
@@ -569,10 +570,11 @@ export const PATTERNS: SecretPattern[] = [
   },
   {
     name: 'Kong API Key',
-    description: 'Kong Konnect API key (32 chars near a kong keyword).',
+    description: 'Kong Konnect API key (32 chars as a standalone token near a kong keyword).',
     category: 'cloud',
     risk: 'medium',
-    regex: /(?:kong)[\s\S]{0,40}["']?([a-zA-Z0-9_-]{32})["']?/i,
+    regex:
+      /(?:kong)[\s\S]{0,40}["']?(?<![a-zA-Z0-9_-])([a-zA-Z0-9_-]{32})(?![a-zA-Z0-9_-])["']?/i,
     falsePositives: [],
     captureGroup: 1,
     builtin: false,

@@ -14,6 +14,13 @@
 export type ProviderResponseStatus =
   | 'OK'
   | 'NOT_FOUND'
+  // El modelo activo vive en un host CLI fuera del HTTP de OpenCode (codex,
+  // zcode, kimi, minimax, ...): no es sondeable por `{baseURL}/chat/completions`
+  // y su servicio lo verifica el doctor del host (p. ej. `codex:doctor`).
+  // Regresión 2026-11-27: el refresh programado marcaba exit=2 (UNKNOWN) ~21 h
+  // porque el substrate codex del modelo activo caía en NOT_FOUND ->
+  // responded:false -> balde UNKNOWN, sin señal real.
+  | 'EXTERNAL_SUBSTRATE'
   | 'AUTH_FAILED'
   | 'CLIENT_RESTRICTED'
   | 'SUBSCRIPTION_REQUIRED'

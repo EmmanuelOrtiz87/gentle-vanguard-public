@@ -159,7 +159,7 @@ export default {
         {
           icon: 'shield',
           heading: 'Governance',
-          body: '79 quality gates, secret scanning and fail-closed policies.',
+          body: '80 quality gates, secret scanning and fail-closed policies.',
         },
         {
           icon: 'cloud',

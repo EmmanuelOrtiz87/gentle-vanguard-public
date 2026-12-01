@@ -159,6 +159,14 @@ const CHECKS: GateCheck[] = [
     description: 'Deadcode ratchet (knip) — bloquea si crece vs .deadcode-baseline.txt',
   },
   {
+    name: 'catch-swallow',
+    command: 'node',
+    args: ['--import', 'tsx', 'src/tools/catch-swallow-gate.ts'],
+    timeoutMs: 60_000,
+    description:
+      'Catch silencioso ratchet — bloquea un catch vacío NUEVO (sin sentencia ni comentario) vs .catch-swallow-baseline.txt (NORM-ERROR-POLICY-001)',
+  },
+  {
     name: 'gates-verify',
     command: 'node',
     args: ['--import', 'tsx', 'src/tools/quality-gates-verify.ts'],

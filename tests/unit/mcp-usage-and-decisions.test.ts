@@ -19,6 +19,7 @@ import {
   readDeclaredMcpServers,
   readPolicyMcpServers,
   readRegisteredMcpServers,
+  readRetiredServers,
   scanHost,
   toolBreakdown,
   type HostSpec,
@@ -219,5 +220,18 @@ describe('juicio determinista de Engram', () => {
     const a = tokensOf('Duplicate check run at 2026-05-22 15:13:28. Found entries needing review.');
     const b = tokensOf('Duplicate check run at 2026-05-22 16:16:27. Found entries needing review.');
     assert.equal(jaccard(a, b), 1);
+  });
+});
+
+// ── Regresión 2026-11-27 (clase mcp/deteccion-sin-ventana-temporal) ──
+// El jsonl del puente es append-only con mtime siempre fresco: la ventana por
+// mtime dejaba pasar el historial completo del archivo y tubemaster (baja
+// 25-11) aparecía como deriva actual por llamadas del 22-11.
+describe('tombstone de servidores retirados', () => {
+  it('readRetiredServers lee tombstones del registro (nombre -> epoch de baja)', () => {
+    const retired = readRetiredServers(process.cwd());
+    assert.equal(retired.has('tubemaster'), true);
+    const at = retired.get('tubemaster') ?? 0;
+    assert.equal(Number.isFinite(at) && at > 0, true);
   });
 });
