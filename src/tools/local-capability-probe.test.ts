@@ -10,7 +10,10 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractJsonObject, validateAnswer } from './local-capability-probe.js';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { extractJsonObject, validateAnswer, runCapabilityProbe } from './local-capability-probe.js';
 
 describe('extractJsonObject', () => {
   it('lee JSON puro', () => {
@@ -69,4 +72,41 @@ describe('validateAnswer', () => {
       true,
     );
   });
+});
+
+describe('failed local probes replace stale evidence', () => {
+  for (const failure of ['http', 'timeout', 'transport', 'no-model'] as const) {
+    it(`persists a current non-operable receipt for ${failure}`, async () => {
+      const root = mkdtempSync(join(tmpdir(), 'gv-local-evidence-'));
+      const evidence = join(root, 'probe.json');
+      writeFileSync(evidence, JSON.stringify({ verdict: 'PASS', model: 'stale-model' }));
+      const fetchImpl = (async () => {
+        if (failure === 'http')
+          return new Response('provider details must not leak', { status: 404 });
+        if (failure === 'timeout') throw new DOMException('timeout', 'TimeoutError');
+        throw new TypeError('fetch failed');
+      }) as typeof fetch;
+      try {
+        const exit = await runCapabilityProbe(
+          { provider: failure === 'no-model' ? 'lm-studio' : 'ollama', json: true },
+          evidence,
+          fetchImpl,
+        );
+        assert.equal(exit, 2);
+        const receipt = JSON.parse(readFileSync(evidence, 'utf8'));
+        assert.equal(receipt.verdict, 'UNAVAILABLE');
+        assert.equal(receipt.score, null);
+        assert.deepEqual(receipt.checks, []);
+        assert.ok(receipt.error);
+        assert.ok(receipt.checkedAt);
+        assert.notEqual(receipt.model, 'stale-model');
+        assert.equal(
+          readFileSync(evidence, 'utf8').includes('provider details must not leak'),
+          false,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
 });

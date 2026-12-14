@@ -56,6 +56,10 @@ const BLOCK_LEVELS: Record<AuditLevel, AuditLevel[]> = {
 //   (mismas entradas en config/baselines/dependabot-alerts.json, alertas ABIERTAS en
 //   GitHub). Retirar al publicarse el fix upstream.
 const ALLOWLISTED_ADVISORIES = new Set<string>([
+  // Owner 2026-12-14: glob 7 callback consumers have no compatible patched
+  // version; glob >=14.0.6 drops that API. Keep risk visible until consumer
+  // upgrade; docs/features/GB-2026-12-14-cierre-publicacion-seguridad.md.
+  'GHSA-c6wh-w8c3-cv3g',
   'GHSA-vfj7-8cjw-p6xm',
   'GHSA-g3hv-75wg-m249',
   'GHSA-fc5q-39xc-vjpf',

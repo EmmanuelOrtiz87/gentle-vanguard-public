@@ -287,7 +287,7 @@
   "failover": {
     "enabled": true,
     "script": "scripts/utilities/MODEL-ROUTER/provider-failover.ts",
-    "chain": ["opencode", "ollama", "lm-studio2"],
+    "chain": ["opencode", "lm-studio"],
     "autoCheck": "on-route",
     "cacheMinutes": 5,
     "fallbackModel": "opencode-zen-C/mimo-v2.6-flash-free",
@@ -295,11 +295,11 @@
     "stateFile": ".runtime/model-fallback-state.json",
     "agentFallbackEnabled": true,
     "notifyOnFallback": true,
-    "description": "FAILOVER ACTIVO — cuando un modelo no está disponible, provider-failover.ts consulta model-fallback.json para cadenas de fallback por agente. El modelo nativo opencode-zen-C/glm-5.3-flash-free es el primario; fallback a opencode-zen-C/mimo-v2.6-flash-free y proveedores locales (ollama/lm-studio2)."
+    "description": "Cloud first; active host session model inherited by subagents. LM Studio is the last local option, subject to availability and task capabilities."
   },
   "providerPriority": {
     "description": "Ordered list for model selection UI (first = default)",
-    "order": ["opencode", "ollama", "lm-studio2", "custom"]
+    "order": ["opencode", "codex", "lm-studio", "custom"]
   },
   "audit": {
     "enabled": true,

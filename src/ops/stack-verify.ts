@@ -721,7 +721,10 @@ export function appFixCommand(
 async function checkApps(results: CheckResult[]): Promise<void> {
   // Lazy import para no acoplar el modulo al startup del orquestador.
   const { auditApps } = await import('./stack-audit-apps.js');
-  const audits = await auditApps({ only: ['typecheck', 'test', 'build'] });
+  const audits = await auditApps({
+    only: ['typecheck', 'test', 'build'],
+    progress: (message) => console.error(message),
+  });
 
   const passed = audits.filter((a) => a.status === 'PASS').length;
   const warned = audits.filter((a) => a.status === 'WARN').length;

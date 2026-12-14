@@ -26,37 +26,18 @@
  *   2 = provider itself unreachable (auth/network)
  */
 
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { homedir } from 'os';
 import { normalizeModelId } from './model-catalog-sync.js';
-
-interface ProviderConfig {
-  name?: string;
-  npm?: string;
-  options?: {
-    baseURL?: string;
-    apiKey?: string;
-    headers?: Record<string, string>;
-  };
-  models?: Record<string, unknown>;
-  api?: string;
-  id?: string;
-}
-
-interface OpenCodeConfig {
-  provider?: Record<string, ProviderConfig>;
-  disabled_providers?: string[];
-}
-
-interface AuthEntry {
-  type: string;
-  key: string;
-}
-
-interface AuthFile {
-  [providerId: string]: AuthEntry;
-}
+import {
+  detectAuthKey,
+  loadAuthFile,
+  loadOpenCodeConfig,
+  providerHeaders,
+  type AuthSource,
+  type ProviderConfig,
+} from '../ml/opencode-provider-config.js';
 
 interface ModelProbeResult {
   id: string;
@@ -82,12 +63,7 @@ interface ProviderReport {
   id: string;
   name: string;
   baseURL: string;
-  authSource:
-    | 'auth.json'
-    | 'options.apiKey'
-    | 'options.headers.Authorization'
-    | 'options.headers.x-api-key'
-    | 'NONE';
+  authSource: AuthSource;
   catalogEndpoint: string;
   catalogOK: boolean;
   selectorReady?: boolean;
@@ -203,56 +179,14 @@ export function canProbeInference(baseURL: string, hasCredentials: boolean): boo
   return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseURL).hostname);
 }
 
-function detectAuthKey(
-  providerId: string,
-  provider: ProviderConfig,
-  auth: AuthFile,
-): { key: string; source: ProviderReport['authSource'] } | null {
-  // Priority 1: auth.json
-  if (auth[providerId]?.key) {
-    return { key: auth[providerId].key, source: 'auth.json' };
-  }
-  // Priority 2: provider.options.apiKey
-  if (provider.options?.apiKey) {
-    return { key: provider.options.apiKey, source: 'options.apiKey' };
-  }
-  // Priority 3: provider.options.headers.Authorization (strip "Bearer ")
-  const authHeader =
-    provider.options?.headers?.Authorization || provider.options?.headers?.authorization;
-  if (authHeader) {
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (match) return { key: match[1], source: 'options.headers.Authorization' };
-  }
-  // Priority 4: provider.options.headers['x-api-key'] or similar custom header
-  const customHeader =
-    provider.options?.headers?.['x-api-key'] ||
-    provider.options?.headers?.['X-Api-Key'] ||
-    provider.options?.headers?.['x-api-Key'];
-  if (customHeader) {
-    return { key: customHeader, source: 'options.headers.x-api-key' };
-  }
-  // Priority 5: Authorization header with a literal (non-Bearer) value
-  if (authHeader) {
-    return { key: authHeader, source: 'options.headers.Authorization' };
-  }
-  return null;
-}
-
 async function probeCatalog(
   baseURL: string,
   provider: ProviderConfig,
   key: string | null,
-  _providerId: string,
 ): Promise<{ ok: boolean; models: string[]; error?: string; authSource?: string }> {
   const url = `${baseURL.replace(/\/+$/, '')}/models`;
   try {
-    const headers: Record<string, string> = { ...(provider.options?.headers || {}) };
-    if (key) {
-      // Only inject Bearer if no Authorization header is already set in options
-      if (!headers.Authorization && !headers.authorization) {
-        headers['Authorization'] = `Bearer ${key}`;
-      }
-    }
+    const headers = providerHeaders(provider, key);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     let res: Response;
@@ -281,7 +215,7 @@ async function probeModel(
   baseURL: string,
   modelId: string,
   key: string | null,
-  _providerId: string,
+  provider: ProviderConfig,
 ): Promise<ModelProbeResult> {
   const url = `${baseURL.replace(/\/+$/, '')}/chat/completions`;
   const body = {
@@ -297,8 +231,8 @@ async function probeModel(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(key ? { Authorization: `Bearer ${key}` } : {}),
         'User-Agent': 'GentleVanguard-ModelDoctor/1.0',
+        ...providerHeaders(provider, key),
       },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -358,25 +292,18 @@ async function probeModel(
 async function main() {
   const home = homedir();
   const configPath = process.env.OPENCODE_CONFIG || resolve(home, '.config/opencode/opencode.json');
-  const authPath = resolve(home, '.local/share/opencode/auth.json');
+  const authPath =
+    process.env.OPENCODE_AUTH_FILE || resolve(home, '.local/share/opencode/auth.json');
 
   if (!existsSync(configPath)) {
     log(err(`Config not found: ${configPath}`), 'reset');
     process.exitCode = 2;
     return;
   }
-  if (!existsSync(authPath)) {
-    log(err(`Auth not found: ${authPath}`), 'reset');
-    process.exitCode = 2;
-    return;
-  }
+  const config = loadOpenCodeConfig(configPath);
+  const auth = loadAuthFile(authPath);
 
-  const configText = readFileSync(configPath, 'utf-8').replace(/^\uFEFF/, '');
-  const authText = readFileSync(authPath, 'utf-8').replace(/^\uFEFF/, '');
-  const config = JSON.parse(configText) as OpenCodeConfig;
-  const auth = JSON.parse(authText) as AuthFile;
-
-  if (!config.provider) {
+  if (!config?.provider) {
     log(err('No provider block in opencode.json'), 'reset');
     process.exitCode = 2;
     return;
@@ -432,7 +359,7 @@ async function main() {
       'reset',
     );
 
-    const probe = await probeCatalog(baseURL, provider, key, id);
+    const probe = await probeCatalog(baseURL, provider, key);
     const catalogEndpoint = `${baseURL.replace(/\/+$/, '')}/models`;
 
     const configured = Object.keys(provider.models || {});
@@ -520,7 +447,7 @@ async function main() {
       log(`\n  Probing ${toProbe.length} model(s) on ${prov.id}…`, 'dim');
       const results: ModelProbeResult[] = [];
       for (const m of toProbe) {
-        const r = await probeModel(prov.baseURL, m, authInfo?.key ?? null, prov.id);
+        const r = await probeModel(prov.baseURL, m, authInfo?.key ?? null, providerCfg);
         results.push(r);
         const colorFn = r.status === 'OK' ? ok : err;
         log(

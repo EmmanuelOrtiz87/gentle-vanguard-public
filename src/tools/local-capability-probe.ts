@@ -122,9 +122,7 @@ export function validateAnswer(payload: Record<string, unknown> | null): Capabil
       name: 'texto invertido',
       expected: EXPECTED.reversed,
       actual: String(reversed ?? '(ausente)'),
-      ok:
-        typeof reversed === 'string' &&
-        reversed.trim().toLowerCase() === EXPECTED.reversed,
+      ok: typeof reversed === 'string' && reversed.trim().toLowerCase() === EXPECTED.reversed,
     },
     {
       name: 'conteo de letras',
@@ -135,61 +133,70 @@ export function validateAnswer(payload: Record<string, unknown> | null): Capabil
   ];
 }
 
-async function main(): Promise<number> {
-  const args = parseArgs(process.argv.slice(2));
+export async function runCapabilityProbe(
+  args: Args,
+  evidencePath = EVIDENCE_PATH,
+  fetchImpl: typeof fetch = fetch,
+): Promise<number> {
   const { baseUrl, model } = resolveEndpoint(args);
   const started = Date.now();
 
   let text = '';
-  let latencyMs = 0;
+  let unavailable: string | undefined;
   try {
     if (!model) {
-      console.error('[local-capability] no hay modelo configurado para este proveedor local');
-      return 2;
+      unavailable = 'No model selected; supply --model with the exact local model ID';
+    } else {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: 'Sos un asistente preciso. Seguis el formato pedido al pie de la letra.',
+            },
+            { role: 'user', content: PROMPT },
+          ],
+          temperature: 0,
+          max_tokens: 200,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (!response.ok) {
+        unavailable = `HTTP ${response.status}; verify the endpoint and the explicit --model ID`;
+        await response.body?.cancel();
+      } else {
+        const data = (await response.json()) as {
+          choices?: { message?: { content?: string } }[];
+        };
+        text = data.choices?.[0]?.message?.content ?? '';
+      }
     }
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: 'Sos un asistente preciso. Seguis el formato pedido al pie de la letra.' },
-          { role: 'user', content: PROMPT },
-        ],
-        temperature: 0,
-        max_tokens: 200,
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(180_000),
-    });
-    latencyMs = Date.now() - started;
-    if (!response.ok) {
-      const body = await response.text();
-      console.error(
-        `[local-capability] sin capacidad local: HTTP ${response.status} ${body.slice(0, 200)}`,
-      );
-      return 2;
-    }
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    text = data.choices?.[0]?.message?.content ?? '';
   } catch (error) {
-    console.error(
-      `[local-capability] sin capacidad local: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return 2;
+    unavailable ??=
+      error instanceof Error && /Timeout|Abort/.test(error.name)
+        ? 'Local inference timed out'
+        : 'Local inference transport failed';
   }
+  const latencyMs = Date.now() - started;
 
   const payload = extractJsonObject(text);
-  const checks = validateAnswer(payload);
+  const checks = unavailable ? [] : validateAnswer(payload);
   const passedCount = checks.filter((c) => c.ok).length;
   // Veredicto graduado: la manipulacion exacta de caracteres es una debilidad
   // CONOCIDA de los LLM (tokenizacion), no un transporte roto. Un modelo que
   // acierta 2 de 3 sirve para trabajo real; uno que rompe el formato o acierta
   // 1 no sirve. Declarar FAIL a un 2/3 convertiria el gate en ruido.
-  const verdict: 'PASS' | 'WARN' | 'FAIL' =
-    passedCount === checks.length ? 'PASS' : passedCount >= 2 ? 'WARN' : 'FAIL';
+  const verdict = unavailable
+    ? 'UNAVAILABLE'
+    : passedCount === checks.length
+      ? 'PASS'
+      : passedCount >= 2
+        ? 'WARN'
+        : 'FAIL';
   const weaknesses = checks.filter((c) => !c.ok).map((c) => c.name);
 
   const evidence = {
@@ -199,15 +206,16 @@ async function main(): Promise<number> {
     endpoint: baseUrl,
     model,
     verdict,
-    score: `${passedCount}/${checks.length}`,
+    score: unavailable ? null : `${passedCount}/${checks.length}`,
+    error: unavailable,
     weaknesses,
     latencyMs,
     checks,
     rawResponse: text.slice(0, 800),
   };
   try {
-    mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
-    writeFileSync(EVIDENCE_PATH, `${JSON.stringify(evidence, null, 2)}\n`, 'utf-8');
+    mkdirSync(dirname(evidencePath), { recursive: true });
+    writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`, 'utf-8');
   } catch {
     /* la evidencia es util, no critica */
   }
@@ -215,24 +223,26 @@ async function main(): Promise<number> {
   if (args.json) {
     console.log(JSON.stringify(evidence, null, 2));
   } else {
-    console.log(`[local-capability] ${verdict} — ${model} (${passedCount}/${checks.length}, ${latencyMs}ms)`);
+    if (unavailable) console.error(`[local-capability] ${unavailable}`);
+    console.log(
+      `[local-capability] ${verdict} — ${model} (${passedCount}/${checks.length}, ${latencyMs}ms)`,
+    );
     for (const check of checks) {
       console.log(
         `  ${check.ok ? 'OK  ' : 'FAIL'} ${check.name}: esperado ${check.expected}, obtenido ${check.actual}`,
       );
     }
     if (weaknesses.length > 0) console.log(`  debilidades: ${weaknesses.join(', ')}`);
-    console.log(`  evidencia -> ${EVIDENCE_PATH}`);
+    console.log(`  evidencia -> ${evidencePath}`);
   }
 
   // PASS y WARN son operables; solo FAIL (formato roto o 1/3) bloquea.
-  return verdict === 'FAIL' ? 1 : 0;
+  return unavailable ? 2 : verdict === 'FAIL' ? 1 : 0;
 }
 
 // Solo ejecuta cuando se invoca como script: importarlo (tests, otros modulos)
 // no debe disparar una llamada real al modelo.
-const invokedDirectly =
-  process.argv[1]?.split(/[\\/]/).pop() === 'local-capability-probe.ts';
+const invokedDirectly = process.argv[1]?.split(/[\\/]/).pop() === 'local-capability-probe.ts';
 if (invokedDirectly) {
-  process.exitCode = await main();
+  process.exitCode = await runCapabilityProbe(parseArgs(process.argv.slice(2)));
 }

@@ -353,16 +353,15 @@ function checkCodexEngramIntegration(
   try {
     const text = readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
     const lines = text.replace(/\r\n/g, '\n').split('\n');
-    const firstLine = lines[0] ?? '';
-    const markerPath = firstLine.startsWith(ENGRAM_WINDOWS_HOOK_MARKER)
-      ? firstLine
+    const markerLine = lines.find((line) => line.startsWith(ENGRAM_WINDOWS_HOOK_MARKER));
+    const markerPath = markerLine
+      ? markerLine
           .slice(ENGRAM_WINDOWS_HOOK_MARKER.length)
           .trim()
           .replace(/^"|"$/g, '')
           .replace(/\\\\/g, '\\')
       : undefined;
-    const hasWindowsMarker =
-      process.platform !== 'win32' || firstLine.startsWith(ENGRAM_WINDOWS_HOOK_MARKER);
+    const hasWindowsMarker = process.platform !== 'win32' || markerLine !== undefined;
     const mcpBlockIndex = lines.findIndex((line) => line.trim() === '[mcp_servers.engram]');
     const hasMcpBlock = mcpBlockIndex >= 0;
     const mcpBlockEnd =

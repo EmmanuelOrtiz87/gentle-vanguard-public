@@ -9,8 +9,9 @@ import {
   writeFileSync,
 } from 'fs';
 import { dirname, join, resolve } from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { createHash, randomUUID } from 'crypto';
+import { runNpxTsxSync } from '../core/run-command.js';
 
 export interface CheckpointManifestFile {
   path: string;
@@ -50,6 +51,55 @@ export interface RestoreResult extends VerificationResult {
   durationMs: number;
 }
 
+export interface StartupCheckpointPhaseResult {
+  ok: boolean;
+  stdout: string;
+  diagnostic?: string;
+}
+
+export interface StartupCheckpointResult {
+  creation: StartupCheckpointPhaseResult;
+  retention: StartupCheckpointPhaseResult | null;
+}
+
+/** Owner-approved separate budgets: retention cannot invalidate a completed creation. */
+export function runStartupCheckpoint(
+  root: string,
+  label: string,
+  execute: typeof runNpxTsxSync = runNpxTsxSync,
+): StartupCheckpointResult {
+  const phase = (args: string[], retention = false): StartupCheckpointPhaseResult => {
+    try {
+      const result = execute(fileURLToPath(import.meta.url), args, {
+        cwd: root,
+        timeout: 30_000,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      // The existing prune CLI reports per-directory failures on stderr, even at exit zero.
+      const partial = retention && result.stderr.includes('[CHECKPOINT] Failed to prune ');
+      if (result.status !== 0 || result.error || partial) {
+        const reason =
+          result.error?.message ??
+          (partial ? 'checkpoint retention incomplete' : `checkpoint exited ${result.status}`);
+        return {
+          ok: false,
+          stdout: result.stdout,
+          diagnostic: `${reason}; ${result.stderr.trim().slice(-800)}`,
+        };
+      }
+      return { ok: true, stdout: result.stdout };
+    } catch (error) {
+      return {
+        ok: false,
+        stdout: '',
+        diagnostic: (error instanceof Error ? error.message : String(error)).slice(-800),
+      };
+    }
+  };
+  const creation = phase(['create', '--label', label, '--no-prune']);
+  return { creation, retention: creation.ok ? phase(['prune', '3'], true) : null };
+}
+
 function normalizeRoot(root: string): string {
   return resolve(root);
 }
@@ -87,7 +137,12 @@ function getManifestPath(root: string, checkpointId: string): string {
 // Checkpoints protect operational session state. Downloaded repos and dated
 // evolution evidence remain at their original paths; they are not session state.
 const EXCLUDED_DIRS = new Set([
-  'checkpoints', 'manifests', 'snapshots', 'traces', 'tracing', 'external-repos',
+  'checkpoints',
+  'manifests',
+  'snapshots',
+  'traces',
+  'tracing',
+  'external-repos',
 ]);
 // Only these top-level telemetry archives are outside session recovery scope.
 // A user's nested artifacts/health directory must still be protected.
@@ -104,7 +159,8 @@ function collectSessionFiles(dirPath: string, maxDepth: number = 6, topLevel = t
   }
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      if (EXCLUDED_DIRS.has(entry.name) || /^evolution-\d{4}-\d{2}-\d{2}$/.test(entry.name)) continue;
+      if (EXCLUDED_DIRS.has(entry.name) || /^evolution-\d{4}-\d{2}-\d{2}$/.test(entry.name))
+        continue;
       if (topLevel && TELEMETRY_DIRS.has(entry.name)) continue;
       files.push(...collectSessionFiles(join(dirPath, entry.name), maxDepth - 1, false));
     } else if (entry.isFile()) {
@@ -140,8 +196,18 @@ export function pruneCheckpoints(rootInput: string, keepCount: number = 3): stri
 
 export function createCheckpoint(
   rootInput: string,
-  options: { checkpointId?: string; label?: string; prune?: boolean } = {},
+  options: {
+    checkpointId?: string;
+    label?: string;
+    prune?: boolean;
+    progress?: (message: string) => void;
+  } = {},
 ): CheckpointManifest {
+  const started = performance.now();
+  const progress = (phase: string): void =>
+    options.progress?.(
+      `[CHECKPOINT] ${phase} elapsedMs=${Math.round(performance.now() - started)}`,
+    );
   const root = normalizeRoot(rootInput);
   const sessionDir = getSessionRoot(root);
   const checkpointDir = getCheckpointDir(root);
@@ -154,6 +220,7 @@ export function createCheckpoint(
       .slice(0, 17)}-${randomUUID().slice(0, 8)}`;
   const targetDir = join(checkpointDir, checkpointId);
 
+  progress('reserve:start');
   ensureDir(checkpointDir);
   // Atomic reservation: concurrent creators must never replace a recovery point.
   mkdirSync(targetDir);
@@ -161,18 +228,31 @@ export function createCheckpoint(
 
   const files: CheckpointManifestFile[] = [];
   let totalSize = 0;
+  // The reserved target is private to this creation. Siblings share parents:
+  // ensure each destination directory once instead of issuing mkdir per file.
+  const preparedDirectories = new Set([targetDir]);
 
+  progress('scan:start');
   const items = collectSessionFiles(sessionDir);
+  progress(`copy:start files=${items.length}`);
 
   for (const itemPath of items) {
     const relativePath = itemPath.slice(sessionDir.length + 1);
     const destPath = join(targetDir, relativePath);
-    ensureDir(dirname(destPath));
+    const parent = dirname(destPath);
+    if (!preparedDirectories.has(parent)) {
+      ensureDir(parent);
+      preparedDirectories.add(parent);
+    }
     const content = readFileSync(itemPath);
     writeFileSync(destPath, content);
     const size = content.length;
     totalSize += size;
-    files.push({ path: relativePath, size, sha256: createHash('sha256').update(content).digest('hex') });
+    files.push({
+      path: relativePath,
+      size,
+      sha256: createHash('sha256').update(content).digest('hex'),
+    });
   }
 
   const manifest: CheckpointManifest = {
@@ -186,13 +266,16 @@ export function createCheckpoint(
     sessionId: process.env.SESSION_ID,
   };
 
+  progress('manifest:start');
   writeFileSync(getManifestPath(root, checkpointId), JSON.stringify(manifest, null, 2), 'utf8');
 
+  progress(options.prune === false ? 'prune:skipped' : 'prune:start');
   const pruned = options.prune === false ? [] : pruneCheckpoints(root, 3);
   if (pruned.length > 0) {
     console.warn(`[CHECKPOINT] Pruned ${pruned.length} old checkpoint(s): ${pruned.join(', ')}`);
   }
 
+  progress('complete');
   return manifest;
 }
 
@@ -310,6 +393,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const manifest = createCheckpoint(root, {
       label: labelIndex >= 0 ? process.argv[labelIndex + 1] : 'cli',
       prune: !process.argv.includes('--no-prune'),
+      progress: (message) => console.error(message),
     });
     console.log(JSON.stringify(manifest));
   } else if (action === 'list') {

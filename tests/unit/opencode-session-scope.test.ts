@@ -51,6 +51,16 @@ test('flota sana se clasifica clean', () => {
   assert.equal(status.kind === 'clean' ? status.checked : 0, 2);
 });
 
+test('an isolated qualification config can change without modifying canon or another session', () => {
+  const root = fixture(canonical);
+  const active = writeSessionConfig(root);
+  const probe = writeSessionConfig(root, join(root, '.runtime/qualification/probe.json'));
+  writeFileSync(probe, JSON.stringify({ model: 'probe-selection' }));
+  assert.equal(readFileSync(join(root, 'opencode.json'), 'utf8'), canonical);
+  assert.equal(readFileSync(active, 'utf8'), canonical);
+  assert.equal(JSON.parse(readFileSync(probe, 'utf8')).model, 'probe-selection');
+});
+
 test('flota sobre modelo SIN tools se clasifica drift (el defecto real)', () => {
   const drifted = JSON.stringify({
     agent: { orchestrator: { model: 'ollama/qwen2.5-coder:14b' } },

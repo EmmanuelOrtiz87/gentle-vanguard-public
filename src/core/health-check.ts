@@ -15,6 +15,7 @@ import { readDashboardPorts } from '../ops/dashboard-common.js';
 import { readJsonOrThrow } from './json-io.js';
 import { getEffectiveProcessTimeout } from './timeout-config.js';
 import { printBanner } from '../cli/banner.js';
+import { getEmbeddingFreshnessHours } from '../skills/skill-embedder-incremental.js';
 
 const ROOT = process.cwd();
 let quiet = false;
@@ -371,8 +372,10 @@ function checkMlEmbeddings(log: CheckLog) {
     } catch {
       writeCheck(log, 'embeddings parseable', false);
     }
-    const stat = fs.statSync(primaryPath);
-    const ageHours = (Date.now() - stat.mtimeMs) / (1000 * 60 * 60);
+    const ageHours = getEmbeddingFreshnessHours(
+      primaryPath,
+      path.resolve(ROOT, '.atl/skill-meta.json'),
+    );
     writeCheck(log, 'embeddings fresh (<48h)', ageHours <= 48, `${ageHours.toFixed(1)} hours old`);
   }
 }

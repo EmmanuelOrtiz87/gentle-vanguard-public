@@ -300,6 +300,49 @@ DEFAULT_MODEL=codellama:13b
 
 ---
 
+### LM Studio on demand (Windows, verified 2026-12-14)
+
+The installed CLI may be outside PATH. Its native entrypoint is
+`%USERPROFILE%/.lmstudio/bin/lms.exe`. Use its lifecycle commands instead of editing host settings:
+
+```powershell
+& "$env:USERPROFILE/.lmstudio/bin/lms.exe" daemon status
+& "$env:USERPROFILE/.lmstudio/bin/lms.exe" server start --port 1234 --bind 127.0.0.1
+& "$env:USERPROFILE/.lmstudio/bin/lms.exe" ls --json
+& "$env:USERPROFILE/.lmstudio/bin/lms.exe" ps
+```
+
+`ps` can start the local daemon. Starting the server alone does not load a chat model. The OpenAI
+catalog `/v1/models` also lists downloaded models; use `/api/v0/models` and `state: loaded` for
+loaded chat availability, as the native discovery helper does. Embedding models are separate. Before
+loading, use `lms load <exact-key> --context-length 4096 --estimate-only` and compare the estimate
+with available memory. A successful catalog request does not qualify inference.
+
+The existing bounded capability probe accepts an explicit model without changing routing:
+
+```text
+node --import tsx src/tools/local-capability-probe.ts --model ollama/qwen2.5-coder:7b --json
+```
+
+This installed Ollama model returned WARN 2/3 on 2026-12-14: arithmetic and count passed, exact text
+reversal failed. It does not qualify tool calling. The installed LM Studio embedding model returned
+768 finite values through `/v1/embeddings`; that observation does not change the stack's embedding
+dimension or index. Chat Bonsai was not loaded because its 5.08 GiB estimate exceeded the 1.8 GiB
+free memory observed. See the dated evidence in
+[`GB-2026-12-14-operabilidad-stack`](../features/GB-2026-12-14-operabilidad-stack.md).
+
+### Provider diagnostics use the same configuration
+
+The catalog doctor and provider health probe use the shared OpenCode resolver, including
+`OPENCODE_CONFIG` and `OPENCODE_AUTH_FILE` overrides for the process. A selected auth file takes
+precedence over the default path; keep it outside the repository. Local loopback catalogs do not
+require an auth file. Configured custom headers are also preserved by the doctor's optional
+inference probe.
+
+A reachable catalog does not prove inference access or subscription entitlement. An HTTP 401/403
+remains a failed check; the diagnostic does not switch accounts or models. Use `--probe-models` only
+for an intentional inference check, since a remote provider may charge for the request.
+
 ## Option C: Hybrid Configuration (Recommended for Power Users)
 
 Use cloud as primary, local as fallback:
@@ -576,3 +619,30 @@ Expected output:
 | Rate limits    | Wait, or reduce usage       |
 | Slow responses | Use faster model, or local  |
 | Offline        | Use Ollama local models     |
+
+## OpenCode: distinguir ejecutables y rutas
+
+El IDE puede usar un ejecutable diferente al comando `opencode` del PATH. El calificador muestra
+`opencodeExecutable` y `opencodeVersion`; un rechazo de un proveedor no describe todas las sesiones.
+Para probar chat con el ejecutable del IDE, definir `GV_OPENCODE_BIN` en el proceso y ejecutar:
+
+```text
+node --import tsx src/integrations/client-qualification.ts --observe --probe-opencode-chat --probe-model opencode/big-pickle
+```
+
+Usar la ruta instalada que muestra el IDE, sin cambiar PATH ni copiar credenciales. Es una llamada
+real al modelo elegido, crea una sesión archivada de prueba y exige respuesta exacta sin tools. El
+resultado `opencodeChat` acredita sólo chat; `opencodeFixture` es la prueba separada de SDD. El CLI
+2.5.1 no ofrece `run --command`/`--dir`: no sustituir automáticamente el CLI de la fixture SDD.
+
+Para evaluar SDD con el CLI 2.5.1 seleccionado explícitamente por GV_OPENCODE_BIN:
+
+```text
+node --import tsx src/integrations/client-qualification.ts --observe --probe-opencode --probe-model opencode/big-pickle
+```
+
+El adaptador v2 crea una sesión temporal por API con permisos deny y sólo task sdd-explore
+permitido; la archiva al finalizar. Conserva la fixture heredada para v1 y exige un modelo explícito
+en v2. Una negativa provider.free-limit HTTP 429 se informa para esa solicitud y no invalida otros
+chats. La ruta v2 se implementó y recibió una negativa real antes de task; la delegación exitosa aún
+no está acreditada. La aceptación sigue exigiendo task completado y salida estructurada válida.

@@ -434,27 +434,8 @@ function main(): void {
       writeInfo(`Task script not found at ${bkTaskScript}. Skipping.`);
     }
 
-    writeStep('Step 4b5: Scheduled Task - Posting Dispatch (15 min)...');
-    const pdTaskName = 'Gentle-Vanguard-Posting-Dispatch';
-    const pdTaskScript = join(root, 'src', 'ops', 'posting-dispatch-scheduled.ts');
-    if (existsSync(pdTaskScript)) {
-      // 15 min: drena un round de post_queue del ContentOS. Fail-safe con
-      // registry vacío ({claimed:0}); drena solo cuando haya providers.
-      const pdResult = registerScheduledTask(pdTaskName, pdTaskScript, root, 0.25);
-      if (pdResult === 'ok') {
-        writeSuccess(
-          `Scheduled task '${pdTaskName}' registered hidden via wscript wrapper (drains post queue every 15 min).`,
-        );
-      } else if (pdResult === 'fallback') {
-        writeSuccess(
-          `Scheduled task '${pdTaskName}' registered via node.exe direct (wscript blocked — console flash possible; drains post queue every 15 min).`,
-        );
-      } else {
-        writeInfo('Could not create posting dispatch scheduled task (requires admin).');
-      }
-    } else {
-      writeInfo(`Task script not found at ${pdTaskScript}. Skipping.`);
-    }
+    // Owner 2026-12-14: social publication is deprecated until a new explicit
+    // decision. Bootstrap must not recreate or re-enable its scheduled dispatch.
 
     writeStep('Step 4b6: Scheduled Task - GV Knowledge Ops Refresh (daily)...');
     const koTaskName = 'Gentle-Vanguard-Knowledge-Ops-Refresh';

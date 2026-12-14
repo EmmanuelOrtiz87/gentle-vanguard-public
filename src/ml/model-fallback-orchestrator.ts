@@ -108,7 +108,7 @@ const FALLBACK_TRIGGERS = [
 // Default model chain for fallback
 const DEFAULT_FALLBACK_CHAIN = [
   'opencode-zen-C/big-pickle', // Primary: opencode free tier
-  'claude-haiku-4-5', // Secondary: Claude via littellmott
+  'opencode-zen-C/mimo-v2.6-flash-free',
 ];
 
 // =============================================================================
@@ -138,9 +138,7 @@ export function normalizeFallbackState(raw: unknown): FallbackState {
     lastUpdated:
       typeof value.lastUpdated === 'string' ? value.lastUpdated : new Date().toISOString(),
     activeModel:
-      typeof value.activeModel === 'string'
-        ? value.activeModel
-        : 'opencode-zen-C/big-pickle',
+      typeof value.activeModel === 'string' ? value.activeModel : 'opencode-zen-C/big-pickle',
     exhaustedModels: Array.isArray(value.exhaustedModels)
       ? value.exhaustedModels.filter((item): item is string => typeof item === 'string')
       : [],

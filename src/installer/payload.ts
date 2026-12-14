@@ -40,6 +40,11 @@ const SECRET_PATH_PATTERNS: RegExp[] = [
 ];
 
 /** Top-level entries copied into the payload (mirrors the public distribution contract). */
+export const PRIVATE_CLIENT_SOURCE_PATHS = [
+  'src/alexandria/documentation-scope.ts',
+  'src/atlassian/reports/ott-confluence',
+] as const;
+
 export const PAYLOAD_ENTRIES: Array<{ path: string; required: boolean }> = [
   { path: 'src', required: true },
   { path: 'packages/shared', required: true },
@@ -61,18 +66,39 @@ export const PAYLOAD_ENTRIES: Array<{ path: string; required: boolean }> = [
 ];
 
 /** Curated documentation shared by the installer and public repository. */
-export const PUBLIC_DOC_DIRECTORIES = ['getting-started', 'guides', 'marketing', 'supplementary', 'presentations', 'brand'];
+export const PUBLIC_DOC_DIRECTORIES = [
+  'getting-started',
+  'guides',
+  'marketing',
+  'supplementary',
+  'presentations',
+  'brand',
+];
 export function isPublicDocumentation(relativePath: string): boolean {
   const path = relativePath.replaceAll('\\', '/');
   if (path === 'docs') return true;
   if (path === 'docs/presentations/public-presence.html') return false;
-  return PUBLIC_DOC_DIRECTORIES.some(dir => path === `docs/${dir}` || path.startsWith(`docs/${dir}/`)) ||
-    ['docs/technical/STACK-DOCUMENTATION.md', 'docs/REPOSITORY-PUBLICATION.md', 'docs/EXAMPLES.md'].includes(path);
+  return (
+    PUBLIC_DOC_DIRECTORIES.some(
+      (dir) => path === `docs/${dir}` || path.startsWith(`docs/${dir}/`),
+    ) ||
+    [
+      'docs/technical/STACK-DOCUMENTATION.md',
+      'docs/REPOSITORY-PUBLICATION.md',
+      'docs/EXAMPLES.md',
+    ].includes(path)
+  );
 }
 
 /** True when a relative path matches any secret/state exclusion pattern. */
 export function isExcludedPath(relativePath: string): boolean {
-  return SECRET_PATH_PATTERNS.some((pattern) => pattern.test(relativePath));
+  const normalized = relativePath.replaceAll('\\', '/');
+  return (
+    SECRET_PATH_PATTERNS.some((pattern) => pattern.test(relativePath)) ||
+    PRIVATE_CLIENT_SOURCE_PATHS.some(
+      (path) => normalized === path || normalized.startsWith(`${path}/`),
+    )
+  );
 }
 
 /**

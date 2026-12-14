@@ -25,10 +25,14 @@ minimumReleaseAgeExclude:
 
 overrides:
   # GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, critical, inyección de comandos en
-  # Windows): transitivo de @modelcontextprotocol/sdk. Pin exacto a 7.1.0: el
-  # rango '>=7.1.0' resolvía 8.0.0 (ESM sin export default) y rompía a los
+  # Windows): transitivo de @modelcontextprotocol/sdk. Pin exacto a 7.1.1
+  # (GHSA-w3gc-668g-rf8f): un rango abierto resolvía 8.0.0 y rompía a los
   # consumidores que importan spawn por default.
-  'cross-spawn@<7.1.0': '7.1.0'
+  'cross-spawn@<7.1.1': '7.1.1'
+  # GHSA-2756-j7rr-9464: ZIP path traversal, patched in 0.12.5.
+  'unzipper@<0.12.5': '0.12.5'
+  # Same-major fix for selector parsing advisories in Impeccable tooling.
+  'css-what@>=8 <8.1.0': '8.1.0'
   # pptxgenjs@4.0.1 (deck toolkit) declara image-size ^1.2.1 pero no lo importa:
   # la version pineada arrastra dos DoS de severidad alta (GHSA-5p2g-fcmc-qvqq
   # JXL/HEIF, GHSA-w3rx-r6r6-pgpr ICNS). Parcheado desde 2.0.3.
@@ -55,7 +59,16 @@ overrides:
   # v11 es identica a la de v10 (exports.minimatch + named exports), asi que el
   # bump no rompe a los consumidores. Ademas lodash.groupby@4.6.0 no declara
   # ni usa minimatch: la dependencia era vestigial.
-  minimatch: '>=11.0.1'
+  # 2026-12-01: subido a >=11.0.8 por tres advisories nuevos que el lock
+  # resolvia en 11.0.3 (mismo major, sin cambio de API): GHSA-cf2h-pxjq-68xw
+  # (high, compile cuadratico en mergeRows), GHSA-c859-jr93-m5j4 y
+  # GHSA-hqmv-qgp3-jx75 (moderate). Cadenas: glob propio, exceljs/archiver
+  # (export XLSX local) y whisper-node/shelljs.
+  minimatch: '>=11.0.8'
+  # GHSA-37g9-w4hg-h9qr (ws <8.23.0, high, DoS por respuestas pong sin
+  # limite). El lock resolvia 8.21.3 via apps/web-dashboard y
+  # node-edge-tts -> gv-shorts-core. Parcheado en 8.23.0 (mismo major).
+  'ws@<8.23.0': '8.23.0'
   # Mantener Vitest en el primer parche del mocker vulnerable. Pin del paquete
   # COMPLETO: dejar sólo @vitest/mocker en 4.1.12 mezcla internals (runner 4.1.11
   # vs mocker 4.1.12) y rompe los tests public-web-* con "Cannot read properties
@@ -70,22 +83,22 @@ overrides:
   # en Windows, CVE moderado). Corregido en 8.2.4 (publicada 2026-10-06).
   vite: '8.2.4'
   esbuild: '0.25.12'
-  '@typescript-eslint/typescript-estree>minimatch': '>=11.0.1'
+  '@typescript-eslint/typescript-estree>minimatch': '>=11.0.8'
   # GHSA minimatch <11.0.1 (ReDoS vía glob): acotado a la cadena de exceljs
   # (apps/gv-analytics) para no subir minimatch global. glob se mantiene en
   # major 7 bajo archiver/rimraf (API estable requerida); sólo se sube minimatch.
-  'glob@7.2.3>minimatch': '>=11.0.1'
-  'readdir-glob>minimatch': '>=11.0.1'
+  'glob@7.2.3>minimatch': '>=11.0.8'
+  'readdir-glob>minimatch': '>=11.0.8'
   # GHSA-3g3m-2fjr-6pw4 (glob AbortSignal bypass): c8 es dev-only; test-exclude
   # usa la API de callbacks de glob → mantener major 7/10 no basta, se fuerza
   # >=14.0.2 sólo bajo test-exclude.
   'test-exclude>glob': '>=14.0.2'
-  '@eslint/config-array>minimatch': '>=11.0.1'
-  'eslint@10.12.0>minimatch': '>=11.0.1'
-  'test-exclude>minimatch': '>=11.0.1'
-  'eslint@8.57.1>minimatch': '>=11.0.1'
-  '@eslint/eslintrc>minimatch': '>=11.0.1'
-  '@humanwhocodes/config-array>minimatch': '>=11.0.1'
+  '@eslint/config-array>minimatch': '>=11.0.8'
+  'eslint@10.12.0>minimatch': '>=11.0.8'
+  'test-exclude>minimatch': '>=11.0.8'
+  'eslint@8.57.1>minimatch': '>=11.0.8'
+  '@eslint/eslintrc>minimatch': '>=11.0.8'
+  '@humanwhocodes/config-array>minimatch': '>=11.0.8'
 
   # Audit 2026-10-06 (GHSA-68fv-2mgg-jv7q high, GHSA-jqcg-44mw-7w3h critical)
   source-map-js: '>=1.2.2'

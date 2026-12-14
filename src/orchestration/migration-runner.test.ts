@@ -55,6 +55,12 @@ test('buildMigrateArgs: pasa el área (espacio y padre) y el padre explícito', 
   assert.equal(withParent[withParent.indexOf('--parent-id') + 1], '6130171922');
 });
 
+test('documentation category is independent of the destination domain', () => {
+  const args = buildMigrateArgs(destination, { documentationArea: 'Backend' });
+  assert.equal(args[args.indexOf('--document-area') + 1], 'Backend');
+  assert.equal(args[args.indexOf('--area') + 1], 'digital');
+});
+
 test('buildMigrateArgs con apply y destino explícito los incluye', () => {
   const args = buildMigrateArgs(destination, { apply: true, destination: '6137577475' });
   assert.ok(args.includes('--apply'));

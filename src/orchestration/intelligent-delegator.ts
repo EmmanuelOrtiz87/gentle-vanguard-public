@@ -80,21 +80,8 @@ export function getDefaultModelIds(): string[] {
   return DEFAULT_MODEL_CHAIN.map((model) => model.id);
 }
 
-// Modelos por tipo de agente (especialización). Alineado a la cadena canónica
-// del registry (2026-11-28: mimo salió de la matriz medida — preferencias
-// ⊆ [primary, big-pickle, ollama]; el contratest del catálogo lo exige).
-const AGENT_MODEL_PREFERENCES: Record<string, string[]> = {
-  BA: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  SAD: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  DEV: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  QA: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  OPS: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  GOV: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-  DOC: ['opencode-zen-C/big-pickle', 'ollama/qwen3-14b-32k'],
-};
-
 export function getConfiguredAgentModelIds(): string[] {
-  return [...new Set(Object.values(AGENT_MODEL_PREFERENCES).flat())];
+  return getDefaultModelIds();
 }
 
 let registryCapabilities: Record<string, string[]> | null = null;
@@ -320,7 +307,7 @@ function detectOrchestratorModel(): string {
 /**
  * Construye la cadena de modelos a probar según el agente y preferencias
  */
-function buildModelChain(
+export function buildModelChain(
   request: DelegationRequest,
   state: RuntimeState,
   orchestratorModel: string,
@@ -338,10 +325,8 @@ function buildModelChain(
   }
 
   // 2. Modelo del orquestador (herencia)
-  if (
-    !tried.has(orchestratorModel) &&
-    state.modelAvailability[orchestratorModel]?.status !== 'unavailable'
-  ) {
+  // The active host session is authoritative; a previous probe cannot veto it.
+  if (!tried.has(orchestratorModel)) {
     chain.push(orchestratorModel);
     tried.add(orchestratorModel);
   }
@@ -349,6 +334,7 @@ function buildModelChain(
   // 3. Modelo que funcionó la última vez
   if (
     state.lastWorkingModel &&
+    isRegistryToolCapable(state.lastWorkingModel) &&
     !tried.has(state.lastWorkingModel) &&
     state.modelAvailability[state.lastWorkingModel]?.status !== 'unavailable'
   ) {
@@ -356,19 +342,10 @@ function buildModelChain(
     tried.add(state.lastWorkingModel);
   }
 
-  // 4. Preferencias por tipo de agente
-  const agentType = request.agent.split('-')[0].toUpperCase();
-  const agentPreferences = AGENT_MODEL_PREFERENCES[agentType] || [];
-  for (const modelId of agentPreferences) {
-    if (!tried.has(modelId) && state.modelAvailability[modelId]?.status !== 'unavailable') {
-      chain.push(modelId);
-      tried.add(modelId);
-    }
-  }
-
-  // 5. Modelos preferidos para este agente específico (aprendido)
+  // 4. Modelos preferidos para este agente específico (aprendido)
   if (
     state.agentModelPreferences[request.agent] &&
+    isRegistryToolCapable(state.agentModelPreferences[request.agent]) &&
     !tried.has(state.agentModelPreferences[request.agent]) &&
     state.modelAvailability[state.agentModelPreferences[request.agent]]?.status !== 'unavailable'
   ) {
@@ -376,7 +353,7 @@ function buildModelChain(
     tried.add(state.agentModelPreferences[request.agent]);
   }
 
-  // 6. Modelos disponibles ordenados por prioridad
+  // 5. Modelos disponibles ordenados por prioridad
   for (const model of DEFAULT_MODEL_CHAIN) {
     if (!tried.has(model.id)) {
       // Si está marcado como unavailable pero hace mucho tiempo, intentarlo de nuevo

@@ -57,6 +57,12 @@ docs/generated/STACK-FACTS.md
 # Informe Atlassian: lo escribe la plantilla de src/atlassian/reports/ott-confluence
 # (string heredado con estilos propios). El dueño del formato es el generador.
 docs/atlassian/*.html
+# Estándares A/B para prompts Rovo: los escribe scripts/rovo/sync-standards.ts
+# (JSON.stringify + markdown plano). Igual que stack-facts: el dueño del
+# formato es el generador y docs/rovo-agent/05-... embebe el bloque verbatim
+# (lo verifica scripts/rovo/check-prompt-drift.ts con comparación normalizada).
+docs/rovo-agent/generated/
+config/atlassian-standards.json
 # Fixtures de test con formato intencionalmente roto:
 test-opcode-broken.json
 test-agent-broken2.json

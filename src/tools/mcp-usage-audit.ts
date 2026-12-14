@@ -328,6 +328,9 @@ export function scanHost(
   }
   scan.status = 'measured';
   if (scan.scannedFiles === 0) scan.note = 'transcripts fuera de la ventana temporal';
+  else if (spec.host === 'Codex' && (scan.toolCalls.exec || scan.toolCalls['functions.exec'])) {
+    scan.note = 'exec observado; sus llamadas internas no tienen atribucion MCP en este transcript';
+  }
   return { scan, hits };
 }
 
@@ -510,7 +513,9 @@ function main(): void {
       console.log(`    ${tool}: ${bucket.hits} hit(s)`);
     }
   }
-  console.log(`  declarados sin uso: ${report.declaredButUnused.join(', ') || 'ninguno'}`);
+  console.log(
+    `  declarados sin invocaciones observadas: ${report.declaredButUnused.join(', ') || 'ninguno'}`,
+  );
   console.log(`  declarados con uso: ${report.used.join(', ') || 'ninguno'}`);
   console.log('  observados (todos los MCP que un host invoco):');
   for (const server of report.observedServers) {

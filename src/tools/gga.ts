@@ -14,7 +14,7 @@
  *   const result = await GuardianAngel.delegate({
  *     agent: 'sdd-apply',
  *     task: 'implement feature',
- *     fallback: ['opencode-zen-C/big-pickle', 'claude-haiku-4-5']
+ *     fallback: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free']
  *   });
  *
  *   // O con auto-detección de provider
@@ -102,8 +102,11 @@ const GGA_LOG_FILE = join(ROOT, '.logs', 'gga.log');
 // Default providers in order of preference (absorbed from gentle-ai pattern)
 const DEFAULT_PROVIDER_CHAIN = [
   { provider: 'opencode-zen-C', model: 'big-pickle', id: 'opencode-zen-C/big-pickle' },
-  { provider: 'littellmott-nuevo', model: 'claude-haiku-4-5', id: 'claude-haiku-4-5' },
-  { provider: 'ollama', model: 'qwen2.5-coder:14b', id: 'ollama/qwen2.5-coder:14b' },
+  {
+    provider: 'opencode-zen-C',
+    model: 'mimo-v2.6-flash-free',
+    id: 'opencode-zen-C/mimo-v2.6-flash-free',
+  },
 ];
 
 // Error patterns that trigger provider switch (comprehensive list from gentle-ai)

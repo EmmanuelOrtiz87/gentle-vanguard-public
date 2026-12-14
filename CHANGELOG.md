@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.8.1] - 2026-12-14
+
+### Correcciones
+
+- OpenCode: aislamiento del canon y calificación de subagentes con evidencia nativa.
+- Modelos: retiro de proveedores descartados y herencia del modelo del orquestador; proveedores
+  locales como última opción según sus capacidades registradas.
+- Arranque: creación y retención de checkpoints con límites independientes de 30 s; vínculo de
+  sesión Codex/Engram confirmado tras reinicio.
+- Verificación acotada a aplicaciones modificadas o consumidores afectados.
+- Dependencias: cross-spawn 7.1.1, unzipper 0.12.5 y css-what 8.1.0; wpp-bot actualiza consumidores
+  compatibles de glob. Chatwoot y glob 7 conservan excepciones de seguridad autorizadas y visibles;
+  no se afirma su corrección.
+
 ## [4.8.0] - 2026-12-01
 
 ### Highlights

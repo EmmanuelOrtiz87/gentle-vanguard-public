@@ -43,6 +43,8 @@ export interface MigrationRunnerIO {
 }
 
 export interface MigrationRunOptions {
+  /** Documentation category, independent of Digital/IT destination domain. */
+  documentationArea?: string;
   /** `true` = publica; por defecto dry-run (nada se escribe en Confluence). */
   apply?: boolean;
   /** Página destino (id, enlace o título). Si falta, se busca por título canónico. */
@@ -120,6 +122,7 @@ export function buildMigrateArgs(
   // El área define el espacio y el padre de la raíz (dato versionado del stack).
   const area = String(options.area || destination.area || '').trim();
   if (area) args.push('--area', area);
+  if (options.documentationArea) args.push('--document-area', options.documentationArea);
   const parentId = parentIdOf(destination, options);
   if (parentId) args.push('--parent-id', parentId);
   // Narrativa: activada por defecto; `--no-narrative` la desactiva.
