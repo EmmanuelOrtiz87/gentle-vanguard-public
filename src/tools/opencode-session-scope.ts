@@ -29,7 +29,7 @@
  * Uso: node --import tsx src/tools/opencode-session-scope.ts --heal
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runSync } from '../core/run-command.js';
 import { runHygiene } from '../core/process-hygiene.js';
@@ -87,7 +87,7 @@ export function sessionConfigPath(root: string): string {
 }
 
 /** Canon + selección operativa validada, exclusivamente en la copia de sesión. */
-export function writeSessionConfig(root: string): string {
+export function writeSessionConfig(root: string, target = sessionConfigPath(root)): string {
   const canonical = readFileSync(resolve(root, 'opencode.json'), 'utf8');
   let session = canonical;
   try {
@@ -124,8 +124,7 @@ export function writeSessionConfig(root: string): string {
   } catch {
     // Runtime ausente/ilegible: conservar el canon, nunca repararlo desde aquí.
   }
-  const target = sessionConfigPath(root);
-  mkdirSync(resolve(root, '.runtime', 'opencode'), { recursive: true });
+  mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, session);
   return target;
 }

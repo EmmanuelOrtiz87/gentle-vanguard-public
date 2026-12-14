@@ -66,6 +66,41 @@ test('native MCP fails closed for missing versions and unsafe bin paths', () => 
   }
 });
 
+test('Context7 uses its pinned installed entrypoint without depending on npm shims', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gv-context7-native-'));
+  try {
+    const pkg = join(dir, 'context7-4.1.1/node_modules/@upstash/context7-mcp');
+    mkdirSync(join(pkg, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkg, 'package.json'),
+      JSON.stringify({
+        name: '@upstash/context7-mcp',
+        version: '4.1.1',
+        type: 'module',
+        bin: { 'context7-mcp': 'dist/index.js' },
+      }),
+    );
+    writeFileSync(
+      join(pkg, 'dist/index.js'),
+      'console.log(JSON.stringify({pid:process.pid,ppid:process.ppid,args:process.argv.slice(2)}))',
+    );
+    const registry = JSON.parse(readFileSync(join(root, 'config/mcp-registry.json'), 'utf8'));
+    const spec = registry.servers.find((s: { name: string }) => s.name === 'context7');
+    assert.equal(spec.command, 'node');
+    const result = runNpxTsxSync(
+      join(root, spec.args[2]),
+      spec.args.slice(3).concat('literal & argument'),
+      { env: { GV_MCP_TOOLS_DIR: dir } },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const actual = JSON.parse(result.stdout);
+    assert.equal(actual.ppid, process.pid);
+    assert.deepEqual(actual.args, ['literal & argument']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('OpenCode affected MCP commands cannot regress to npm shims or npx', () => {
   const config = JSON.parse(readFileSync(join(root, 'opencode.json'), 'utf8'));
   assert.ok(config.mcp.servers['chrome-devtools'].command.includes('--no-usage-statistics'));

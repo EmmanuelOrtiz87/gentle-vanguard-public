@@ -1,6 +1,6 @@
 {
   "type": "module",
-  "version": "4.8.0",
+  "version": "4.8.1",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "pnpm": ">=11.0.0",
@@ -21,6 +21,11 @@
     "agent:bus": "npx tsx src/orchestration/agent-message-bus.ts",
     "agents:probe": "node --import tsx src/agents/editorial-operability.ts",
     "alexandria:pilot:evidence": "node --import tsx scripts/alexandria/pilot-local-evidence.ts",
+    "alexandria:contract:check": "node --import tsx scripts/alexandria/sync-core-contract.ts --check",
+    "alexandria:contract:sync": "node --import tsx scripts/alexandria/sync-core-contract.ts",
+    "alexandria:parity:check": "node --import tsx scripts/alexandria/check-contract-parity.ts",
+    "alexandria:prompt:check": "node --import tsx scripts/alexandria/extract-prompt.ts --check",
+    "alexandria:prompt:sync": "node --import tsx scripts/alexandria/extract-prompt.ts",
     "analytics:build": "cd apps/gv-analytics && pnpm build",
     "analytics:dev": "cd apps/gv-analytics && pnpm dev",
     "analytics:start": "npx tsx src/ops/gv-analytics-launcher.ts",
@@ -538,6 +543,10 @@
     "route:stats": "npx tsx src/orchestration/smallest-route-router.ts stats",
     "router:adaptive": "npx tsx src/orchestration/adaptive-router.ts",
     "router:suggest": "npx tsx src/orchestration/adaptive-router.ts --suggest",
+    "rovo:gates": "node --import tsx scripts/alexandria/sync-area-scope.ts --check && node --import tsx scripts/rovo/sync-standards.ts --check && node --import tsx scripts/alexandria/sync-core-contract.ts --check && node --import tsx scripts/alexandria/extract-prompt.ts --check && node --import tsx scripts/alexandria/check-contract-parity.ts && node --import tsx scripts/rovo/check-prompt-drift.ts",
+    "rovo:prompts:check": "node --import tsx scripts/rovo/check-prompt-drift.ts",
+    "rovo:standards": "node --import tsx scripts/rovo/sync-standards.ts",
+    "rovo:standards:check": "node --import tsx scripts/rovo/sync-standards.ts --check",
     "routing:eval": "node --import tsx src/orchestration/routing-eval.ts",
     "routing:record": "node --import tsx src/orchestration/record-routing-outcome.ts",
     "runtime:retention": "node --import tsx src/ops/runtime-retention.ts",
@@ -766,7 +775,7 @@
     "typescript": "^6.0.3",
     "typescript-language-server": "^5.3.0",
     "vitest": "^4.1.11",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "dependencies": {
     "@gentle-vanguard/shared": "workspace:*",

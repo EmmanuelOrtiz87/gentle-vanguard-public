@@ -29,33 +29,23 @@
  *   2 = INDETERMINADO (sin red / config ausente) — nunca se interpreta como 0
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
+import { readJsonOrNull } from '../core/json-io.js';
+import {
+  detectAuthKey,
+  loadAuthFile,
+  loadOpenCodeConfig,
+  providerBaseURL,
+  providerHeaders,
+  type ProviderConfig,
+} from '../ml/opencode-provider-config.js';
 
 const ROOT = process.cwd();
-const OPENCODE_CONFIG =
-  process.env.OPENCODE_CONFIG ||
-  join(process.env.USERPROFILE || process.env.HOME || ROOT, '.config', 'opencode', 'opencode.json');
-const AUTH_FILE = join(
-  process.env.USERPROFILE || process.env.HOME || ROOT,
-  '.local',
-  'share',
-  'opencode',
-  'auth.json',
-);
 const EVIDENCE_PATH = join(ROOT, '.runtime', 'model-health-evidence.json');
 const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
 
 const PROBE_TIMEOUT_MS = 8000;
-
-interface ProviderConfig {
-  npm?: string;
-  options?: {
-    baseURL?: string;
-    apiKey?: string;
-    headers?: Record<string, string>;
-  };
-}
 
 interface ProviderEvidence {
   reachable: boolean;
@@ -73,52 +63,18 @@ function log(msg: string): void {
   process.stdout.write(`${msg}\n`);
 }
 
-function readJson<T>(path: string): T | null {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T;
-  } catch {
-    return null;
-  }
-}
-
-/** Mismo orden de prioridad que el doctor de modelos. */
-function detectAuthKey(
-  providerId: string,
-  provider: ProviderConfig,
-  auth: Record<string, { key?: string }>,
-): string | null {
-  if (auth[providerId]?.key) return auth[providerId]!.key!;
-  if (provider.options?.apiKey) return provider.options.apiKey;
-  const authHeader =
-    provider.options?.headers?.Authorization || provider.options?.headers?.authorization;
-  if (authHeader) {
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (match) return match[1];
-    return authHeader;
-  }
-  const custom =
-    provider.options?.headers?.['x-api-key'] ||
-    provider.options?.headers?.['X-Api-Key'] ||
-    provider.options?.headers?.['x-api-Key'];
-  return custom ?? null;
-}
-
 async function probeProvider(
   providerId: string,
   provider: ProviderConfig,
-  auth: Record<string, { key?: string }>,
+  auth: ReturnType<typeof loadAuthFile>,
 ): Promise<ProviderEvidence> {
   const checkedAt = new Date().toISOString();
-  const baseURL =
-    provider.options?.baseURL || (provider.npm ? `https://${provider.npm}.com/api/v1` : '');
+  const baseURL = providerBaseURL(provider);
   if (!baseURL) {
     return { reachable: false, models: 0, error: 'sin baseURL', checkedAt };
   }
-  const key = detectAuthKey(providerId, provider, auth);
-  const headers: Record<string, string> = { ...(provider.options?.headers || {}) };
-  if (key && !headers.Authorization && !headers.authorization) {
-    headers['Authorization'] = `Bearer ${key}`;
-  }
+  const key = detectAuthKey(providerId, provider, auth)?.key ?? null;
+  const headers = providerHeaders(provider, key);
   const url = `${baseURL.replace(/\/+$/, '')}/models`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
@@ -147,16 +103,14 @@ async function main(): Promise<number> {
   const jsonMode = process.argv.includes('--json');
   const checkOnly = process.argv.includes('--check');
 
-  const config = readJson<{ provider?: Record<string, ProviderConfig> }>(OPENCODE_CONFIG);
+  const config = loadOpenCodeConfig();
   if (!config?.provider || Object.keys(config.provider).length === 0) {
     if (jsonMode) log(JSON.stringify({ status: 'indeterminate', reason: 'sin providers' }));
     else log('[model-health-probe] INDETERMINADO: opencode.json no declara providers');
     return 2;
   }
 
-  const auth = existsSync(AUTH_FILE)
-    ? (readJson<Record<string, { key?: string }>>(AUTH_FILE) ?? {})
-    : {};
+  const auth = loadAuthFile();
 
   const providers: Record<string, ProviderEvidence> = {};
   for (const [id, provider] of Object.entries(config.provider)) {
@@ -173,7 +127,7 @@ async function main(): Promise<number> {
     writeFileSync(EVIDENCE_PATH, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8');
   }
 
-  const active = readJson<{ model?: string; provider?: string }>(ACTIVE_MODEL_PATH);
+  const active = readJsonOrNull<{ model?: string; provider?: string }>(ACTIVE_MODEL_PATH);
   const activeModel = active?.model ?? '';
   const activeProvider = active?.provider ?? activeModel.split('/')[0] ?? '';
   const activeEvidence = providers[activeProvider];

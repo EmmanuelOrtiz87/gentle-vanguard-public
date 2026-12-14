@@ -63,6 +63,11 @@ test('detecta el cliente por alias (DGO/Go → OTT, Directv → DTV, Sky → SKY
 });
 
 test('detecta el área y deduce el espacio explícito', () => {
+  assert.equal(migrationIntent('Migrá la documentación backend de Buyflow')?.area, undefined);
+  assert.equal(
+    migrationIntent('Migrá la documentación backend de Buyflow a Digital')?.area,
+    'digital',
+  );
   assert.equal(migrationIntent('Migrá la documentación digital de Buyflow')?.area, 'digital');
   assert.equal(
     migrationIntent('Migrá la documentación de Buyflow al área de tecnología')?.area,

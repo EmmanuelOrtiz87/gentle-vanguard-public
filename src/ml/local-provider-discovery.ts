@@ -4,11 +4,11 @@
  *
  * Ambos exponen HTTP local y listan modelos:
  *   - ollama:    GET /api/tags        → { models: [{ name }] }
- *   - LM Studio: GET /v1/models       → { data: [{ id }] } (OpenAI-compatible)
+ *   - LM Studio: GET /api/v0/models   → { data: [{ id, state, type }] }
  *
  * Semántica deliberada:
- *   - LM Studio solo SIRVE modelos cargados → se descubren TODOS los cargados
- *     (cargá el que quieras, el stack lo encuentra).
+ *   - LM Studio: se descubren TODOS los chat cargados. /v1/models también
+ *     lista modelos descargados con JIT; no acredita que estén cargados.
  *   - ollama lista TODOS los instalados (cargar uno = 30s de RAM): se
  *     descubre solo el modelo ACTIVO del stack, si está instalado.
  *   - Cualquier fallo de transporte → lista vacía (sin throw: la ausencia de
@@ -16,20 +16,20 @@
  */
 
 export interface LocalModelRef {
-  provider: "ollama" | "lm-studio";
+  provider: 'ollama' | 'lm-studio';
   /** Id EXACTO que el server espera en el campo model del /chat/completions. */
   modelId: string;
 }
 
 export interface LocalEndpoint {
-  provider: "ollama" | "lm-studio";
+  provider: 'ollama' | 'lm-studio';
   /** Endpoint de listado (ollama /api/tags, LM Studio /v1/models). */
   url: string;
 }
 
 export const LOCAL_ENDPOINTS: readonly LocalEndpoint[] = [
-  { provider: "ollama", url: "http://127.0.0.1:11434/api/tags" },
-  { provider: "lm-studio", url: "http://127.0.0.1:1234/v1/models" },
+  { provider: 'ollama', url: 'http://127.0.0.1:11434/api/tags' },
+  { provider: 'lm-studio', url: 'http://127.0.0.1:1234/api/v0/models' },
 ];
 
 const DISCOVERY_TIMEOUT_MS = 3000;
@@ -51,18 +51,20 @@ export async function discoverLocalModels(
       if (!res.ok) continue;
       const body = (await res.json()) as {
         models?: Array<{ name?: string }>;
-        data?: Array<{ id?: string }>;
+        data?: Array<{ id?: string; state?: string; type?: string }>;
       };
-      if (ep.provider === "ollama") {
+      if (ep.provider === 'ollama') {
         const names = (body.models ?? []).map((m) => m.name).filter((n): n is string => Boolean(n));
         if (activeOllamaModel && names.includes(activeOllamaModel)) {
-          out.push({ provider: "ollama", modelId: activeOllamaModel });
+          out.push({ provider: 'ollama', modelId: activeOllamaModel });
         }
       } else {
-        for (const id of (body.data ?? []).map((m) => m.id)) {
+        for (const model of body.data ?? []) {
+          const { id, state, type } = model;
           // Los modelos de embeddings no son chat: sondearlos solo genera
           // INTERNAL_ERROR de ruido en la evidencia.
-          if (id && !/embed/i.test(id)) out.push({ provider: "lm-studio", modelId: id });
+          if (state === 'loaded' && type !== 'embeddings' && id && !/embed/i.test(id))
+            out.push({ provider: 'lm-studio', modelId: id });
         }
       }
     } catch {

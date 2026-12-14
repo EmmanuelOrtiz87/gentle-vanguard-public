@@ -27,11 +27,28 @@ const localEntry = {
 };
 
 describe('smart model router local health checks', () => {
-  it('keeps the configured primary model addressable without claiming it is currently healthy', () => {
+  it('keeps the configured primary addressable and expires its historical health', async () => {
     const registry = JSON.parse(readFileSync('config/model-health-registry.json', 'utf8'));
     const primary = registry.routingRules.orchestrator.primary;
     assert.ok(registry.models[primary], `primary ${primary} must have a registry entry`);
-    assert.equal(registry.models[primary].health.status, 'unknown');
+    const entry = registry.models[primary];
+    // El canon puede conservar una medición real: su disponibilidad vence por
+    // TTL, no por exigir que el JSON diga siempre "unknown".
+    let requested = false;
+    const health = await checkModelHealth(
+      primary,
+      {
+        ...entry,
+        requiresLocal: false,
+        health: { ...entry.health, status: 'available', lastChecked: '2026-08-08T12:00:00Z' },
+      },
+      async () => {
+        requested = true;
+        throw new Error('remote probe not allowed');
+      },
+    );
+    assert.equal(health.status, 'unknown');
+    assert.equal(requested, false);
     // El TARGET del routing lo decide el enforcer: cambia cuando un proveedor
     // deja de responder (medido 2026-11-06: quota remota agotada -> reroute a
     // ollama local). Fijar el provider aca convertia el test en un tripwire

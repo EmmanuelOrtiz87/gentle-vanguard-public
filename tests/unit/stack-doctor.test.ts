@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectStackDoctorReport } from '../../src/ops/stack-doctor.js';
@@ -78,6 +78,31 @@ test('stack doctor is read-only, fast scoped, and reports external catalogs as u
   assert.equal(report.checks.find((check) => check.id === 'opencode-config')?.state, 'healthy');
   assert.equal(report.checks.find((check) => check.id === 'codex-engram')?.state, 'healthy');
   assert.equal(report.checks.find((check) => check.id === 'model-catalog')?.state, 'unverified');
+});
+
+test('valid Codex settings before the Engram marker do not require reinstalling the integration', () => {
+  const root = fixture();
+  const path = join(root, '.codex', 'config.toml');
+  const configured = `project_doc_max_bytes = 32768\nmodel_context_window = 272000\n${readFileSync(path, 'utf8')}`;
+  writeFileSync(path, configured);
+  assert.equal(doctor(root).checks.find((check) => check.id === 'codex-engram')?.state, 'healthy');
+  assert.equal(
+    readFileSync(path, 'utf8'),
+    configured,
+    'doctor must not rewrite host configuration',
+  );
+  if (process.platform === 'win32') {
+    writeFileSync(
+      path,
+      configured.replace(
+        /# engram-windows-hook-command-v1: [^\n]+/,
+        '# engram-windows-hook-command-v1: "wrong-binary.exe"',
+      ),
+    );
+    const check = doctor(root).checks.find((check) => check.id === 'codex-engram');
+    assert.equal(check?.state, 'conflict');
+    assert.match(check?.message ?? '', /different binaries/);
+  }
 });
 
 for (const [reachable, expectedState] of [

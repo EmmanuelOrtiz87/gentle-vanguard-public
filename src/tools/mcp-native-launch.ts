@@ -18,6 +18,7 @@ const PACKAGES: Record<
     workspace: true,
   },
   'chrome-devtools': { name: 'chrome-devtools-mcp', version: '1.13.0', bin: 'chrome-devtools-mcp' },
+  context7: { name: '@upstash/context7-mcp', version: '4.1.1', bin: 'context7-mcp' },
   filesystem: {
     name: '@modelcontextprotocol/server-filesystem',
     version: '2.3.0',

@@ -20,6 +20,7 @@
  *   - Anthropic  : {"type":"tool_use","id":...,"name":"..."}
  *   - MiniMax    : {"type":"toolCall","id":...,"name":...}
  *   - OpenAI/ZCode: {"tool_calls":[{"name":"...","function":{"name":"..."}}]}
+ *   - Codex: response_item.payload con function_call / custom_tool_call
  *
  * REGLA DE HONESTIDAD: un host sin transcripts legibles es "sin datos", nunca
  * "0 usos". Y un detector sin calibrar no puede concluir nada.
@@ -94,6 +95,24 @@ function toolNameOf(entry: unknown): string | null {
 export function extractInvocations(line: string): InvocationHit[] {
   const hits: InvocationHit[] = [];
 
+  // Codex envelopes identify the actual call. Never inspect output or exec
+  // source for nested calls: source text alone does not prove execution.
+  if (/"type"\s*:\s*"response_item"/.test(line)) {
+    try {
+      const record = JSON.parse(line);
+      if (record?.type === 'response_item') {
+        const payload = record.payload;
+        if (payload?.type === 'function_call' || payload?.type === 'custom_tool_call') {
+          const name = toolNameOf(payload);
+          if (name) hits.push({ tool: name, format: 'openai' });
+        }
+        return hits;
+      }
+    } catch {
+      /* Not a complete Codex JSON record; retain legacy format detection. */
+    }
+  }
+
   for (const marker of OBJECT_MARKERS) {
     marker.re.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -166,6 +185,16 @@ export function calibrateDetector(): {
       name: 'zcode toolCalls[]',
       line: '{"response":{"toolCalls":[{"id":"call_2","name":"codegraph_files","input":{}}]}}',
       expected: 1,
+    },
+    {
+      name: 'codex response_item function_call',
+      line: '{"type":"response_item","payload":{"type":"function_call","name":"mcp__codegraph__codegraph_context","arguments":"{}"}}',
+      expected: 1,
+    },
+    {
+      name: 'codex resultado no es invocacion',
+      line: '{"type":"response_item","payload":{"type":"function_call_output","output":{"type":"tool_use","name":"mcp__codegraph__codegraph_context"}}}',
+      expected: 0,
     },
     {
       name: 'catalogo MCP (no es invocacion)',

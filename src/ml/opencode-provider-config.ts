@@ -14,6 +14,7 @@
 import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
+import { fileURLToPath } from 'node:url';
 import { readJsonOrNull } from '../core/json-io.js';
 
 export interface ProviderConfig {
@@ -63,7 +64,24 @@ function readJsonFile<T>(path: string): T | null {
 }
 
 export function loadOpenCodeConfig(path = openCodeConfigPath()): OpenCodeConfig | null {
-  return readJsonFile<OpenCodeConfig>(path);
+  const config = readJsonFile<OpenCodeConfig>(path);
+  if (!config) return null;
+  // Repo retirement policy also applies to host-owned catalogs. Keep credentials
+  // and host files untouched; OpenCode reads the same disabled_providers in repo.
+  const canon = readJsonFile<OpenCodeConfig>(
+    fileURLToPath(new URL('../../opencode.json', import.meta.url)),
+  );
+  const disabled = new Set([
+    ...(config.disabled_providers ?? []),
+    ...(canon?.disabled_providers ?? []),
+  ]);
+  return {
+    ...config,
+    disabled_providers: [...disabled],
+    provider:
+      config.provider &&
+      Object.fromEntries(Object.entries(config.provider ?? {}).filter(([id]) => !disabled.has(id))),
+  };
 }
 
 export function loadAuthFile(path = openCodeAuthPath()): AuthFile {

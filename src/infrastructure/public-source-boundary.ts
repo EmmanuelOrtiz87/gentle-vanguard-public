@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { PRIVATE_CLIENT_SOURCE_PATHS } from '../installer/payload.js';
 
 /** Owner-approved source closure for src/orchestration/editorial-audio.ts. */
 export function syncPublicEditorialSources(privateRepo: string, targetDir: string): void {
@@ -23,6 +24,7 @@ export function syncPublicEditorialSources(privateRepo: string, targetDir: strin
 
 /** Private modules omitted by the public source snapshot and its TypeScript project. */
 const PUBLIC_EXCLUDED_SOURCE_PATHS = [
+  ...PRIVATE_CLIENT_SOURCE_PATHS,
   'src/atlassian-kit',
   'src/content-operations/import-campaign.ts',
   'src/rdd/rdd-core.ts',

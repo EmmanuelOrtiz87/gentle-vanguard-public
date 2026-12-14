@@ -112,6 +112,26 @@ test('stagePayload throws when a required entry is missing', () => {
   }
 });
 
+test('installer excludes client-only modules whose inputs stay private', () => {
+  const repo = makeFakeRepo();
+  const stage = join(repo, '_client-boundary');
+  const privateSources = [
+    'src/alexandria/documentation-scope.ts',
+    'src/atlassian/reports/ott-confluence/area-coverage.ts',
+  ];
+  try {
+    for (const path of privateSources) {
+      mkdirSync(join(repo, path, '..'), { recursive: true });
+      writeFileSync(join(repo, path), 'PRIVATE CLIENT FIXTURE');
+    }
+    stagePayload(repo, stage);
+    for (const path of privateSources) assert.equal(existsSync(join(stage, path)), false, path);
+    assert.ok(existsSync(join(stage, 'src/core/demo.ts')));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('payload entry list has no excluded paths by construction', () => {
   for (const entry of PAYLOAD_ENTRIES) {
     assert.equal(
@@ -126,7 +146,12 @@ test('staged distribution includes shared runtime and adapters but excludes priv
   const repo = makeFakeRepo();
   const stage = join(repo, '_public-stage');
   try {
-    for (const path of ['docs/clientes/proposal.md', 'docs/sessions/local.md', 'docs/status/private.md', 'docs/presentations/public-presence.html']) {
+    for (const path of [
+      'docs/clientes/proposal.md',
+      'docs/sessions/local.md',
+      'docs/status/private.md',
+      'docs/presentations/public-presence.html',
+    ]) {
       mkdirSync(join(repo, path, '..'), { recursive: true });
       writeFileSync(join(repo, path), 'PRIVATE FIXTURE');
     }
@@ -134,7 +159,12 @@ test('staged distribution includes shared runtime and adapters but excludes priv
     assert.ok(existsSync(join(stage, 'packages/shared/src/index.ts')));
     assert.ok(existsSync(join(stage, 'adapters/index.ts')));
     assert.ok(existsSync(join(stage, 'docs/getting-started/guide.md')));
-    for (const path of ['docs/clientes', 'docs/sessions', 'docs/status', 'docs/presentations/public-presence.html']) {
+    for (const path of [
+      'docs/clientes',
+      'docs/sessions',
+      'docs/status',
+      'docs/presentations/public-presence.html',
+    ]) {
       assert.equal(existsSync(join(stage, path)), false, path);
     }
   } finally {

@@ -68,6 +68,46 @@ describe('detector de invocaciones MCP', () => {
     assert.equal(countInvocations(line, matchesServer('engram')).hits, 0);
   });
 
+  it('reconoce llamadas Codex y no infiere MCP desde exec, resultados o texto', () => {
+    for (const type of ['function_call', 'custom_tool_call']) {
+      const line = JSON.stringify({
+        type: 'response_item',
+        payload: {
+          type,
+          call_id: 'call_1',
+          name: 'mcp__engram__mem_search',
+          arguments: '{}',
+        },
+      });
+      assert.equal(countInvocations(line, matchesServer('engram')).hits, 1);
+    }
+    const wrapped = JSON.stringify({
+      type: 'response_item',
+      payload: {
+        type: 'custom_tool_call',
+        name: 'exec',
+        input: 'await tools.mcp__engram__mem_search({})',
+      },
+    });
+    assert.deepEqual(extractInvocations(wrapped), [{ tool: 'exec', format: 'openai' }]);
+    for (const payload of [
+      {
+        type: 'function_call_output',
+        output: { type: 'tool_use', name: 'mcp__engram__mem_search' },
+      },
+      { type: 'message', content: [{ type: 'text', text: 'mcp__engram__mem_search' }] },
+      { type: 'function', name: 'mcp__engram__mem_search', parameters: {} },
+    ]) {
+      assert.equal(
+        countInvocations(
+          JSON.stringify({ type: 'response_item', payload }),
+          matchesServer('engram'),
+        ).hits,
+        0,
+      );
+    }
+  });
+
   it('el matcher reconoce el prefijo MCP y el nombre plano', () => {
     const matcher = matchesServer('codegraph');
     assert.equal(matcher('mcp__codegraph__codegraph_files'), true);
@@ -78,6 +118,39 @@ describe('detector de invocaciones MCP', () => {
 });
 
 describe('auditoria de uso por MCP', () => {
+  it('cuenta MCP directos de Codex y hace visible el limite de exec', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-codex-'));
+    try {
+      writeFileSync(
+        join(dir, 'session.jsonl'),
+        [
+          JSON.stringify({
+            type: 'response_item',
+            payload: { type: 'function_call', name: 'mcp__engram__mem_search' },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            payload: {
+              type: 'custom_tool_call',
+              name: 'exec',
+              input: 'tools.mcp__engram__mem_search({})',
+            },
+          }),
+        ].join('\n'),
+      );
+      const { scan } = scanHost(
+        { host: 'Codex', source: 'tmp', dir: () => dir, ext: '.jsonl', limit: 10 },
+        tmpdir(),
+        0,
+      );
+      assert.equal(scan.toolCalls.mcp__engram__mem_search, 1);
+      assert.equal(scan.toolCalls.exec, 1);
+      assert.match(scan.note ?? '', /sin atribucion|no tienen atribucion/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('registra el NOMBRE de cada tool, no solo el total del servidor', () => {
     // La re-medicion de codegraph (2026-12-18) decide con este dato: 5
     // llamadas a codegraph_status no son "se usa el grafo".

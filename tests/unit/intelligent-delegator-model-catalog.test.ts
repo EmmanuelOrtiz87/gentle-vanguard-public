@@ -2,10 +2,37 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  buildModelChain,
   getConfiguredAgentModelIds,
   getDefaultModelIds,
   parseDelegationResult,
 } from '../../src/orchestration/intelligent-delegator.js';
+
+test('active session model wins over stale probe failures and removed learned models', () => {
+  const state: Parameters<typeof buildModelChain>[1] = {
+    version: '1',
+    lastUpdated: new Date().toISOString(),
+    lastWorkingModel: 'ollama/qwen3-14b-32k',
+    modelAvailability: {},
+    agentModelPreferences: { DEV: 'claude-haiku-4-5' },
+    metrics: {
+      totalDelegations: 0,
+      successfulDelegations: 0,
+      fallbackCount: 0,
+      averageAttempts: 0,
+    },
+  };
+  const active = 'host-session/active-model';
+  state.modelAvailability[active] = {
+    status: 'unavailable',
+    lastChecked: new Date().toISOString(),
+    consecutiveErrors: 1,
+  };
+  const chain = buildModelChain({ agent: 'DEV', task: 'verify inheritance' }, state, active);
+  assert.equal(chain[0], active);
+  assert.ok(!chain.includes(state.lastWorkingModel!));
+  assert.ok(!chain.includes('claude-haiku-4-5'));
+});
 
 test('delegator fallback chain is unique and derived from the canonical model registry', () => {
   const registry = JSON.parse(readFileSync('config/model-health-registry.json', 'utf8'));
