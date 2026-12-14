@@ -36,35 +36,6 @@ const BLOCK_LEVELS: Record<AuditLevel, AuditLevel[]> = {
   low: ['critical', 'high', 'moderate', 'low'],
 };
 
-// Advisories verificados sin fix publicable en el registry — el gate no bloquea cuando
-// TODOS los advisories bloqueantes están allowlisteados (ver lógica más abajo).
-// - GHSA-vfj7-8cjw-p6xm (braces, stack-exhaustion DoS): el advisory declara patched >=3.0.4
-//   pero 3.0.4 NO existe en el registry (latest 3.0.3, 2024-05). Transitive de secretlint/
-//   tailwindcss/typescript-eslint (dev-only). Revisar cuando publique la versión parcheada.
-// - GHSA-g3hv-75wg-m249 (minimatch <11.0.1, ReDoS vía glob): la cadena vulnerable es
-//   exceljs@4.4.0 (última publicada) → archiver@5.3.2 → glob@7 → minimatch@3. Sin parche
-//   alcanzable: los overrides por selector >2 segmentos no son soportados por pnpm v11 y
-//   forzar minimatch 11 bajo glob 7 rompe la API que archiver-utils/readdir-glob usan.
-//   Superficie: XLSX export local de alexandria/gv-analytics. Revisar cuando exceljs
-//   actualice archiver.
-// - GHSA-fc5q-39xc-vjpf (picomatch, CVE-2026-112336/33672): sin versión parcheada
-//   publicada (latest 4.0.7, todos los majors en rango vulnerable, 2026-11-17). `pnpm why
-//   picomatch` verifica que TODAS las cadenas terminan en devDependencies (tailwindcss,
-//   secretlint, @typescript-eslint, @codegraph); `pnpm audit --prod` las reporta igual
-//   (limitación de pnpm en lock workspace), pero no hay superficie runtime: 0 imports del
-//   paquete en src/ ni en servidores de apps. Baseline aprobado por el owner 2026-11-17
-//   (mismas entradas en config/baselines/dependabot-alerts.json, alertas ABIERTAS en
-//   GitHub). Retirar al publicarse el fix upstream.
-const ALLOWLISTED_ADVISORIES = new Set<string>([
-  // Owner 2026-12-14: glob 7 callback consumers have no compatible patched
-  // version; glob >=14.0.6 drops that API. Keep risk visible until consumer
-  // upgrade; docs/features/GB-2026-12-14-cierre-publicacion-seguridad.md.
-  'GHSA-c6wh-w8c3-cv3g',
-  'GHSA-vfj7-8cjw-p6xm',
-  'GHSA-g3hv-75wg-m249',
-  'GHSA-fc5q-39xc-vjpf',
-]);
-
 function parseArgs(): { auditLevel: AuditLevel; verbose: boolean } {
   const args = process.argv.slice(2);
   let auditLevel: AuditLevel = 'moderate';
@@ -165,27 +136,6 @@ function main(): number {
   const hasBlockingVuln = BLOCK_LEVELS[auditLevel].some((level) => vulnerabilities[level] > 0);
 
   if (hasBlockingVuln) {
-    // Collect the advisory IDs that are at/above the blocking level.
-    const blockingAdvisories = audits.flatMap((audit) =>
-      Object.entries(audit.advisories ?? {})
-        .filter(([, adv]) => BLOCK_LEVELS[auditLevel].includes(adv.severity as AuditLevel))
-        .map(([, adv]) => adv.github_advisory_id),
-    );
-
-    // If EVERY blocking advisory is allowlisted (no fix available), do not block.
-    if (
-      blockingAdvisories.length > 0 &&
-      blockingAdvisories.every((id) => ALLOWLISTED_ADVISORIES.has(id))
-    ) {
-      console.log(
-        `[OK] npm audit passed (audit-level: ${auditLevel}) — ${blockingAdvisories.length} allowlisted advisory(ies) with no available fix:`,
-      );
-      for (const id of blockingAdvisories) {
-        console.log(`  - ${id}`);
-      }
-      return 0;
-    }
-
     console.log(`\n[BLOCKED] npm audit found vulnerabilities at ${auditLevel} level or above`);
     console.log(`\nTo fix:`);
     console.log(`  1. Run: npm audit fix`);
@@ -195,8 +145,6 @@ function main(): number {
       `  4. Commit: git add package-lock.json && git commit -m 'fix(security): resolve npm vulnerabilities'`,
     );
     console.log(`  5. Push again`);
-    console.log(`\nFor force push (not recommended):`);
-    console.log(`  git push --no-verify`);
     return 1;
   }
 

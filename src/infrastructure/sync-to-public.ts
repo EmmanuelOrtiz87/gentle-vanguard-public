@@ -518,6 +518,7 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   removePrivatePublicSources(targetDir);
   // Runtime state is local-only and must never cross the publication boundary.
   rmIf(path.join(targetDir, 'src', '.gateguard-state.json'));
+  rmIf(path.join(targetDir, 'src', 'security', '.gateguard-state.json'));
   rmIf(path.join(targetDir, '.runtime'), { recurse: true });
   rmIf(path.join(targetDir, '.session'), { recurse: true });
   rmIf(path.join(targetDir, '.telemetry'), { recurse: true });

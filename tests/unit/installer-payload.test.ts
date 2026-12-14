@@ -42,6 +42,8 @@ function makeFakeRepo(): string {
   writeFileSync(join(root, '.env'), 'API_KEY=x');
   mkdirSync(join(root, '.runtime'), { recursive: true });
   writeFileSync(join(root, '.runtime', 'gentle-vanguard.db'), 'DB');
+  mkdirSync(join(root, 'src', 'security'), { recursive: true });
+  writeFileSync(join(root, 'src', 'security', '.gateguard-state.json'), '{}');
   mkdirSync(join(root, 'node_modules', 'left-pad'), { recursive: true });
   writeFileSync(join(root, 'node_modules', 'left-pad', 'index.js'), 'x');
   return root;
@@ -55,6 +57,8 @@ test('isExcludedPath refuses keys, key material, env files and runtime state', (
     'cert.pem',
     '.env',
     '.runtime/gentle-vanguard.db',
+    'src/security/.gateguard-state.json',
+    'src\\security\\.gateguard-state.json',
     '.session/state.json',
     '.telemetry/spans/x.json',
     'node_modules/left-pad/index.js',
@@ -90,6 +94,7 @@ test('stagePayload copies required entries and never copies secret paths', () =>
     // Secret/state exclusions
     assert.equal(existsSync(join(stage, 'keys')), false, 'keys/ must not be staged');
     assert.equal(existsSync(join(stage, '.runtime')), false, '.runtime must not be staged');
+    assert.equal(existsSync(join(stage, 'src/security/.gateguard-state.json')), false);
     assert.equal(existsSync(join(stage, 'node_modules')), false, 'node_modules must not be staged');
     assert.equal(existsSync(join(stage, '.env')), false, '.env must not be staged');
     assert.ok(!result.copiedEntries.some((entry) => isExcludedPath(entry)));
