@@ -30,6 +30,7 @@ const SECRET_PATH_PATTERNS: RegExp[] = [
   /(^|[/\\])\.runtime([/\\]|$)/i,
   /(^|[/\\])\.session([/\\]|$)/i,
   /(^|[/\\])\.telemetry([/\\]|$)/i,
+  /(^|[/\\])\.gateguard-state\.json$/i,
   /(^|[/\\])node_modules([/\\]|$)/i,
   /(^|[/\\])dist([/\\]|$)/i,
   // Repo strategy 2026-09-20: apps/ are private local-first products — they

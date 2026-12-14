@@ -24,6 +24,13 @@ minimumReleaseAgeExclude:
   - '@modelcontextprotocol/sdk@1.30.0'
 
 overrides:
+  # GHSA-c6wh-w8c3-cv3g: remove legacy glob through maintained consumers.
+  # archiver-utils uses glob.sync; flat-cache 4 uses native fs removal.
+  'archiver-utils@2': '5.0.2'
+  'archiver-utils@3': '5.0.2'
+  'archiver-utils>glob': '14.0.6'
+  'flat-cache@3': '4.0.1'
+  'whisper-node>shelljs': '0.10.0'
   # GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, critical, inyección de comandos en
   # Windows): transitivo de @modelcontextprotocol/sdk. Pin exacto a 7.1.1
   # (GHSA-w3gc-668g-rf8f): un rango abierto resolvía 8.0.0 y rompía a los
@@ -84,10 +91,7 @@ overrides:
   vite: '8.2.4'
   esbuild: '0.25.12'
   '@typescript-eslint/typescript-estree>minimatch': '>=11.0.8'
-  # GHSA minimatch <11.0.1 (ReDoS vía glob): acotado a la cadena de exceljs
-  # (apps/gv-analytics) para no subir minimatch global. glob se mantiene en
-  # major 7 bajo archiver/rimraf (API estable requerida); sólo se sube minimatch.
-  'glob@7.2.3>minimatch': '>=11.0.8'
+  # Maintained consumers no longer resolve glob 7.
   'readdir-glob>minimatch': '>=11.0.8'
   # GHSA-3g3m-2fjr-6pw4 (glob AbortSignal bypass): c8 es dev-only; test-exclude
   # usa la API de callbacks de glob → mantener major 7/10 no basta, se fuerza
@@ -103,9 +107,6 @@ overrides:
   # Audit 2026-10-06 (GHSA-68fv-2mgg-jv7q high, GHSA-jqcg-44mw-7w3h critical)
   source-map-js: '>=1.2.2'
   proxy-addr: '>=2.0.8'
-  # Audit 2026-10-06 tarde: GHSA-pqg4-j6r4-53mv critical (shell-quote vía
-  # concurrently). braces/GHSA-vfj7-8cjw-p6xm: el advisory anuncia "patched
-  # >=3.0.4" pero 3.0.4 NO está publicada en npm aún (latest 3.0.3) — queda
-  # allowlisteada en npm-audit-pre-push.ts hasta que exista la versión.
+  # Patched shell parser used by development tooling.
   shell-quote: '>=1.11.0'
   postcss-selector-parser: '>=7.1.6'
