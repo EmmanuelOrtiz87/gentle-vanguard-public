@@ -17,6 +17,32 @@ const META = JSON.stringify({
   payload: { cwd: 'C:/Workspace_local/gentle-vanguard' },
 });
 
+test('codex: un contador sin avance no consume tokens ni cambia los ID posteriores', () => {
+  const root = mkdtempSync(join(tmpdir(), 'gv-codex-repeat-'));
+  try {
+    const base = `rollout-2026-11-17T07-00-00-${SESSION}.jsonl`;
+    const lines = [META];
+    for (const [minute, total] of [101, 101, 202, 101, undefined, 101].entries()) {
+      const event = JSON.parse(tokenEvent(`2026-11-17T07:0${minute}:00Z`, 100));
+      if (total !== undefined) event.payload.info.total_token_usage = { total_tokens: total };
+      lines.push(JSON.stringify(event));
+    }
+    writeFileSync(join(root, base + '.zst'), zstdCompressSync(Buffer.from(lines.join('\n'))));
+    const full = readCodexRollout(0, [root]);
+    assert.deepEqual(
+      full.txns.map((x) => x.messageId),
+      [1, 3, 4, 5, 6].map((i) => codexMessageId(SESSION, base, i)),
+    );
+    assert.equal(full.sessions[0].tokensInput, 500);
+    assert.equal(full.sessions[0].tokensOutput, 5);
+    const tail = readCodexRollout(Date.parse('2026-11-17T07:01:00Z'), [root]);
+    assert.deepEqual(tail.txns, full.txns.slice(1));
+    assert.equal(tail.sessions[0].tokensInput, 400);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 function tokenEvent(ts: string, input: number): string {
   return JSON.stringify({
     timestamp: ts,

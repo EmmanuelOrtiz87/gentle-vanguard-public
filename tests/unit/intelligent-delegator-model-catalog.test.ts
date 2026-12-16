@@ -6,7 +6,17 @@ import {
   getConfiguredAgentModelIds,
   getDefaultModelIds,
   parseDelegationResult,
+  previewDelegation,
 } from '../../src/orchestration/intelligent-delegator.js';
+
+test('preview reports a candidate without claiming dispatch or inferred reasoning effort', () => {
+  assert.throws(() => previewDelegation(' '), /Missing agent/);
+  const plan = previewDelegation('DEV');
+  assert.equal(plan.dispatched, false);
+  assert.equal(plan.effort, null);
+  assert.equal(plan.firstCandidate, plan.detected);
+  assert.ok(plan.candidates > 0);
+});
 
 test('active session model wins over stale probe failures and removed learned models', () => {
   const state: Parameters<typeof buildModelChain>[1] = {

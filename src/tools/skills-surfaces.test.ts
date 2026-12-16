@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { auditSurfaces, type Surface } from './skills-surfaces.ts';
+import { auditSurfaces, skillMatrix, type Surface } from './skills-surfaces.ts';
 
 const roots: string[] = [];
 
@@ -31,6 +31,33 @@ after(() => {
 });
 
 describe('auditSurfaces', () => {
+  it('distinguishes mirrors, aliases, unmapped skills and runtime-only sources', () => {
+    const root = fixture(['alpha', 'beta']);
+    const surface = mirror(root, '.opencode', ['alpha', 'extra', '_old']);
+    writeFileSync(join(root, 'skills', 'beta', 'SKILL.md'), '---\nname: renamed\n---\n');
+    mkdirSync(join(root, 'config'));
+    writeFileSync(
+      join(root, 'config', 'auto-delegation.json'),
+      JSON.stringify({
+        skillToAgentProfile: { alpha: 'QA', beta: 'OPS' },
+      }),
+    );
+    const matrix = skillMatrix([surface], root, ['alpha']);
+    assert.equal(matrix.sources, 4);
+    assert.equal(matrix.rows.length, 3);
+    const [alpha, extra, beta] = matrix.rows;
+    assert.equal(alpha.sources.length, 2);
+    assert.deepEqual(alpha.mirrors, ['.opencode']);
+    assert.equal(alpha.critical, true);
+    assert.equal(extra.canonical, false);
+    assert.equal(extra.agent, 'KNOWLEDGE');
+    assert.equal(extra.mapping, null);
+    assert.equal(beta.skill, 'renamed');
+    assert.equal(beta.agent, 'OPS');
+    assert.equal(beta.mapping, 'beta');
+    assert.deepEqual(beta.mirrors, []);
+  });
+
   it('counts canonical skills and marks a complete mirror ok', () => {
     const root = fixture(['alpha', 'beta', 'gamma']);
     const surface = mirror(root, 'complete-tool', ['alpha', 'beta']);

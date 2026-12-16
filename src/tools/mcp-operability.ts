@@ -61,6 +61,8 @@ export interface ProbeOutcome {
   ms: number;
   /** Cuantas sondas se hicieron: 2 cuando la primera fallo (se reintenta). */
   attempts: number;
+  /** Origen de cada intento, en orden. Los recibos antiguos no lo distinguían. */
+  sources?: ('direct' | 'cache')[];
   /** Extracto corto de lo devuelto: la prueba de que hay dato. */
   evidence: string;
   error?: string;
@@ -299,6 +301,7 @@ export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<Pr
       status,
       ms: outcome.ms + second.ms,
       attempts: 2,
+      sources: [outcome, second].map((r) => (r.fromCache ? 'cache' : 'direct')),
       evidence: status.startsWith('ok') ? evidenceOf(outcome.content) : '',
       error:
         status === 'intermitente'
@@ -316,6 +319,7 @@ export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<Pr
     status: firstStatus,
     ms: outcome.ms,
     attempts: 1,
+    sources: [outcome.fromCache ? 'cache' : 'direct'],
     evidence: firstStatus.startsWith('ok') ? evidenceOf(outcome.content) : '',
     error: firstError,
   };
@@ -367,7 +371,7 @@ async function main(): Promise<void> {
             ? 'OK-SIN-DATO'
             : outcome.status.toUpperCase();
       console.log(
-        `  ${label.padEnd(18)} ${outcome.server.padEnd(24)} ${outcome.tool}  (${outcome.ms}ms, ${outcome.attempts} sonda/s)`,
+        `  ${label.padEnd(18)} ${outcome.server.padEnd(24)} ${outcome.tool}  (${outcome.ms}ms, ${outcome.sources?.join(' → ') ?? 'sin llamada'})`,
       );
       if (outcome.evidence) console.log(`      ${outcome.evidence}`);
       if (outcome.error) console.log(`      ${outcome.error.slice(0, 200)}`);

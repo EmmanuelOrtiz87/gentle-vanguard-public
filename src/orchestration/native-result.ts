@@ -5,6 +5,8 @@ export interface NativeResultEnvelope {
   implementationPerformed?: boolean;
   executionKind?: string;
   llmCalled?: boolean;
+  model?: string;
+  reasoningEffort?: string;
 }
 
 export interface ParsedNativeResult {

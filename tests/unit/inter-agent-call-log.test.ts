@@ -21,7 +21,14 @@ test('una delegación ok deja una entrada con esquema de la norma C4', () => {
   const path = tempLogPath();
   recordInterAgentCall(
     { agent: 'editorial-agent', task: 'Reescribe este párrafo'.repeat(30), timeoutSeconds: 390 },
-    { success: true, duration: 45006, model: 'gpt-5.6-sol' },
+    {
+      success: true,
+      duration: 45006,
+      model: 'gpt-5.6-sol',
+      llmCalled: true,
+      reportedModel: 'fallback',
+      reportedEffort: 'medium',
+    },
     path,
   );
   const entry = JSON.parse(readFileSync(path, 'utf-8').trim().split('\n')[0]);
@@ -31,8 +38,26 @@ test('una delegación ok deja una entrada con esquema de la norma C4', () => {
   assert.equal(entry.result, 'ok');
   assert.equal(entry.metadata.durationMs, 45006);
   assert.equal(entry.metadata.model, 'gpt-5.6-sol');
+  assert.equal(entry.metadata.reportedModel, 'fallback');
+  assert.equal(entry.metadata.reportedEffort, 'medium');
+  assert.equal(entry.metadata.llmCalled, true);
   assert.equal(entry.metadata.timeoutSeconds, 390);
   assert.ok(entry.task.description.length <= 300, 'descripción truncada a 300');
+});
+
+test('el modelo asignado no prueba una llamada y se conserva la evidencia aun en fallos', () => {
+  for (const llmCalled of [false, true]) {
+    const path = tempLogPath();
+    const executionKind = llmCalled ? 'provider' : 'e2e-smoke';
+    recordInterAgentCall(
+      { agent: 'fixture', task: 'local' },
+      { success: false, duration: 2, model: 'assigned', executionKind, llmCalled },
+      path,
+    );
+    const { metadata } = JSON.parse(readFileSync(path, 'utf-8'));
+    assert.equal(metadata.executionKind, executionKind);
+    assert.equal(metadata.llmCalled, llmCalled);
+  }
 });
 
 test('un fallo queda registrado con error truncado', () => {
@@ -44,6 +69,8 @@ test('un fallo queda registrado con error truncado', () => {
   );
   const entry = JSON.parse(readFileSync(path, 'utf-8').trim().split('\n')[0]);
   assert.equal(entry.result, 'fail');
+  assert.equal(entry.metadata.llmCalled, undefined);
+  assert.equal(entry.metadata.reportedModel, undefined);
   assert.ok(entry.error.length <= 300);
   assert.equal(entry.metadata.durationMs, 218);
 });

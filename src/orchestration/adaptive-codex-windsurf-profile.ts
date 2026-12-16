@@ -31,7 +31,7 @@ function resolve(dir: string): string {
   return path.resolve(dir);
 }
 
-const CODEX_OPTIMIZED = `model = "gpt-6.1-sol"
+const CODEX_OPTIMIZED = `model = "gpt-6.3-astra"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 allow_login_shell = false

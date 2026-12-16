@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'child_process';
-import { existsSync, readFileSync, statSync } from 'fs';
-import { resolve } from 'path';
-import { runBuild } from './graphify-build.js';
+import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
+import { isAbsolute, relative, resolve, sep } from 'path';
+import { buildGraph, graphSnapshot, runBuild } from './graphify-build.js';
 import { computeDiffImpact, type Graph, type GraphEdge, type GraphNode } from './graphify-diff.js';
 
 const ROOT = resolve(process.cwd());
@@ -10,15 +10,40 @@ const GRAPH_PATH = resolve(ROOT, 'graphify-out', 'graph.json');
 
 function usage(): never {
   console.log(`Usage:
-  graphify build [--roots a,b] [--max-file-kb N]   # native AST rebuild of graph.json
+  graphify build                                    # native AST rebuild of graph.json
   graphify query "<text>" [--max N] [--json]
   graphify explain "<node_id>" [--json]
   graphify affected "<node_id-or-file>" [--max N] [--json]
-  graphify diff [--staged] [paths...] [--max N] [--json]  # diff-impact pre-commit: símbolos tocados + callers impactados
+  graphify diff [--staged] [paths...] [--max N] [--json]
+    --roots a,b    # AST en memoria limitado a estas carpetas, sin escribir graph.json
   graphify path "<from_node>" "<to_node>" [--json]
   graphify update .                                 # rebuild (same as build)
   graphify status [--json]`);
   process.exit(1);
+}
+
+function selectedRoots(arg: string): string[] {
+  const root = realpathSync(ROOT);
+  const dirs = arg.split(',').map((s) => {
+    const dir = s.trim();
+    if (!dir || isAbsolute(dir) || dir.startsWith('--') || dir.split(/[\\/]/).includes('..')) {
+      throw new Error('--roots requiere carpetas relativas dentro del repositorio');
+    }
+    const actual = realpathSync(resolve(root, dir));
+    const path = relative(root, actual);
+    if (
+      path === '..' ||
+      path.startsWith('..' + sep) ||
+      isAbsolute(path) ||
+      !statSync(actual).isDirectory()
+    ) {
+      throw new Error('Carpeta fuera del alcance o no válida: ' + dir);
+    }
+    return path.split(sep).join('/') || '.';
+  });
+  // Nested roots would duplicate symbols and inflate the number of call sites.
+  const unique = [...new Set(dirs)];
+  return unique.filter((d) => !unique.some((p) => p !== d && (p === '.' || d.startsWith(p + '/'))));
 }
 
 function parseArgs() {
@@ -30,6 +55,7 @@ function parseArgs() {
   let max = 20;
   let json = false;
   let staged = false;
+  let roots: string[] | undefined;
   const positional: string[] = [];
 
   for (let i = 1; i < args.length; i++) {
@@ -38,6 +64,9 @@ function parseArgs() {
       json = true;
     } else if (arg === '--max' || arg === '--max-results') {
       max = Number.parseInt(args[++i] ?? '', 10) || max;
+    } else if (command === 'diff' && arg === '--roots') {
+      if (roots) throw new Error('Usá una sola lista de carpetas separadas por comas');
+      roots = selectedRoots(args[++i] ?? '');
     } else if (arg === '--staged') {
       staged = true;
     } else {
@@ -45,7 +74,7 @@ function parseArgs() {
     }
   }
 
-  return { command, positional, max, json, staged };
+  return { command, positional, max, json, staged, roots };
 }
 
 function loadGraph(): Graph {
@@ -201,7 +230,13 @@ function pathBetween(from: string, to: string, json: boolean): void {
   print({ found: false, path: [] }, json);
 }
 
-function diffCommand(positional: string[], max: number, json: boolean, staged: boolean): void {
+function diffCommand(
+  positional: string[],
+  max: number,
+  json: boolean,
+  staged: boolean,
+  roots?: string[],
+): void {
   let files = positional;
   if (files.length === 0) {
     const gitArgs = staged ? ['diff', '--cached', '--name-only'] : ['diff', '--name-only', 'HEAD'];
@@ -227,13 +262,16 @@ function diffCommand(positional: string[], max: number, json: boolean, staged: b
     );
     return;
   }
-  const graph = loadGraph();
+  const local = roots ? buildGraph({ roots, quiet: true }) : undefined;
+  const graph = local ? graphSnapshot(local) : loadGraph();
   const report = computeDiffImpact(graph, files, max);
-  const stat = statSync(GRAPH_PATH);
-  const ageDays = Math.floor((Date.now() - stat.mtime.getTime()) / 86_400_000);
+  const ageDays = local
+    ? 0
+    : Math.floor((Date.now() - statSync(GRAPH_PATH).mtime.getTime()) / 86_400_000);
   const stale = ageDays > 7;
   const result = {
     staged,
+    ...(local ? { roots, indexedFiles: local.files } : {}),
     graphAgeDays: ageDays,
     stale,
     hint: stale
@@ -248,6 +286,8 @@ function diffCommand(positional: string[], max: number, json: boolean, staged: b
   console.log(
     `graphify diff — ${files.length} archivo(s)${staged ? ' (staged)' : ''} · grafo ${ageDays}d${stale ? ' STALE' : ''}`,
   );
+  if (local)
+    console.log('  AST en memoria · solo ' + roots?.join(', ') + ' · ' + local.files + ' archivos');
   for (const touched of report.files) {
     console.log(`\n${touched.file}`);
     console.log(
@@ -275,7 +315,9 @@ function diffCommand(positional: string[], max: number, json: boolean, staged: b
     console.log(
       `\n⚠ ${report.notInGraph.length} archivo(s) fuera del grafo: ${report.notInGraph.join(', ')}`,
     );
-    console.log('  (nuevos o grafo stale — `npm run graphify -- build` refresca)');
+    console.log(
+      '  Revisá las raíces, extensiones y exclusiones. Usá diff --roots para incluir otras apps en memoria.',
+    );
   }
 }
 
@@ -292,8 +334,8 @@ function update(target: string, json: boolean): void {
 }
 
 function main(): void {
-  const { command, positional, max, json, staged } = parseArgs();
   try {
+    const { command, positional, max, json, staged, roots } = parseArgs();
     switch (command) {
       case 'status':
         status(json);
@@ -312,7 +354,7 @@ function main(): void {
         affected(positional[0] ?? '', max, json);
         break;
       case 'diff':
-        diffCommand(positional, max, json, staged);
+        diffCommand(positional, max, json, staged, roots);
         break;
       case 'path':
         pathBetween(positional[0] ?? '', positional[1] ?? '', json);

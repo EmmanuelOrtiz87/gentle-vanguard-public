@@ -129,6 +129,12 @@ export function collectRegistryRows(options: SkillRegistryOptions): Array<{
   agent: string;
   triggers: string[];
 }> {
+  return registryInventory(options).rows;
+}
+
+/** Keep provenance separate from the rows used to fingerprint the registry. */
+export function registryInventory(options: SkillRegistryOptions) {
+  const sources = new Map<string, { root: string; dir: string; mapping: string | null }[]>();
   const { projectRoot } = options;
   const delegationConfigPath =
     options.delegationConfigPath ?? join(projectRoot, 'config', 'auto-delegation.json');
@@ -146,14 +152,19 @@ export function collectRegistryRows(options: SkillRegistryOptions): Array<{
       const parsed = parseSkillDocument(readFileSync(skillMd, 'utf8'), entry.name);
       const previous = discovered.get(parsed.name);
       const agent = mappings[parsed.name] ?? mappings[entry.name] ?? previous?.agent ?? 'KNOWLEDGE';
+      const mapping = [parsed.name, entry.name].find((key) => typeof mappings[key] === 'string') ?? null;
+      const origins = sources.get(parsed.name) ?? [];
+      origins.push({ root, dir: entry.name, mapping });
+      sources.set(parsed.name, origins);
       const triggers = [...new Set([...(previous?.triggers ?? []), ...parsed.triggers])];
       discovered.set(parsed.name, { agent, triggers });
     }
   }
 
-  return [...discovered.entries()]
+  const rows = [...discovered.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([skill, info]) => ({ skill, agent: info.agent, triggers: info.triggers }));
+  return { rows, sources };
 }
 
 /**

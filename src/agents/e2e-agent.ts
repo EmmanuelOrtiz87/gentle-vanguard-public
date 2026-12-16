@@ -121,14 +121,22 @@ function run(): void {
   // Evidencia dual: NORM-E2E-001 define "=== RESULTADO: X OK / Y FAIL ===", y los
   // smokes que corren sobre node:test (gv-agenda, kairos-agenda) reportan con el
   // resumen ℹ pass/fail. Ambos formatos son evidencia válida.
-  const resultado = /=== RESULTADO:\s*(\d+) OK\s*\/\s*(\d+) FAIL ===/.exec(run.stdout ?? '');
-  const nodeTest = /ℹ fail\s+(\d+)/.exec(run.stdout ?? '');
-  const nodePass = /ℹ pass\s+(\d+)/.exec(run.stdout ?? '');
-  const pass = resultado ? Number(resultado[1]) : nodePass ? Number(nodePass[1]) : 0;
-  const fail = resultado ? Number(resultado[2]) : nodeTest ? Number(nodeTest[1]) : undefined;
+  // Cada perfil publica pasos. Node cuenta tests envolventes, no pasos adicionales.
+  const output = run.stdout ?? '';
+  const results = [...output.matchAll(/=== RESULTADO:\s*(\d+) OK\s*\/\s*(\d+) FAIL ===/g)];
+  const nodePass = /ℹ pass\s+(\d+)/.exec(output);
+  const nodeFailures = [...output.matchAll(/ℹ fail\s+(\d+)/g)];
+  const pass = results.length
+    ? results.reduce((sum, match) => sum + Number(match[1]), 0)
+    : Number(nodePass?.[1] ?? 0);
+  const fail = results.length
+    ? results.reduce((sum, match) => sum + Number(match[2]), 0)
+    : nodeFailures.length
+      ? Number(nodeFailures[0][1])
+      : undefined;
+  const runnerFailed = nodeFailures.some((match) => Number(match[1]) > 0);
   const timedOut = run.status === null || run.status === undefined;
-  const success =
-    !timedOut && run.status === 0 && pass > 0 && (fail === undefined ? false : fail === 0);
+  const success = !timedOut && run.status === 0 && pass > 0 && fail === 0 && !runnerFailed;
 
   emit({
     success,
@@ -139,6 +147,8 @@ function run(): void {
     script,
     logPath,
     exitCode: run.status ?? undefined,
+    summaries: results.length,
+    runnerFailed,
     pass,
     fail,
     durationMs: Date.now() - startedAt,
@@ -146,7 +156,9 @@ function run(): void {
       ? undefined
       : timedOut
         ? 'El smoke no terminó (timeout 600s). Evidencia en ' + logPath
-        : `El smoke salió con exit ${run.status} (RESULTADO: ${pass} OK / ${fail ?? '?'} FAIL). Evidencia en ${logPath}`,
+        : runnerFailed
+          ? `Node informó fallos. Evidencia en ${logPath}`
+          : `El smoke salió con exit ${run.status} (RESULTADO: ${pass} OK / ${fail ?? '?'} FAIL). Evidencia en ${logPath}`,
   });
 }
 

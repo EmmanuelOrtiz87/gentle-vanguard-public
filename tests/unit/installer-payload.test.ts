@@ -7,8 +7,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isExcludedPath, stagePayload, PAYLOAD_ENTRIES } from '../../src/installer/payload.ts';
 
+const editorialFiles = [
+  'providers/whisper-api.ts',
+  'providers/subtitles.ts',
+  'types.ts',
+  'types/whisper-node.d.ts',
+].map((path) => 'packages/gv-shorts-core/src/' + path);
+
 function makeFakeRepo(): string {
   const root = mkdtempSync(join(tmpdir(), 'gv-payload-test-'));
+  for (const path of editorialFiles) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), 'export {};');
+  }
   // Required executable entries
   mkdirSync(join(root, 'src', 'core'), { recursive: true });
   writeFileSync(join(root, 'src', 'core', 'demo.ts'), 'export const demo = 1;\n');
@@ -117,10 +128,30 @@ test('stagePayload throws when a required entry is missing', () => {
   }
 });
 
+test('installer requires the four editorial sources and excludes their neighbours', () => {
+  const repo = makeFakeRepo();
+  const stage = join(repo, '_editorial');
+  try {
+    const extra = 'packages/gv-shorts-core/src/providers/private.ts';
+    writeFileSync(join(repo, extra), 'PRIVATE');
+    stagePayload(repo, stage);
+    for (const file of editorialFiles) assert.ok(existsSync(join(stage, file)), file);
+    assert.equal(existsSync(join(stage, extra)), false);
+    rmSync(join(repo, editorialFiles[0]!));
+    assert.throws(() => stagePayload(repo, stage), /whisper-api\.ts/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('installer excludes client-only modules whose inputs stay private', () => {
   const repo = makeFakeRepo();
   const stage = join(repo, '_client-boundary');
   const privateSources = [
+    'src/atlassian-kit/index.ts',
+    'src/content-operations/import-campaign.ts',
+    'src/rdd/rdd-core.ts',
+    'src/tools/verify-native-design.ts',
     'src/alexandria/documentation-scope.ts',
     'src/atlassian/reports/ott-confluence/area-coverage.ts',
   ];

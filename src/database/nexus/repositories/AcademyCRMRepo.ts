@@ -200,6 +200,7 @@ export interface AcademyCRMRepo {
       by_status: Record<string, number>;
       pipeline_value_usd: number;
       won_value_usd: number;
+      other_currencies: string[];
     };
     sessions: { upcoming: number; completed_this_month: number; total_minutes_this_month: number };
   };
@@ -640,16 +641,23 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
     const by_status: Record<string, number> = {};
     for (const r of byStatusRows) by_status[r.status] = r.c;
 
+    const otherCurrencies = this.db
+      .prepare(
+        `SELECT DISTINCT COALESCE(NULLIF(upper(trim(currency)), ''), '?') AS code
+       FROM crm_deals WHERE tenant_id = ? AND COALESCE(upper(trim(currency)), '') <> 'USD'
+       ORDER BY code`,
+      )
+      .all(tenantId) as { code: string }[];
     const pipelineRows = this.db
       .prepare(
-        `SELECT COALESCE(SUM(amount),0) as v
+        `SELECT ROUND(COALESCE(SUM(amount) FILTER (WHERE upper(trim(currency)) = 'USD'),0), 2) as v
          FROM crm_deals
          WHERE tenant_id = ? AND status IN ('lead','contacted','quoted','sold','delivered')`,
       )
       .get(tenantId) as { v: number };
     const wonRows = this.db
       .prepare(
-        `SELECT COALESCE(SUM(amount),0) as v
+        `SELECT ROUND(COALESCE(SUM(amount) FILTER (WHERE upper(trim(currency)) = 'USD'),0), 2) as v
          FROM crm_deals
          WHERE tenant_id = ? AND status = 'paid'`,
       )
@@ -684,6 +692,7 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
         by_status,
         pipeline_value_usd: pipelineRows.v,
         won_value_usd: wonRows.v,
+        other_currencies: otherCurrencies.map((row) => row.code),
       },
       sessions: {
         upcoming,
@@ -694,19 +703,21 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
   }
 
   closeReport(tenantId: string, from: string, to: string) {
+    // Compare stored calendar days without converting ISO offsets to UTC.
+    // A half-open interval includes date-only values and fractional seconds.
     // Resumen
     const summary = this.db
       .prepare(
         `SELECT
            SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as deals_paid,
-           COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) as revenue_usd,
+           ROUND(COALESCE(SUM(CASE WHEN status = 'paid' AND upper(trim(currency)) = 'USD' THEN amount ELSE 0 END), 0), 2) as revenue_usd,
            SUM(CASE WHEN status = 'sold' THEN 1 ELSE 0 END) as deals_sold,
            SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) as deals_delivered,
            SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) as deals_lost
          FROM crm_deals
          WHERE tenant_id = ?
-           AND (paid_date >= ? AND paid_date <= ?
-                OR (paid_date IS NULL AND created_at >= ? AND created_at <= ?))`,
+           AND (paid_date >= substr(?, 1, 10) AND paid_date < date(substr(?, 1, 10), '+1 day')
+                OR (paid_date IS NULL AND created_at >= substr(?, 1, 10) AND created_at < date(substr(?, 1, 10), '+1 day')))`,
       )
       .get(tenantId, from, to, from, to) as {
       deals_paid: number;
@@ -722,7 +733,7 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
         `SELECT COUNT(*) as c, COALESCE(SUM(duration_minutes),0) as m
          FROM crm_sessions
          WHERE tenant_id = ? AND completed = 1
-           AND scheduled_at >= ? AND scheduled_at <= ?`,
+           AND scheduled_at >= substr(?, 1, 10) AND scheduled_at < date(substr(?, 1, 10), '+1 day')`,
       )
       .get(tenantId, from, to) as { c: number; m: number };
 
@@ -731,11 +742,11 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
       .prepare(
         `SELECT product_type,
                 COUNT(*) as deals,
-                COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) as revenue_usd
+                ROUND(COALESCE(SUM(CASE WHEN status = 'paid' AND upper(trim(currency)) = 'USD' THEN amount ELSE 0 END), 0), 2) as revenue_usd
          FROM crm_deals
          WHERE tenant_id = ?
-           AND (paid_date >= ? AND paid_date <= ?
-                OR (paid_date IS NULL AND created_at >= ? AND created_at <= ?))
+           AND (paid_date >= substr(?, 1, 10) AND paid_date < date(substr(?, 1, 10), '+1 day')
+                OR (paid_date IS NULL AND created_at >= substr(?, 1, 10) AND created_at < date(substr(?, 1, 10), '+1 day')))
          GROUP BY product_type`,
       )
       .all(tenantId, from, to, from, to) as Array<{
@@ -752,10 +763,10 @@ export class SqliteAcademyCRMRepo implements AcademyCRMRepo {
       .prepare(
         `SELECT substr(paid_date, 1, 10) as day,
                 COUNT(*) as deals_paid,
-                COALESCE(SUM(amount), 0) as revenue_usd
+                ROUND(COALESCE(SUM(amount) FILTER (WHERE upper(trim(currency)) = 'USD'), 0), 2) as revenue_usd
          FROM crm_deals
          WHERE tenant_id = ? AND status = 'paid'
-           AND paid_date >= ? AND paid_date <= ?
+           AND paid_date >= substr(?, 1, 10) AND paid_date < date(substr(?, 1, 10), '+1 day')
          GROUP BY day
          ORDER BY day`,
       )

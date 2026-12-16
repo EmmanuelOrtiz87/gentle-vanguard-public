@@ -164,7 +164,7 @@ test('la landing publicada no usa el patron que el navegador bloquea', () => {
     'window.open(pref.initPoint) despues del await es exactamente el bug que se corrigio',
   );
   assert.ok(/function handleMpReturn\(/.test(HTML), 'la landing debe manejar el retorno ?mp= de MercadoPago');
-  assert.ok(HTML.includes('mp=success') || /MP_STATUS_MSG/.test(HTML), 'debe existir el estado de pago confirmado');
+  assert.ok(HTML.includes('mp=success') || /MP_STATUS_MSG/.test(HTML), 'debe existir el estado de retorno');
 });
 
 test('con popup permitido: la pestana de pago aterriza en el checkout', async (t) => {
@@ -217,7 +217,7 @@ test('con popup bloqueado: el checkout se abre en la MISMA pestana (fallback)', 
   assert.match(page.url(), /\/mock-checkout\?pref_id=/, 'sin popup, el checkout debe quedar en la misma pestaña');
 });
 
-test('el retorno ?mp=success muestra la confirmacion y limpia la URL', async (t) => {
+test('el retorno orienta sin acreditar el pago por URL, con y sin portal', async (t) => {
   const bridge = await startMockBridge();
   const landing = await startLandingServer(bridge.url);
   const browser: Browser = await chromium.launch();
@@ -228,9 +228,25 @@ test('el retorno ?mp=success muestra la confirmacion y limpia la URL', async (t)
     bridge.close();
   });
   const page = await context.newPage();
-  await page.goto(`${landing.url}?mp=success&ref=gv_course-base_agentes-ia_1700000000_abcd`);
-  await page.waitForSelector('#gracias', { state: 'visible' });
-  const sub = await page.textContent('#gracias-sub');
-  assert.match(sub || '', /Pago confirmado/i, 'debe confirmar el pago al volver de MercadoPago');
-  assert.ok(!page.url().includes('mp=success'), 'la URL debe quedar limpia (si no, se redispara al recargar)');
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+  const ref = 'gv_course-base_agentes-ia_1700000000_abcd';
+  for (const mp of ['success', 'pending', 'failure']) {
+    await page.goto(`${landing.url}?mp=${mp}&ref=${ref}`);
+    const sub = await page.innerText('#gracias-sub');
+    assert.match(sub, /Mercado Pago/);
+    assert.ok(sub.includes(ref));
+    assert.doesNotMatch(sub, /Pago confirmado|ya está habilitado|no se cobró|avisamos por email/i);
+    assert.ok(!page.url().includes('mp='));
+    assert.equal(await page.isVisible('#gracias-portal'), false);
+    assert.doesNotMatch(decodeURIComponent(await page.getAttribute('#gracias-wa', 'href') || ''), /acabo de pagar/i);
+  }
+  await page.evaluate(() => {
+    const app = window as unknown as { PORTAL_PUBLIC_OK: boolean; showGracias: (ctx: object, bump: null, status: string) => void };
+    app.PORTAL_PUBLIC_OK = true;
+    app.showGracias({ product: 'Curso' }, null, 'success');
+  });
+  assert.ok(await page.isVisible('#gracias-portal'));
+  assert.doesNotMatch(await page.innerText('#gracias-sub'), /Pago confirmado|ya está habilitado/i);
+  await page.goto(`${landing.url}?mp=constructor`);
+  assert.equal(await page.isVisible('#gracias'), false);
 });

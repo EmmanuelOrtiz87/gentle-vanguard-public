@@ -1,6 +1,6 @@
 {
   "type": "module",
-  "version": "4.8.2",
+  "version": "4.9.0",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "pnpm": ">=11.0.0",
@@ -508,6 +508,15 @@
     "provenance:verify": "npx tsx src/security/slsa-provenance.ts verify",
     "provenance:verify-sig": "npx tsx src/security/slsa-signer.ts verify -f provenance/gentle-vanguard-provenance.signed.json -p provenance/public-key.pem",
     "qa:print": "node --import tsx src/tools/qa-print-html.ts",
+    "qa:journeys": "node --import tsx --test tests/integration/native-journeys.ts",
+    "qa:simulate": "node --import tsx --test --test-concurrency=1 apps/academy-portal/tests/e2e-smoke.ts apps/academy-crm/tests/e2e-smoke.ts apps/service-desk/tests/e2e-smoke.ts tests/integration/crm-currencies.ts",
+    "qa:native-ui": "node --import tsx --test tests/integration/native-ui.ts",
+    "qa:recovery": "node --import tsx --test tests/integration/native-recovery.ts",
+    "qa:academy-delivery": "node --import tsx tests/integration/academy-delivery-audit.ts",
+    "qa:support-restore": "node --import tsx --test tests/integration/native-support-restore.ts tests/integration/native-desk-install.ts",
+    "qa:connect-recovery": "node --import tsx tests/integration/connect-recovery.ts",
+    "qa:demo-lifecycle": "node --import tsx --test tests/integration/native-demo-lifecycle.ts",
+    "qa:skill-catalog": "node --import tsx tests/integration/native-skill-catalog.ts",
     "qa:web": "node --import tsx src/tools/qa-web.ts",
     "quality:universal": "node --import tsx src/quality/universal-quality-gate.ts",
     "quickstart": "node --import tsx src/cli/gv.ts quickstart",

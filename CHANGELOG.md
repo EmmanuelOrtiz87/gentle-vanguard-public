@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.9.0] - 2026-12-16
+
+### Herramientas y búsqueda
+
+- La búsqueda reconoce más consultas en español y muestra las guías y operaciones disponibles. Se
+  pueden consultar los parámetros de una herramienta MCP sin ejecutarla.
+- La vista previa de delegación muestra el modelo recomendado antes de enviar una tarea. Las tareas
+  editoriales compatibles con Astra pueden usar Codex Desktop.
+
+### Correcciones
+
+- Las pruebas de navegador suman los resultados de todos los perfiles y detectan fallos aunque el
+  proceso termine con código cero.
+- La lectura de sesiones de Codex descarta los avisos repetidos cuando el consumo acumulado
+  permanece igual. La corrección se aplica a registros nuevos.
+- Los archivos de bloqueo de producción afectados ahora usan semver 7.8.6.
+
 ## [4.8.2] - 2026-12-14
 
 ### Seguridad

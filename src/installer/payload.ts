@@ -40,13 +40,29 @@ const SECRET_PATH_PATTERNS: RegExp[] = [
   /^apps([/\\]|$)/i,
 ];
 
-/** Top-level entries copied into the payload (mirrors the public distribution contract). */
 export const PRIVATE_CLIENT_SOURCE_PATHS = [
   'src/alexandria/documentation-scope.ts',
   'src/atlassian/reports/ott-confluence',
 ] as const;
 
+/** Shared by NSIS staging and the public source exporter. */
+export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
+  ...PRIVATE_CLIENT_SOURCE_PATHS,
+  'src/atlassian-kit',
+  'src/content-operations/import-campaign.ts',
+  'src/rdd/rdd-core.ts',
+  'src/tools/verify-native-design.ts',
+] as const;
+
+export const PUBLIC_EDITORIAL_SOURCES = [
+  'packages/gv-shorts-core/src/providers/whisper-api.ts',
+  'packages/gv-shorts-core/src/providers/subtitles.ts',
+  'packages/gv-shorts-core/src/types.ts',
+  'packages/gv-shorts-core/src/types/whisper-node.d.ts',
+] as const;
+
 export const PAYLOAD_ENTRIES: Array<{ path: string; required: boolean }> = [
+  ...PUBLIC_EDITORIAL_SOURCES.map((path) => ({ path, required: true })),
   { path: 'src', required: true },
   { path: 'packages/shared', required: true },
   { path: 'adapters', required: true },
@@ -96,7 +112,7 @@ export function isExcludedPath(relativePath: string): boolean {
   const normalized = relativePath.replaceAll('\\', '/');
   return (
     SECRET_PATH_PATTERNS.some((pattern) => pattern.test(relativePath)) ||
-    PRIVATE_CLIENT_SOURCE_PATHS.some(
+    PUBLIC_EXCLUDED_SOURCE_PATHS.some(
       (path) => normalized === path || normalized.startsWith(`${path}/`),
     )
   );

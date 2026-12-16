@@ -798,11 +798,35 @@ export function setPreferredModel(agent: string, model: string): void {
 // CLI
 // =============================================================================
 
+/** Inspect the candidate chain only. A downstream provider may make a different choice. */
+export function previewDelegation(agent: string) {
+  if (!agent.trim()) throw new Error('Missing agent name');
+  const state = loadRuntimeState();
+  const detected = detectOrchestratorModel();
+  const chain = buildModelChain({ agent, task: '' }, state, detected);
+  return {
+    dispatched: false,
+    detected,
+    firstCandidate: chain[0] ?? null,
+    candidates: chain.length,
+    effort: null,
+  };
+}
+
 function cli(): void {
   const args = process.argv.slice(2);
   const command = args[0];
 
   switch (command) {
+    case 'preview': {
+      if (args.length !== 3 || args[1] !== '--agent' || !args[2]?.trim()) {
+        console.error('Usage: preview --agent <name>');
+        process.exitCode = 1;
+        return;
+      }
+      console.log(JSON.stringify(previewDelegation(args[2])));
+      return;
+    }
     case 'delegate': {
       const agentIndex = args.indexOf('--agent');
       const taskIndex = args.indexOf('--task');
@@ -880,6 +904,9 @@ function cli(): void {
 Intelligent Delegator v2.0 - Auto Model Fallback System
 
 Commands:
+  preview --agent <name>
+    Inspect the first model candidate without dispatch. Effort is not set at this layer.
+
   delegate --agent <name> --task "<desc>" [--context "..."] [--model "..."]
     Delegate task with automatic model fallback
 
@@ -905,7 +932,7 @@ Features:
 
 // Run CLI if executed directly
 import { pathToFileURL } from 'url';
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   cli();
 }
 

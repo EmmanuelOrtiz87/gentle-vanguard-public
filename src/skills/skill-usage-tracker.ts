@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
+import Database from 'better-sqlite3';
 import { DatabaseManager } from '../database/nexus/manager.js';
 import type { SkillEvidenceKind } from '../database/nexus/repositories/SkillRepo.js';
 import { parseSkillRegistry } from './skill-registry-parser.js';
@@ -269,35 +270,103 @@ function checkNudgeConditions(): void {
   }
 }
 
-function showReport(): void {
-  ensureDir(usageDir);
-  const files = readdirSync(usageDir)
-    .filter((f) => f.endsWith('.json'))
-    .sort();
-  if (files.length === 0) {
-    console.log('[INFO] No usage data found. Run scan first.');
-    return;
-  }
-  console.log(`\n=== Skill Usage Report ===`);
-  console.log(
-    `${'Skill'.padEnd(30)} ${'Uses'.padStart(8)} ${'Failures'.padStart(9)} ${'Rate'.padStart(10)} ${'Last'.padStart(8)}`,
-  );
-  console.log(
-    `${'----'.padEnd(30)} ${'----'.padStart(8)} ${'--------'.padStart(9)} ${'----'.padStart(10)} ${'----'.padStart(8)}`,
-  );
-  for (const f of files) {
+interface Activity {
+  name: string;
+  local: number | null;
+  failures: number | null;
+  calls: number | null;
+  last: string | null;
+}
+
+// Both sources can contain the same call. Keep them separate. A named lookup
+// can precede validation, so it cannot establish execution or a success rate.
+export function skillActivity(root: string) {
+  const dir = join(root, '.session', 'skill-usage');
+  const path = join(root, '.runtime', 'gentle-vanguard.db');
+  const rows = new Map<string, Activity>();
+  let invalid = 0;
+  let histories = 0;
+  for (const file of existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')) : []) {
     try {
-      const m: SkillMetric = JSON.parse(readFileSync(join(usageDir, f), 'utf-8'));
-      const last = m.lastUsedAt ? m.lastUsedAt.slice(0, 10) : 'never';
-      const rate = m.successRate !== null ? `${Math.round(m.successRate * 100)}%` : '-';
-      console.log(
-        `${m.skillName.padEnd(30)} ${String(m.useCount).padStart(8)} ${String(m.failureCount).padStart(9)} ${rate.padStart(10)} ${last.padStart(8)}`,
-      );
+      const m: SkillMetric = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+      // Domain event histories have no per-skill metric or reliable skill key.
+      if (Array.isArray(m)) {
+        histories++;
+        continue;
+      }
+      if (typeof m.skillName !== 'string' || !Number.isSafeInteger(m.useCount) || m.useCount < 0)
+        throw Error('Invalid skill metric');
+      rows.set(m.skillName, {
+        name: m.skillName,
+        local: m.useCount,
+        failures: m.failureCount ?? null,
+        calls: null,
+        last: m.lastUsedAt?.slice(0, 10) ?? null,
+      });
     } catch {
-      /* */
+      invalid++;
     }
   }
-  console.log(`\nTotal files: ${files.length}`);
+  let status: 'absent' | 'available' | 'unavailable' = 'absent';
+  if (existsSync(path)) {
+    try {
+      const db = new Database(path, { readonly: true, fileMustExist: true });
+      try {
+        const usage = db
+          .prepare(
+            `SELECT skill_id AS name, SUM(count) AS calls, MAX(date(last_used)) AS last
+          FROM skill_usage WHERE tenant_id = ? AND count > 0 GROUP BY skill_id`,
+          )
+          .all('gentle-vanguard') as { name: string; calls: number; last: string | null }[];
+        for (const row of rows.values()) row.calls = 0;
+        for (const u of usage) {
+          const local = rows.get(u.name);
+          rows.set(u.name, {
+            name: u.name,
+            local: local?.local ?? null,
+            failures: local?.failures ?? null,
+            calls: u.calls,
+            last: local?.last && local.last > (u.last ?? '') ? local.last : u.last,
+          });
+        }
+        status = 'available';
+      } finally {
+        db.close();
+      }
+    } catch {
+      status = 'unavailable';
+    }
+  }
+  return {
+    status,
+    invalid,
+    histories,
+    rows: [...rows.values()].sort(
+      (a, b) =>
+        (b.calls ?? 0) - (a.calls ?? 0) ||
+        (b.local ?? 0) - (a.local ?? 0) ||
+        a.name.localeCompare(b.name),
+    ),
+  };
+}
+
+function showReport(): void {
+  const report = skillActivity(repoRoot);
+  console.log('=== Skill Usage Report ===');
+  console.log(
+    'Nexus (' +
+      report.status +
+      ') · actividad por nombre, incluidas consultas. Las fuentes pueden solaparse. Sin tasa de éxito inferida.',
+  );
+  if (report.invalid) console.warn('Métricas locales ilegibles: ' + report.invalid);
+  if (report.histories)
+    console.log('Historiales separados sin contador por habilidad: ' + report.histories);
+  console.log('Skill\tNexus\tUsos locales\tFallos locales\tÚltima actividad');
+  for (const r of report.rows)
+    console.log(
+      [r.name, r.calls ?? '-', r.local ?? '-', r.failures ?? '-', r.last ?? '-'].join('\t'),
+    );
+  console.log('Total: ' + report.rows.length);
 }
 
 function main(): void {
@@ -320,13 +389,12 @@ function main(): void {
   const evidenceKind = requestedEvidenceKind as SkillEvidenceKind;
   const report = args.includes('--report');
 
-  ensureDir(usageDir);
-  ensureDir(nudgeDir);
-
   if (report) {
     showReport();
     return;
   }
+  ensureDir(usageDir);
+  ensureDir(nudgeDir);
 
   if (!skillName) {
     scan();

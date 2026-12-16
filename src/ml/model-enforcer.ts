@@ -102,7 +102,8 @@ export function resolveTargetModel(
   // ollama/qwen2.5-coder:14b, que solo declara "code", y el guard
   // opencode-agent-model-guard quedo en rojo). Un modelo solo sirve para
   // routing de agentes si declara la capacidad que los agentes necesitan.
-  const usable = (model: string) => declaresTools(registry, model);
+  const excluded = new Set([...(status.unreachable ?? []), ...(status.disqualified ?? [])]);
+  const usable = (model: string) => !excluded.has(model) && declaresTools(registry, model);
 
   // El modelo PREFERIDO (model-preference.json) es la ruta declarada: solo una
   // evidencia negativa VIGENTE (inferencia fallida, cuota o proveedor medido
@@ -112,12 +113,7 @@ export function resolveTargetModel(
   // `unreachable` es distinto de `unhealthy`: este ultimo tambien lista
   // modelos pagos o de estado estatico desconocido, que no son evidencia
   // negativa vigente.
-  const unreachable = status.unreachable ?? [];
-  if (
-    usable(preferred.model) &&
-    !(status.disqualified ?? []).includes(preferred.model) &&
-    !unreachable.includes(preferred.model)
-  ) {
+  if (usable(preferred.model)) {
     const qualified = status.qualified.includes(preferred.model);
     return {
       target: preferred,
@@ -128,12 +124,7 @@ export function resolveTargetModel(
   }
 
   const configuredFallback = readPreference().fallbackModel;
-  if (
-    configuredFallback &&
-    usable(configuredFallback) &&
-    !(status.disqualified ?? []).includes(configuredFallback) &&
-    !unreachable.includes(configuredFallback)
-  ) {
+  if (configuredFallback && usable(configuredFallback)) {
     return {
       target: {
         model: configuredFallback,
@@ -172,7 +163,6 @@ export function resolveTargetModel(
   const isPaidCloud = (id: string) => {
     const entry = registry.models[id];
     if (!entry || isLocalModel(registry, id) || !usable(id)) return false;
-    if ((status.disqualified ?? []).includes(id)) return false;
     const cost = (entry.costPer1kTokens?.input ?? 0) + (entry.costPer1kTokens?.output ?? 0);
     return entry.tier === 'subscription' || cost > 0;
   };

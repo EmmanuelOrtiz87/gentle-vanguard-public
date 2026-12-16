@@ -349,6 +349,7 @@ export function readCodexRollout(
     const fileBase = (file.split(/[\\/]/).pop() ?? file).replace(/\.zst$/, '');
     const { agent, agentName } = classifyCodexAgent(meta);
     let evtIdx = 0;
+    let previousTotal: number | undefined;
     for (const line of lines) {
       if (!line.includes('token_count')) continue;
       let evt: {
@@ -356,6 +357,7 @@ export function readCodexRollout(
         payload?: {
           type?: string;
           info?: {
+            total_token_usage?: { total_tokens?: number };
             last_token_usage?: {
               input_tokens?: number;
               output_tokens?: number;
@@ -371,11 +373,19 @@ export function readCodexRollout(
       } catch {
         continue;
       }
-      const u = evt.payload?.info?.last_token_usage;
+      if (evt.payload?.type !== 'token_count' || !evt.payload.info) continue;
+      const total = evt.payload.info.total_token_usage?.total_tokens;
+      const repeated =
+        total !== undefined && total > 0 && Number.isSafeInteger(total) && total === previousTotal;
+      previousTotal = total;
+      const u = evt.payload.info.last_token_usage;
       if (!u || ((u.input_tokens ?? 0) === 0 && (u.output_tokens ?? 0) === 0)) continue;
       // Ordinal por archivo ANTES del filtro incremental: el ID debe ser estable
       // entre corridas (el índice relativo a la ventana duplicaba/omitía filas).
       evtIdx++;
+      // El host puede volver a informar el último consumo sin avanzar el acumulado.
+      // Reservar su ordinal histórico, incluso antes del corte incremental.
+      if (repeated) continue;
       const ts = evt.timestamp ? Date.parse(evt.timestamp) : 0;
       if (!Number.isFinite(ts) || ts < sinceMs) continue;
       txns.push({

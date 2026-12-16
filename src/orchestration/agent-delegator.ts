@@ -46,6 +46,7 @@ interface DelegationRequest {
   task: string;
   context?: string;
   model?: string;
+  codexEffort?: string;
   /** M6: quality-tier override from domainTiering. Falls back to config default. */
   temperature?: number;
   /**
@@ -76,6 +77,8 @@ interface DelegationResult {
   executionKind?: string;
   /** true only when the helper proves it called a model; helpers do not. */
   llmCalled?: boolean;
+  reportedModel?: string;
+  reportedEffort?: string;
 }
 
 /**
@@ -845,6 +848,10 @@ export function recordInterAgentCall(
       metadata: {
         durationMs: result.duration,
         model: result.model,
+        reportedModel: result.reportedModel,
+        reportedEffort: result.reportedEffort,
+        executionKind: result.executionKind,
+        llmCalled: result.llmCalled,
         timeoutSeconds: request.timeoutSeconds ?? undefined,
       },
     };
@@ -952,6 +959,12 @@ async function runNativeAgent(
       env: {
         // Propagate model to subprocess
         AGENT_MODEL: model,
+        ...(editorial &&
+        request.codexEffort &&
+        model === request.model &&
+        !process.env.ORCHESTRATOR_REASONING_EFFORT
+          ? { ORCHESTRATOR_REASONING_EFFORT: request.codexEffort }
+          : {}),
         AGENT_TEMPERATURE: String(effectiveTemperature),
         // Track that this is a delegator spawn for fallback purposes
         DELEGATOR_SPAWN: 'true',
@@ -991,6 +1004,20 @@ async function runNativeAgent(
       const duration = Date.now() - startTime;
       const declaredFailure = nativeResultFailure(stdout);
       const envelope = parseNativeResult(stdout).envelope;
+      // A configured model is not evidence of inference. Preserve unknown for legacy helpers.
+      const execution = {
+        reportedModel:
+          editorial && envelope?.llmCalled === true && typeof envelope.model === 'string'
+            ? envelope.model
+            : undefined,
+        reportedEffort:
+          editorial && envelope?.llmCalled === true && typeof envelope.reasoningEffort === 'string'
+            ? envelope.reasoningEffort
+            : undefined,
+        executionKind:
+          typeof envelope?.executionKind === 'string' ? envelope.executionKind : undefined,
+        llmCalled: typeof envelope?.llmCalled === 'boolean' ? envelope.llmCalled : undefined,
+      };
 
       if (timedOut) {
         resolve({
@@ -1006,14 +1033,14 @@ async function runNativeAgent(
           output: stdout.trim(),
           duration,
           model,
-          executionKind: envelope?.executionKind,
-          llmCalled: envelope?.llmCalled,
+          ...execution,
         });
       } else {
         resolve({
           success: false,
           output: stdout.trim(),
           error: declaredFailure || stderr.trim() || `Exit code: ${code}`,
+          ...execution,
           duration,
           model,
         });

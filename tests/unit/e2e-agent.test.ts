@@ -4,7 +4,7 @@
  * vez de proceder con supuestos (GB-20261120 S6, MAST FM-2.2).
  */
 import { strict as assert } from 'node:assert';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,11 +16,68 @@ const repoRoot = resolve(import.meta.dirname, '..', '..');
 const TSX_LOADER = pathToFileURL(join(repoRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 
 const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 function tempRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), 'gv-e2e-'));
   dirs.push(dir);
   return dir;
 }
+
+function runFixture(output: string, code = 0) {
+  const root = tempRepo();
+  const dir = join(root, 'apps', 'sample', 'tests');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'e2e-smoke.mjs'),
+    `console.log(${JSON.stringify(output)});process.exitCode=${code}`,
+  );
+  const res = spawnSync(
+    process.execPath,
+    ['--import', TSX_LOADER, join(repoRoot, 'src', 'agents', 'e2e-agent.ts'), '--app', 'sample'],
+    { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30000 },
+  );
+  const receipt = JSON.parse(res.stdout.trim().split('\n').at(-1)!);
+  assert.equal(res.status, receipt.success ? 0 : 1);
+  return receipt;
+}
+
+test('suma los pasos de ambos perfiles sin sumar los dos tests de Node', () => {
+  const r = runFixture(
+    'ℹ === RESULTADO: 14 OK / 0 FAIL ===\r\nℹ === RESULTADO: 14 OK / 0 FAIL ===\r\nℹ pass 2\r\nℹ fail 0',
+  );
+  assert.equal(r.success, true);
+  assert.equal(r.pass, 28);
+  assert.equal(r.fail, 0);
+  assert.equal(r.summaries, 2);
+});
+
+test('un fallo en cualquier perfil bloquea aun con salida cero', () => {
+  const good = '=== RESULTADO: 4 OK / 0 FAIL ===';
+  const bad = '=== RESULTADO: 2 OK / 1 FAIL ===';
+  for (const pair of [
+    [good, bad],
+    [bad, good],
+  ]) {
+    const r = runFixture(pair.join('\n'));
+    assert.equal(r.success, false);
+    assert.equal(r.pass, 6);
+    assert.equal(r.fail, 1);
+  }
+  assert.equal(runFixture(good + '\nℹ pass 1\nℹ fail 1').success, false);
+  assert.equal(runFixture(good, 1).success, false);
+});
+
+test('preserva Node y el resumen único, y exige evidencia completa', () => {
+  assert.equal(runFixture('ℹ pass 3\nℹ fail 0').pass, 3);
+  assert.equal(
+    runFixture('=== BROWSER: 5 OK / 0 FAIL ===\n=== RESULTADO: 7 OK / 0 FAIL ===').pass,
+    7,
+  );
+  for (const output of ['sin evidencia', 'ℹ pass 2', '=== RESULTADO: 0 OK / 0 FAIL ==='])
+    assert.equal(runFixture(output).success, false);
+});
 
 test('una app mencionada en la tarea resuelve su smoke por orden de extensión', () => {
   const root = tempRepo();

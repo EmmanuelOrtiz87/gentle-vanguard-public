@@ -75,6 +75,8 @@ export interface QueueDb {
   };
   /** UPDATE status → 'sending' (atomic claim). Returns rows affected. */
   claim(ids: number[], now: string): number;
+  /** Atomic batch claim. Returns only the rows this caller acquired, in FIFO order. */
+  claimReady?(ids: number[], now: string): QueueRow[];
   /** UPDATE status → 'sent', set external_id. Returns rows affected. */
   markSent(id: number, externalId: string | null, now: string): number;
   /** UPDATE status → 'queued' (retry) or 'dead' (DLQ), set last_error, next_attempt_at. */
@@ -174,10 +176,15 @@ export function claimNext(
 ): QueueRow[] {
   const now = clock.nowIso();
   const pending = db.listClaimable(now, limit, options.statuses ?? ['queued']);
-  if (pending.length === 0) return [];
-  const ids = pending.map((r) => r.id);
-  db.claim(ids, now);
-  return pending.map((r) => ({ ...r, status: 'sending' as QueueStatus }));
+  return claimCandidates(db, pending, now);
+}
+
+export function claimCandidates(db: QueueDb, rows: QueueRow[], now: string): QueueRow[] {
+  if (!rows.length) return [];
+  if (db.claimReady) return db.claimReady(rows.map(row => row.id), now);
+  // Un recuento de lote no identifica las reservas perdidas frente a otro worker.
+  return rows.filter(row => db.claim([row.id], now) === 1)
+    .map(row => ({ ...row, status: 'sending', updated_at: now }));
 }
 
 export interface MarkFailedOptions {

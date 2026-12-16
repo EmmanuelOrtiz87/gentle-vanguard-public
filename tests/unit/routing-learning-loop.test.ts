@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { describe, it } from 'node:test';
-import { MigrationRunner } from '../../src/database/nexus//repositories/MigrationRunner';
-import { SkillRepo } from '../../src/database/nexus//repositories/SkillRepo';
-import { recommend } from '../../src/orchestration/recommend-agent';
-import { recordRoutingOutcome } from '../../src/orchestration/route-and-delegate';
+import { MigrationRunner } from '../../src/database/nexus/repositories/MigrationRunner.js';
+import { SkillRepo } from '../../src/database/nexus/repositories/SkillRepo.js';
+import { recommend } from '../../src/orchestration/recommend-agent.js';
+import { e2eCounts, recordRoutingOutcome } from '../../src/orchestration/route-and-delegate.js';
+
+it('keeps bounded E2E counters without local paths, raw logs or invented zeros', () => {
+  const counts = { pass: 28, fail: 0, summaries: 2, runnerFailed: false };
+  const result = {
+    ...counts,
+    executionKind: 'e2e-smoke',
+    evidenceKind: 'e2e-smoke-log',
+    logPath: 'local',
+    output: 'private',
+  };
+  assert.deepEqual(e2eCounts(result), counts);
+  assert.deepEqual(e2eCounts({ ...result, runnerFailed: true }), { ...counts, runnerFailed: true });
+  for (const invalid of [
+    { fail: undefined },
+    { pass: -1 },
+    { summaries: 1.5 },
+    { runnerFailed: 'false' },
+    { executionKind: 'other' },
+  ])
+    assert.equal(e2eCounts({ ...result, ...invalid }), undefined);
+});
 
 function createRoutingRepo(): { db: Database.Database; repo: SkillRepo } {
   const db = new Database(':memory:');

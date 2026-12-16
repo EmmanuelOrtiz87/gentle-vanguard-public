@@ -1,120 +1,208 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
-
-// Mock fs module
-const mockFiles = new Map<string, string>();
-const mockDirs = new Set<string>();
-
-vi.mock('fs', () => ({
-  readFileSync: (path: string) => {
-    if (mockFiles.has(path)) return mockFiles.get(path);
-    throw new Error(`File not found: ${path}`);
-  },
-  readdirSync: (path: string) => {
-    if (mockDirs.has(path)) return [];
-    throw new Error(`Dir not found: ${path}`);
-  },
-  existsSync: (path: string) => mockFiles.has(path) || mockDirs.has(path),
-  statSync: () => ({ mtime: new Date() }),
-  mkdirSync: () => {},
-  writeFileSync: () => {},
-}));
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 describe('MCP Skill Server', () => {
-  let server: McpServer;
+  const client = new Client({ name: 'gv-fixture', version: '1' }, { capabilities: {} });
+  const name = 'fixture-guide';
+  const content =
+    '---\nname: declared-guide\ndescription: >-\n  Fixture only para preparar\n  una reunión mensual de operación.\ntriggers: [abc]\naliases: [monthly routine, context budget]\nmetadata:\n  source: fixture-origin\n---\n## Usage\nExample only';
+  let root: string;
 
-  beforeEach(() => {
-    // Setup mock data
-    mockFiles.set(
-      '.atl/skill-registry.md',
-      `
-| Agent | Skill | Triggers |
-|-------|-------|----------|
-| DEV | test-skill | "test", "example" |
-`,
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), 'gv-skill-server-'));
+    const browser = join(root, 'skills', 'sample-cli');
+    mkdirSync(browser, { recursive: true });
+    writeFileSync(
+      join(browser, 'SKILL.md'),
+      '---\nname: sample-cli\ndescription: Automate browser tasks. Review code quality. Track token costs. Debug errors.\ntriggers:\n  - qrx\n  - revisar entregas\n  - abc\n---\n## Usage',
     );
-    mockFiles.set(
-      'skills/test-skill/SKILL.md',
-      `---
-name: test-skill
-description: Test skill for unit tests
----
-## Usage
-Test usage
-## Examples
-Test example
-`,
+    const guide = join(root, 'skills', name);
+    mkdirSync(join(guide, 'references'), { recursive: true });
+    writeFileSync(join(guide, 'SKILL.md'), content);
+    writeFileSync(join(guide, 'references', 'detail.md'), 'quartz-fixture code quality review');
+    mkdirSync(join(root, 'skills', 'other'));
+    writeFileSync(join(root, 'skills', 'other', 'SKILL.md'), '# Missing metadata');
+    mkdirSync(join(root, 'config'));
+    writeFileSync(
+      join(root, 'config', 'auto-delegation.json'),
+      JSON.stringify({
+        skillToAgentProfile: { 'declared-guide': 'QA' },
+      }),
     );
-    mockDirs.add('skills/test-skill');
-    mockDirs.add('skills/test-skill/references');
+
+    // Isolate catalog, invocation statistics and policy from the operator's workspace.
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          '--import',
+          'tsx',
+          resolve(import.meta.dirname, '../../../scripts/mcp/skill-server.ts'),
+        ],
+        cwd: resolve(import.meta.dirname, '../../..'),
+        env: { GENTLE_VANGUARD_BASE_DIR: root },
+        stderr: 'ignore',
+      }),
+    );
+  }, 15000);
+
+  afterAll(async () => {
+    await client.close();
+    if (root) rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  afterEach(() => {
-    mockFiles.clear();
-    mockDirs.clear();
+  async function tool(toolName: string, args: Record<string, unknown>) {
+    const response = await client.callTool({ name: toolName, arguments: args });
+    expect(response.isError).toBeFalsy();
+    expect(response.content).toEqual([expect.objectContaining({ type: 'text' })]);
+    return (response.content as { text: string }[])[0].text;
+  }
+
+  async function prompt(promptName: string, args: Record<string, string>) {
+    const response = await client.getPrompt({ name: promptName, arguments: args });
+    const block = response.messages[0].content;
+    if (block.type !== 'text') throw Error('Expected a text prompt');
+    return block.text;
+  }
+
+  it('filters by the profile of a declared name and returns the directory identifier', async () => {
+    const list = await tool('list_skills', { agent: 'QA' });
+    // Both keys for the aliased guide belong to QA, the other two guides do not.
+    expect(list).toContain('2 / 4');
+    expect(list).toContain('**declared-guide**');
+    expect(list).toContain('**fixture-guide**');
+    expect(list).not.toContain('**other**');
+    expect(list).not.toContain('**sample-cli**');
   });
 
-  describe('Tools', () => {
-    it('should list skills with filtering', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should get skill details', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should search skills by keyword', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should validate skill structure', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should execute skill with parameters', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
+  it('returns files, description and profile', async () => {
+    const details = await tool('get_skill', { name });
+    for (const text of ['Fixture only', 'QA', 'SKILL.md', 'detail.md'])
+      expect(details).toContain(text);
   });
 
-  describe('Prompts', () => {
-    it('should provide skill usage guide', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should provide development guide', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
-
-    it('should recommend agents for tasks', async () => {
-      // Test implementation
-      expect(true).toBe(true);
-    });
+  it('reads folded descriptions, aliases and plain-language queries without leaking metadata', async () => {
+    expect(await tool('search_skills', { query: 'automatizar un navegador' })).toContain(
+      '**sample-cli**',
+    );
+    expect(await tool('search_skills', { query: 'navegador desde la consola' })).toContain(
+      '**sample-cli**',
+    );
+    const details = await tool('get_skill', { name });
+    expect(details).toContain('Fixture only para preparar una reunión mensual de operación.');
+    expect(details).not.toContain('fixture-origin');
+    expect(await tool('search_skills', { query: 'presupuesto de contexto' })).toContain(name);
+    for (const query of [
+      'operacion mensual',
+      'monthly routine',
+      'reunion de operacion',
+      'fixture guide',
+    ]) {
+      expect(await tool('search_skills', { query })).toContain('**fixture-guide**');
+    }
+    expect(await tool('list_skills', { search: 'operacion mensual', agent: 'QA' })).toContain(name);
+    expect(await tool('list_skills', { search: 'operacion mensual', agent: 'DEV' })).not.toContain(
+      name,
+    );
+    expect(await tool('search_skills', { query: 'operacion astronomia arqueologia' })).toContain(
+      'No skills found',
+    );
+    expect(await tool('search_skills', { query: 'fixture-origin' })).toContain('No skills found');
+    expect(await tool('search_skills', { query: 'sample astronomy geology' })).toContain(
+      '**sample-cli**',
+    );
+    expect(await tool('search_skills', { query: 'browser astronomy geology' })).toContain(
+      'No skills found',
+    );
+    expect(
+      await tool('search_skills', { query: 'automatizar navegador astronomia geologia ciencias' }),
+    ).toContain('**sample-cli**');
+    expect(await tool('search_skills', { query: 'sample-cli' })).not.toContain('**fixture-guide**');
   });
 
-  describe('Error Handling', () => {
-    it('should handle missing skills gracefully', async () => {
-      // Test implementation
-      expect(true).toBe(true);
+  it('ranks primary terms above a dependency mentioned only in a reference', async () => {
+    const result = await tool('search_skills', { query: 'calidad del código para integrar' });
+    expect(result).toContain('**fixture-guide**');
+    expect(result.match(/^- \*\*(.+?)\*\*/m)?.[1]).toBe('sample-cli');
+  });
+
+  it('matches bilingual technical concepts without expanding single identifiers or fragments', async () => {
+    for (const query of ['calidad del código', 'costos de tokens', 'depurar errores']) {
+      expect(await tool('search_skills', { query })).toContain('**sample-cli**');
+    }
+    for (const query of ['calidad-codigo', 'costosos tokenizados', 'depuradores erróneos']) {
+      expect(await tool('search_skills', { query })).toContain('No skills found');
+    }
+  });
+
+  it('prefers a unique declared phrase over scattered partial matches', async () => {
+    const result = await tool('search_skills', {
+      query: 'Revisar entregas para la reunión mensual de operación',
     });
+    expect(result).toContain('**fixture-guide**');
+    expect(result.match(/^- \*\*(.+?)\*\*/m)?.[1]).toBe('sample-cli');
+    const literal = await tool('search_skills', { query: 'reunión mensual de operación' });
+    expect(literal).not.toContain('**sample-cli**');
+  });
 
-    it('should validate tool parameters with Zod', async () => {
-      const schema = z.object({
-        name: z.string(),
-        agent: z.string().optional(),
-      });
+  it('recognizes distinctive declared abbreviations and phrases without matching fragments', async () => {
+    for (const query of [
+      'Usar QRX hoy mismo',
+      'Necesito revisar entregas durante febrero con invitados',
+    ]) {
+      expect(await tool('search_skills', { query })).toContain('**sample-cli**');
+    }
+    for (const query of [
+      'Usar ABC hoy mismo',
+      'Usar QRTX hoy mismo',
+      'Usar QRXextra hoy mismo',
+      'Usar qrx hoy mismo',
+    ]) {
+      expect(await tool('search_skills', { query })).toContain('No skills found');
+    }
+  });
 
-      const valid = schema.parse({ name: 'test' });
-      expect(valid.name).toBe('test');
+  it('searches reference text and reports an empty result', async () => {
+    expect(await tool('search_skills', { query: 'quartz-fixture' })).toContain(name);
+    expect(await tool('search_skills', { query: 'no-such-word' })).toContain('No skills found');
+  });
 
-      expect(() => schema.parse({})).toThrow();
-    });
+  it('distinguishes a document without frontmatter', async () => {
+    expect(await tool('validate_skill', { name })).toContain('**Status**: Valid');
+    expect(await tool('validate_skill', { name: 'other' })).toContain('Missing YAML frontmatter');
+  });
+
+  it('returns the document for a skill without a command', async () => {
+    expect(await tool('execute_skill', { name, params: { format: 'text' } })).toBe(content);
+  });
+
+  it('provides a usage guide for the selected skill', async () => {
+    expect(await prompt('skill_usage_guide', { skillName: name })).toContain(
+      'Skill Usage Guide: ' + name,
+    );
+  });
+
+  it('provides a development guide with validation instructions', async () => {
+    expect(await prompt('skill_development_guide', {})).toContain('validate_skill');
+  });
+
+  it('recommends QA for a testing task', async () => {
+    expect(await prompt('agent_selection_guide', { task: 'test quality' })).toContain('**QA**');
+  });
+
+  it('rejects a missing document', async () => {
+    const result = await client.callTool({ name: 'get_skill', arguments: { name: 'missing' } });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('not found');
+  });
+
+  it('rejects missing required arguments at the server boundary', async () => {
+    const result = await client.callTool({ name: 'get_skill', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('name');
   });
 });

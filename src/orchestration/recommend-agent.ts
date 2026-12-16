@@ -13,7 +13,8 @@
  *   npx tsx src/orchestration/recommend-agent.ts --refresh        # rebuild routing table first
  *   npx tsx src/orchestration/recommend-agent.ts --fallback-check # verify fallback logic
  *
- * Output (JSON): { domain, recommended, confidence, alternatives[], source }
+ * Codex hosts (or --codex) also receive advice for the host, never a profile change.
+ * Pass --risk-aware only if the current diff belongs to the task.
  */
 
 import { existsSync, readFileSync } from 'fs';
@@ -22,6 +23,7 @@ import { pathToFileURL } from 'url';
 import { runNpxTsxSync } from '../core/run-command.js';
 import { DatabaseManager, DEFAULT_TENANT_ID } from '../database/nexus//manager.js';
 import { classifyRisk } from '../rdd/risk-classifier.js';
+import { parseTomlScalars } from '../tokens/token-safety.js';
 import { editorialIntent } from './editorial-intent.js';
 import { migrationIntent } from './migration-intent.js';
 import type { MigrationIntent } from './migration-intent.js';
@@ -490,14 +492,23 @@ function parseArgs(argv: string[]): {
   topN: number;
   refresh: boolean;
   riskAware: boolean;
+  codex: boolean;
 } {
-  const args = { task: '', domain: '', topN: 3, refresh: false, riskAware: false };
+  const args = {
+    task: '',
+    domain: '',
+    topN: 3,
+    refresh: false,
+    riskAware: false,
+    codex: Boolean(process.env.CODEX_THREAD_ID),
+  };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--task' && argv[i + 1]) args.task = argv[++i];
     else if (argv[i] === '--domain' && argv[i + 1]) args.domain = argv[++i];
     else if (argv[i] === '--topn' && argv[i + 1]) args.topN = Number(argv[++i]);
     else if (argv[i] === '--refresh') args.refresh = true;
     else if (argv[i] === '--risk-aware') args.riskAware = true;
+    else if (argv[i] === '--codex') args.codex = true;
   }
   return args;
 }
@@ -535,8 +546,42 @@ function riskAwareVerification(domain: string): {
   }
 }
 
+/** Host advice only. Never change a profile, dispatch a provider or infer actual usage. */
+export function codexAdvice(
+  domain: string,
+  agent: string,
+  model: unknown = repoCodexModel(),
+  riskTier?: string,
+) {
+  const base = { applied: false, model: null, effort: null };
+  if (agent === 'e2e-agent')
+    return { ...base, reason: 'El ejecutor E2E corre pruebas locales sin modelo.' };
+  if (model !== 'gpt-6.3-astra')
+    return { ...base, reason: 'El piloto de esfuerzo solo cubre Astra 6.3.' };
+  const high = riskTier === 'high' || domain === 'security' || domain === 'architecture';
+  return {
+    applied: false,
+    model,
+    effort: high ? 'high' : 'medium',
+    reason: high
+      ? riskTier === 'high'
+        ? 'El clasificador detectó riesgo alto en el diff. Confirmá que corresponde a la tarea.'
+        : 'Revisá en alto las decisiones de arquitectura o seguridad.'
+      : 'Mantener medio y verificar el resultado con pruebas o fuentes.',
+  };
+}
+
+function repoCodexModel() {
+  try {
+    return parseTomlScalars(readFileSync(join(ROOT, '.codex', 'config.toml'), 'utf8')).model;
+  } catch {
+    // An unavailable optional profile must not interrupt the recommendation.
+    return null;
+  }
+}
+
 function main(): void {
-  const { task, domain, topN, refresh, riskAware } = parseArgs(process.argv);
+  const { task, domain, topN, refresh, riskAware, codex } = parseArgs(process.argv);
 
   if (refresh) {
     try {
@@ -551,11 +596,16 @@ function main(): void {
   }
 
   const result = recommend(task, domain, topN) as Record<string, unknown>;
-  if (riskAware) {
-    const rv = riskAwareVerification(String(result.domain ?? domain));
-    if (rv) {
-      result.risk = rv;
-    }
+  const selected = String(result.domain ?? domain);
+  const rv = riskAware ? riskAwareVerification(selected) : null;
+  if (rv) result.risk = rv;
+  if (codex) {
+    result.codexAdvice = codexAdvice(
+      selected,
+      String(result.recommended),
+      repoCodexModel(),
+      rv?.riskTier,
+    );
   }
   console.log(JSON.stringify(result, null, 2));
 }

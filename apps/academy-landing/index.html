@@ -1604,6 +1604,22 @@ tabbar.addEventListener('click', function(e) {
   var clearBtn = document.getElementById('filter-clear');
   var countEl = document.getElementById('filter-count');
   if (!input) return;
+  // Restaurar la selección de esta entrada del historial sin cambiar el enlace compartido.
+  var saved = history.state && history.state.catalog;
+  if (saved && !location.hash && !new URLSearchParams(location.search).has('mp')) {
+    var tabs = Array.from(document.querySelectorAll('.tabbar .tab'));
+    var selected = tabs.find(function(tab) { return tab.dataset.sec === saved.section; });
+    if (selected) {
+      tabs.forEach(function(tab) { tab.classList.toggle('active', tab === selected); });
+      input.value = state.q = typeof saved.query === 'string' ? saved.query : '';
+      document.querySelectorAll('#filter-chips [data-cat]').forEach(function(chip) {
+        if (saved.category && saved.category === chip.dataset.cat) {
+          chip.classList.add('active');
+          state.cat = saved.category;
+        }
+      });
+    }
+  }
   var norm = function(s) {
     return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   };
@@ -2172,34 +2188,28 @@ var MP_STATUS_MSG = {
   redirect:
     'Te llevamos a MercadoPago en otra pestaña para completar el pago. Si la ventana no se abrió, recargá esta página o escribinos por WhatsApp.',
   success:
-    '¡Pago confirmado! Gracias por tu compra. Te habilitamos el acceso al material comprado.',
+    'Revisá el estado de tu compra en Mercado Pago. El acceso se habilita cuando recibimos la confirmación del pago. Si ya pagaste, evitá repetir la operación.',
   pending:
-    'Tu pago está en revisión: MercadoPago todavía lo está procesando. Te avisamos por email cuando se confirme.',
+    'Tu pago puede seguir en revisión. Consultá la actividad de Mercado Pago y esperá el resultado antes de volver a pagar.',
   failure:
-    'El pago no se completó y no se cobró nada. Podés reintentar desde el botón de compra o escribirnos por WhatsApp para coordinarlo.',
+    'No pudimos verificar la compra. Antes de reintentar, revisá si el pago figura en la actividad de Mercado Pago. Si tenés dudas, escribinos.',
 };
 
 function showGracias(ctx, pendingBump, status) {
   var sec = document.getElementById('gracias');
   var sub = document.getElementById('gracias-sub');
-  if (status && MP_STATUS_MSG[status] && sub) sub.textContent = MP_STATUS_MSG[status];
-  // Acceso automatico al Portal: solo si el Portal es alcanzable. Si no lo es,
-  // la entrega es manual y lo decimos (sin prometer un acceso que nadie puede
-  // abrir). Las compras legacy (referencia sin slug) tampoco se habilitan
-  // solas: para esas, el acceso se abre a mano.
+  // El retorno del navegador es informativo. Solo el servidor puede acreditar la compra.
+  if (status && MP_STATUS_MSG[status] && sub) {
+    sub.textContent = MP_STATUS_MSG[status] + (ctx.ref ? ' Referencia: ' + ctx.ref + '.' : '');
+  }
   var portalBox = document.getElementById('gracias-portal');
   var portalLink = document.getElementById('gracias-portal-link');
   if (portalBox && portalLink) {
     if (PORTAL_PUBLIC_OK && status === 'success') {
       portalLink.href = PORTAL_URL;
       portalBox.style.display = 'block';
-      if (sub) {
-        sub.textContent =
-          '¡Pago confirmado! Tu acceso ya está habilitado: entrá al Portal con el email de la compra y abrí tu material en "Mi biblioteca".';
-      }
-    } else if (status === 'success' && sub) {
-      sub.textContent =
-        '¡Pago confirmado! Te habilitamos el acceso al material comprado y te avisamos por WhatsApp/email con el link de acceso.';
+    } else {
+      portalBox.style.display = 'none';
     }
   }
   var bumpBox = document.getElementById('gracias-bump');
@@ -2302,14 +2312,16 @@ function showGracias(ctx, pendingBump, status) {
   var ref = (ctx && ctx.ref) || '';
   var msg;
   if (status === 'failure') {
-    msg = 'Hola! No pude completar el pago de ' + ctx.product + (ctx.price ? ' (' + ctx.price + ')' : '') + '. ¿Me ayudás a resolverlo?';
+    msg = 'Hola, ¿me ayudás a revisar el estado de mi compra?';
   } else if (status === 'pending') {
-    msg = 'Hola! Mi pago de ' + ctx.product + ' quedó en revisión' + (ref ? ' (ref. ' + ref + ')' : '') + '. ¿Me confirmás cuando se aclare?';
-  } else if (status === 'success') {
-    msg = 'Hola! Acabo de pagar' + (ref ? ' (ref. ' + ref + ')' : '') + (buyerName ? '. Nombre: ' + buyerName : '') + '. ¿Me confirmás el acceso?';
+    msg = 'Hola, ¿sigue en revisión mi pago?';
   } else {
-    msg = 'Hola! Acabo de pagar: ' + ctx.product + ' (' + ctx.price + ')' + (pendingBump ? ' + complemento: ' + pendingBump.label : '') + '. Nombre: ' + (buyerName || '-');
+    msg = 'Hola, ¿me confirmás el estado del pago y el acceso al material?';
   }
+  if (ref) msg += ' (ref. ' + ref + ')';
+  else if (ctx.product) msg += ' ' + ctx.product + (ctx.price ? ' (' + ctx.price + ')' : '');
+  if (pendingBump) msg += ' + complemento: ' + pendingBump.label;
+  if (buyerName) msg += '. Nombre: ' + buyerName;
   wa.href = CONTACT.whatsappPhone
     ? 'https://wa.me/' + CONTACT.whatsappPhone + '?text=' + encodeURIComponent(msg)
     : CONTACT.whatsappUrl;
@@ -2319,13 +2331,11 @@ function showGracias(ctx, pendingBump, status) {
 }
 
 // ── Retorno de MercadoPago (?mp=success|pending|failure) ────────────────
-// El bridge arma back_urls con estos tres estados. Este handler es lo que
-// convierte "volví del checkout" en "sé lo que pasó": sin él, el cliente
-// vuelve de MP a la landing y no ve confirmación ni error.
+// El bridge indica desde qué pantalla se volvió. El pago puede seguir en proceso.
 function handleMpReturn() {
   var params = new URLSearchParams(window.location.search);
   var mp = params.get('mp');
-  if (!mp || !MP_STATUS_MSG[mp]) return;
+  if (mp !== 'success' && mp !== 'pending' && mp !== 'failure') return;
   var ref = params.get('ref') || '';
   track('payment_return', { status: mp, ref: ref });
   if (mp === 'success') clearAbandonedCart();
@@ -2334,16 +2344,6 @@ function handleMpReturn() {
     window.history.replaceState({}, document.title, window.location.pathname);
   } catch (e) { /* noop */ }
   var ctx = { product: 'tu compra', price: '', slug: '', tier: '', ref: ref };
-  // La referencia trae el slug del producto (gv_<tier>_<slug>_<ts>_<rand>):
-  // sirve para nombrar la compra en el mensaje de WhatsApp.
-  var parts = ref.split('_');
-  if (parts.length >= 3 && parts[0] === 'gv' && parts[2]) ctx.product = parts[2];
-  if (mp === 'success') {
-    var sub = document.getElementById('gracias-sub');
-    if (sub) {
-      sub.textContent = MP_STATUS_MSG.success + (ref ? ' Referencia: ' + ref + '.' : '');
-    }
-  }
   showGracias(ctx, null, mp);
 }
 handleMpReturn();

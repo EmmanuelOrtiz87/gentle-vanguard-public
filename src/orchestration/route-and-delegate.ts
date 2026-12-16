@@ -20,6 +20,7 @@
  *   y nombre del sistema ya resueltos.
  *
  * Usage:
+ *   node --import tsx src/orchestration/route-and-delegate.ts --codex --task "Redactá un mensaje de ayuda"
  *   npx tsx src/orchestration/route-and-delegate.ts --task "build a revenue forecast"
  *   npx tsx src/orchestration/route-and-delegate.ts --task "audit gdpr compliance" --context "..." --topn 3
  *
@@ -31,7 +32,7 @@
 import { existsSync, mkdirSync, appendFileSync } from 'fs';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
-import { recommend } from './recommend-agent.js';
+import { codexAdvice, recommend } from './recommend-agent.js';
 import {
   delegateWithGuardrail,
   compressDelegationLossless,
@@ -65,6 +66,7 @@ const ROOT = resolve(process.cwd());
 const HITS_FILE = join(ROOT, '.session', 'routing', 'hits.jsonl');
 
 interface RouteArgs {
+  codex: boolean;
   task: string;
   context?: string;
   sourceFiles: string[];
@@ -90,6 +92,9 @@ interface RouteResult {
     success: boolean;
     duration: number;
     model: string;
+    executionKind?: string;
+    llmCalled?: boolean;
+    e2e?: ReturnType<typeof e2eCounts>;
     artifactDir?: string;
     error?: string;
   };
@@ -132,6 +137,7 @@ interface RouteResult {
 
 function parseArgs(argv: string[]): RouteArgs {
   const args: RouteArgs = {
+    codex: false,
     task: '',
     sourceFiles: [],
     topN: 3,
@@ -143,6 +149,7 @@ function parseArgs(argv: string[]): RouteArgs {
     else if (argv[i] === '--source-file' && argv[i + 1]) args.sourceFiles.push(argv[++i]);
     else if (argv[i] === '--language' && argv[i + 1]) args.language = argv[++i];
     else if (argv[i] === '--ocr') args.ocr = true;
+    else if (argv[i] === '--codex') args.codex = true;
     else if (argv[i] === '--topn' && argv[i + 1]) args.topN = Number(argv[++i]);
     else if (argv[i] === '--tenant' && argv[i + 1]) args.tenantId = argv[++i];
   }
@@ -163,7 +170,9 @@ function persistHit(hit: Record<string, unknown>): void {
 }
 
 async function main(): Promise<void> {
-  const { task, context, sourceFiles, language, ocr, topN, tenantId } = parseArgs(process.argv);
+  const { task, context, sourceFiles, language, ocr, topN, tenantId, codex } = parseArgs(
+    process.argv,
+  );
 
   if (!task) {
     console.error('Usage: --task "description" [--context "..."] [--topn N]');
@@ -370,7 +379,9 @@ async function main(): Promise<void> {
   //    GB-20261120 S3: la delegación editorial pide su propio timeout al
   //    delegador — generación + revisión encadenadas exceden el presupuesto de
   //    una sola generación bajo el default global (600 s).
+  // Opt-in per task. Preserve explicit host overrides and the budget-aware resolver.
   const result = await delegateWithGuardrail({
+    ...editorialCodexOptions(codex, rec),
     agent: rec.recommended,
     task:
       synthesis && operation === 'summary'
@@ -402,6 +413,7 @@ async function main(): Promise<void> {
         ? 'editorial-envelope'
         : undefined;
   const effectiveModel = typeof editorial?.model === 'string' ? editorial.model : result.model;
+  const e2e = rec.recommended === 'e2e-agent' ? e2eCounts(nativeEnvelope) : undefined;
   // Guard de adjuntos (incidente 2026-11-20): si el cuerpo editorial trae markup
   // de imagen, sus adjuntos no viajan con el texto. Queda declarado en el recibo;
   // el bloqueo real ocurre en el publicador gobernado, antes del PUT.
@@ -434,6 +446,9 @@ async function main(): Promise<void> {
       success: result.success,
       duration: result.duration,
       model: effectiveModel,
+      e2e,
+      executionKind: result.executionKind,
+      llmCalled: result.llmCalled,
       artifactDir: extractArtifactDir(result.output),
       error: result.error,
     },
@@ -474,6 +489,9 @@ async function main(): Promise<void> {
     // midió 21 fallos editoriales como 'sin_dato' por recibos sin causa).
     error: result.success ? undefined : (result.error ?? 'sin detalle').slice(0, 300),
     evidenceKind,
+    e2e,
+    executionKind: result.executionKind,
+    llmCalled: result.llmCalled,
     editorial: isEditorial
       ? {
           operation: editorial?.operation,
@@ -527,6 +545,38 @@ function recordRoutingOutcome(
   } catch {
     // Persistence must not change delegation behavior.
   }
+}
+
+/** Copy only the counters. Keep local paths and raw helper output out of the routing history. */
+export function e2eCounts(envelope?: Record<string, unknown>) {
+  if (envelope?.executionKind !== 'e2e-smoke' || envelope.evidenceKind !== 'e2e-smoke-log')
+    return undefined;
+  const { pass, fail, summaries, runnerFailed } = envelope;
+  const count = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  if (!count(pass) || !count(fail) || !count(summaries) || typeof runnerFailed !== 'boolean')
+    return undefined;
+  return { pass, fail, summaries, runnerFailed };
+}
+
+export function editorialCodexOptions(
+  enabled: boolean,
+  rec: { domain: string; recommended: string },
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  if (
+    !enabled ||
+    rec.recommended !== 'editorial-agent' ||
+    rec.domain !== 'editorial' ||
+    env.ORCHESTRATOR_MODEL ||
+    env.AGENT_MODEL ||
+    env.FORCE_MODEL ||
+    env.SESSION_MODEL
+  )
+    return {};
+  const advice = codexAdvice(rec.domain, rec.recommended);
+  if (!advice.model || !advice.effort) return {};
+  return { model: advice.model, codexEffort: env.ORCHESTRATOR_REASONING_EFFORT || advice.effort };
 }
 
 function extractArtifactDir(output: string | undefined): string | undefined {

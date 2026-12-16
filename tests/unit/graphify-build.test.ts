@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runNpxTsxSync } from '../../src/core/run-command.js';
 import { buildGraph, writeGraph } from '../../src/cli/graphify-build.js';
 
 let fixtureRoot = '';
@@ -84,6 +86,29 @@ describe('graphify native builder', () => {
     const result = buildGraph({ root: fixtureRoot, roots: ['src'], quiet: true });
     assert.ok(result.edges.some((edge) =>
       edge.type === 'calls' && edge.source === 'src_run_js_run' && edge.target === 'src_sample_mjs_sample'));
+  });
+
+  it('diff --roots includes selected consumers without replacing the shared graph', () => {
+    const cli = fileURLToPath(new URL('../../src/cli/graphify.ts', import.meta.url));
+    const run = (args: string[]) => runNpxTsxSync(cli, ['diff', '--json', ...args], { cwd: fixtureRoot });
+    const out = join(fixtureRoot, 'graphify-out');
+    writeGraph(buildGraph({ root: fixtureRoot, roots: ['src'] }), out);
+    const original = readFileSync(join(out, 'graph.json'));
+    mkdirSync(join(fixtureRoot, 'apps/demo'), { recursive: true });
+    writeFileSync(join(fixtureRoot, 'apps/demo/index.ts'),
+      "import { add } from '../../src/math.js'; export function total() { return add(2, 3) + add(3, 4); }");
+    const result = run(['--roots', 'src,apps/demo,apps', 'src/math.ts']);
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.deepEqual(report.roots, ['src', 'apps']);
+    assert.equal(report.graphAgeDays, 0);
+    assert.deepEqual(report.notInGraph, []);
+    assert.equal(report.impact.callers.find((c: { label: string }) => c.label === 'total')?.calls, 1);
+    assert.deepEqual(readFileSync(join(out, 'graph.json')), original);
+    assert.deepEqual(JSON.parse(run(['apps/demo/index.ts']).stdout).notInGraph, ['apps/demo/index.ts']);
+    for (const invalid of ['..', 'missing', 'src/math.ts', 'src,']) {
+      assert.notEqual(run(['--roots', invalid, 'src/math.ts']).status, 0);
+    }
   });
 
   it('writeGraph dedupes parallel edges and writes graph.json + report', () => {

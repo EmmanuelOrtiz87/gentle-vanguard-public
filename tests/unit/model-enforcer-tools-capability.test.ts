@@ -138,3 +138,22 @@ test('sin modelos gratuitos, el substrate cloud de suscripción va antes que el 
   );
   assert.equal(resolved.target?.model, 'gpt-5.6-luna');
 });
+
+test('una caída total no reintroduce una suscripción ni un modelo pago por consumo', () => {
+  const models = {
+    'cloud/preferred': { capabilities: ['tools'] },
+    'gpt-5.6-luna': { capabilities: ['tools'], tier: 'subscription' },
+    'cloud/metered': { capabilities: ['tools'], costPer1kTokens: { input: 1, output: 1 } },
+  };
+  const select = (unreachable: string[], healthy: string[] = []) =>
+    resolveTargetModel(
+      { healthy, unhealthy: Object.keys(models), qualified: [], unreachable },
+      { model: 'cloud/preferred', provider: 'cloud' },
+      { ...registry, models } as never,
+    ).target?.model ?? null;
+  assert.equal(select(Object.keys(models)), null);
+  assert.equal(select(Object.keys(models), ['gpt-5.6-luna']), null);
+  assert.equal(select(['cloud/preferred', 'gpt-5.6-luna']), 'cloud/metered');
+  assert.equal(select(['cloud/preferred', 'cloud/metered']), 'gpt-5.6-luna');
+  assert.equal(select([]), 'cloud/preferred');
+});

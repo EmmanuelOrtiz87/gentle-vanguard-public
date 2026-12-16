@@ -2,7 +2,7 @@
 /**
  * Reports which skills each tool surface actually sees (read-only).
  *
- * The stack ships 255 canonical skills (`skills/<name>/SKILL.md`) but only the 29
+ * The stack ships canonical skills (`skills/<name>/SKILL.md`) but only the
  * CRITICAL ones are copied to each tool mirror: a host that falls behind serves a
  * partial catalog with no visible error, and the audit could not tell "tool has
  * 29 skills" apart from "tool mirror went stale". This report measures every
@@ -20,7 +20,8 @@
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { registryInventory } from '../skills/skill-registry-builder.js';
 import { pathToFileURL } from 'node:url';
 import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
 
@@ -137,10 +138,48 @@ function render(report: SurfacesReport): string {
   return lines.join('\n');
 }
 
+/** Opt-in directory inventory. Presence does not prove execution in a host. */
+export function skillMatrix(
+  surfaces: Surface[],
+  root: string,
+  critical: string[] = CRITICAL_SKILLS.map((s) => s.dir),
+) {
+  const inventory = registryInventory({ projectRoot: root });
+  const mirrors = surfaces.map((s) => ({
+    tool: s.tool,
+    dirs: existsSync(s.path) ? new Set(skillDirs(s.path)) : null,
+  }));
+  const rows = inventory.rows.map(({ skill, agent }) => {
+    const entries = inventory.sources.get(skill)!;
+    const dirs = entries.map((entry) => entry.dir);
+    const mapping =
+      entries
+        .slice()
+        .reverse()
+        .find((s) => s.mapping !== null)?.mapping ?? null;
+    return {
+      skill,
+      agent,
+      mapping,
+      canonical: entries.some((s) => s.root === join(root, 'skills')),
+      critical: dirs.some((dir) => critical.includes(dir)),
+      sources: entries.map((s) => relative(root, join(s.root, s.dir)).replaceAll('\\', '/')),
+      mirrors: mirrors.filter((m) => dirs.some((dir) => m.dirs?.has(dir))).map((m) => m.tool),
+    };
+  });
+  return {
+    sources: rows.reduce((n, row) => n + row.sources.length, 0),
+    missingSurfaces: mirrors.filter((m) => !m.dirs).map((m) => m.tool),
+    rows,
+  };
+}
+
 function main(): void {
   const root = resolve(process.cwd());
   const report = auditSurfaces(defaultSurfaces(root), root);
-  if (process.argv.includes('--json')) {
+  if (process.argv.includes('--matrix')) {
+    console.log(JSON.stringify(skillMatrix(defaultSurfaces(root), root), null, 2));
+  } else if (process.argv.includes('--json')) {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(render(report));

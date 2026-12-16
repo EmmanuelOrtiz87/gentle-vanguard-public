@@ -1,8 +1,27 @@
-import { delimiter, join } from 'node:path';
+import { delimiter, join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createCliAgentSubstrate } from '../eval/cli-agent-substrate.js';
 import { createOpencodeSubstrate } from '../core/harness-loop.js';
+
+/** Only accept the packaged Windows Desktop CLI supplied by the host. */
+export function astraDesktopCli(
+  model: string,
+  binary = process.env.CODEX_APP_RUNTIME_CLI_PATH,
+  programFiles = process.env.ProgramFiles,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  if (model !== 'gpt-6.3-astra' || !binary || !programFiles || !win32.isAbsolute(binary))
+    return undefined;
+  const relative = win32.relative(win32.join(programFiles, 'WindowsApps'), binary);
+  if (
+    !/^OpenAI\.Codex_[\d.]+_(?:x64|arm64)__2p2nqsd0c76g0\\app\\resources\\codex\.exe$/i.test(
+      relative,
+    )
+  )
+    return undefined;
+  return exists(binary) ? binary : undefined;
+}
 
 /** Consulta al proveedor editorial: Codex CLI (modelos gpt-*), sustrato opencode para
  * el resto y Ollama local para `ollama/*`. Extraído verbatim de editorial-agent.ts
@@ -26,40 +45,42 @@ export async function complete(
   if (!model.startsWith('ollama/')) {
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const codex = /^gpt-/.test(model);
-    const entry = codex
-      ? (process.env.PATH ?? '')
-          .split(delimiter)
-          .map((dir) => join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'))
-          .find(existsSync)
-      : undefined;
-    if (codex && !entry) throw new Error('Codex CLI no disponible.');
+    const desktop = astraDesktopCli(model);
+    const entry =
+      codex && !desktop
+        ? (process.env.PATH ?? '')
+            .split(delimiter)
+            .map((dir) => join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'))
+            .find(existsSync)
+        : undefined;
+    if (codex && !desktop && !entry) throw new Error('Codex CLI no disponible.');
     const options =
       effort && /^(low|medium|high|xhigh|max|ultra)$/.test(effort)
         ? ['-c', 'model_reasoning_effort="' + effort + '"']
         : [];
-    const backend = entry
-      ? createCliAgentSubstrate({
-          root,
-          command: [
-            process.execPath,
-            entry,
-            'exec',
-            '--json',
-            '--ephemeral',
-            '--sandbox',
-            'read-only',
-            '--model',
+    const backend =
+      desktop || entry
+        ? createCliAgentSubstrate({
+            root,
+            command: [
+              ...(desktop ? [desktop] : [process.execPath, entry!]),
+              'exec',
+              '--json',
+              '--ephemeral',
+              '--sandbox',
+              'read-only',
+              '--model',
+              model,
+              ...options,
+              '-',
+            ],
+          })
+        : createOpencodeSubstrate({
+            agent: 'doc-agent',
             model,
-            ...options,
-            '-',
-          ],
-        })
-      : createOpencodeSubstrate({
-          agent: 'doc-agent',
-          model,
-          projectDir: root,
-          configPath: join(root, 'opencode.json'),
-        });
+            projectDir: root,
+            configPath: join(root, 'opencode.json'),
+          });
     const result = await backend.run({
       variantName: 'editorial-text',
       workDir: root,

@@ -253,11 +253,66 @@ export function runPreflight(spec: ServerSpec, root = ROOT): PreflightResult {
   };
 }
 
+type ListPage = (cursor?: string) => Promise<{
+  tools: Array<{
+    name: string;
+    inputSchema?: { properties?: Record<string, unknown>; required?: string[] };
+  }>;
+  nextCursor?: string;
+}>;
+
+interface InputSummary {
+  name: string;
+  fields: Array<{ name: string; type: string; required: boolean }>;
+}
+
+/** Only summarize top-level inputs. Never print the raw schema, defaults or examples. */
+export async function inspectCatalog(list: ListPage, describe?: string) {
+  let description: InputSummary | undefined;
+  const names = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await list(cursor);
+    for (const { name, inputSchema } of page.tools) {
+      names.add(name);
+      if (name !== describe) continue;
+      const required = new Set(inputSchema?.required);
+      const properties = inputSchema?.properties ?? {};
+      const fields = [...new Set([...Object.keys(properties), ...required])].map((key) => {
+        const spec = properties[key];
+        const type = spec && typeof spec === 'object' && 'type' in spec ? spec.type : undefined;
+        return {
+          name: key,
+          type:
+            typeof type === 'string' &&
+            /^(string|number|integer|boolean|object|array|null)$/.test(type)
+              ? type
+              : '?',
+          required: required.has(key),
+        };
+      });
+      description = { name, fields };
+    }
+    cursor = page.nextCursor;
+    if (cursor === undefined) break;
+    if (cursors.has(cursor) || cursors.size >= 99) throw Error('Catálogo MCP incompleto');
+    cursors.add(cursor);
+  } while (true);
+  if (describe !== undefined && !description) throw Error('Operación ausente del catálogo MCP');
+  return description ? { description } : { tools: names.size, toolNames: [...names] };
+}
+
+export async function listedNames(list: ListPage) {
+  return (await inspectCatalog(list)).toolNames ?? [];
+}
+
 export interface CallOutcome {
   server: string;
   tool?: string;
   tools?: number;
   toolNames?: string[];
+  description?: InputSummary;
   ok: boolean;
   isError?: boolean;
   ms: number;
@@ -284,6 +339,7 @@ export function recordCall(entry: Record<string, unknown>, logPath = CALL_LOG): 
       content: [{ type: 'tool_use', id: `bridge-${entry.server}`, name: entry.tool, input: {} }],
       server: entry.server,
       ms: entry.ms,
+      fromCache: typeof entry.fromCache === 'boolean' ? entry.fromCache : undefined,
       isError: entry.isError,
       ok: entry.ok,
     };
@@ -298,12 +354,24 @@ export async function callServer(
   spec: ServerSpec,
   options: {
     tool?: string;
+    describe?: string;
     args?: Record<string, unknown>;
     timeoutMs?: number;
     oauthHome?: string;
   },
 ): Promise<CallOutcome> {
   const started = Date.now();
+  if (
+    options.describe !== undefined &&
+    (!options.describe.trim() || options.tool !== undefined || options.args !== undefined)
+  ) {
+    return {
+      server: spec.name,
+      ok: false,
+      ms: 0,
+      error: 'Usá --describe con un nombre y sin --tool ni --args',
+    };
+  }
   // Cache read-only (2026-11-27): la misma llamada idéntica a una tool de
   // LECTURA declarada en la política no re-ejecuta el server — su resultado
   // vuelve a entrar al contexto del agente y re-pagarlo es tokens + latencia.
@@ -338,19 +406,19 @@ export async function callServer(
   const client = new Client({ name: 'gv-mcp-call', version: '1.0.0' }, { capabilities: {} });
   try {
     await client.connect(transport);
-    const list = (await client.listTools()) as {
-      tools?: Array<{ name?: string; description?: string }>;
-    };
-    const tools = list.tools ?? [];
     if (!options.tool) {
+      const catalog = await inspectCatalog(
+        (cursor) => client.listTools(cursor === undefined ? undefined : { cursor }),
+        options.describe,
+      );
       return {
         server: spec.name,
-        tools: tools.length,
-        toolNames: tools.map((t) => t.name ?? '').filter(Boolean),
+        ...catalog,
         ok: true,
         ms: Date.now() - started,
       };
     }
+    await client.listTools();
     const result = (await client.callTool({
       name: options.tool,
       arguments: options.args ?? {},
@@ -398,12 +466,21 @@ async function main(): Promise<void> {
   const server = argOf('server');
   const tool = argOf('tool');
   const rawArgs = argOf('args');
+  const describe = argOf('describe');
+  const flags = process.argv.slice(2).map((arg) => arg.split('=', 1)[0]);
+  if (
+    flags.includes('--describe') &&
+    (!describe?.trim() || flags.some((flag) => ['--list', '--tool', '--args'].includes(flag)))
+  ) {
+    console.error('Usá --describe <nombre> sin --list, --tool ni --args');
+    process.exit(2);
+  }
   const asJson = process.argv.includes('--json');
   const listOnly = process.argv.includes('--list') || !tool;
 
   if (!server) {
     console.error(
-      'uso: npm run mcp:call -- --server <nombre> [--tool <tool> --args <json>] [--list] [--json]',
+      'uso: npm run mcp:call -- --server <nombre> [--tool <tool> --args <json> | --list | --describe <nombre>] [--json]',
     );
     process.exit(2);
   }
@@ -439,13 +516,20 @@ async function main(): Promise<void> {
   // Preflight: la dependencia externa del server, verificada (y reparada si
   // el remedio es idempotente) ANTES de levantar el server. Sin esto, una
   // dependencia caida se lee como "el server esta roto".
-  const preflight = runPreflight(spec);
+  const preflight = runPreflight(
+    describe && spec.preflight
+      ? { ...spec, preflight: { ...spec.preflight, remedy: undefined } }
+      : spec,
+  );
   if (preflight.declared && !preflight.ok) {
     console.error(`[mcp-call] ${spec.name}: ${preflight.detail}`);
     process.exit(1);
   }
 
-  const outcome = await callServer(spec, { tool: listOnly ? undefined : tool, args });
+  const outcome = await callServer(
+    spec,
+    describe ? { describe } : { tool: listOnly ? undefined : tool, args },
+  );
 
   // El log usa el prefijo `mcp__<server>__<tool>`: la auditoria de uso lo
   // reconoce como invocacion de ese servidor. Solo se registran llamadas a
@@ -458,6 +542,7 @@ async function main(): Promise<void> {
       server: spec.name,
       via: 'bridge',
       ms: outcome.ms,
+      fromCache: outcome.fromCache === true,
       isError: outcome.isError ?? false,
       ok: outcome.ok,
     });
@@ -481,6 +566,15 @@ async function main(): Promise<void> {
         if (item.type === 'text' && item.text) console.error(item.text);
       }
     }
+  } else if (outcome.description) {
+    console.log(
+      `[mcp-call] ${spec.name}.${outcome.description.name} · campos de entrada de primer nivel`,
+    );
+    if (!outcome.description.fields.length) console.log('  Sin campos explícitos');
+    for (const field of outcome.description.fields)
+      console.log(
+        `  - ${field.name} (${field.type}, ${field.required ? 'obligatorio' : 'opcional'})`,
+      );
   } else if (listOnly) {
     console.log(`[mcp-call] ${spec.name} expone ${outcome.tools} tools (sin precargar en el host)`);
     for (const name of outcome.toolNames ?? []) console.log(`  - ${name}`);

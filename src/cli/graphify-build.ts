@@ -20,6 +20,7 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { join, relative, resolve, extname, dirname } from 'path';
 import ts from 'typescript';
+import type { GraphNode as DiffNode, GraphEdge as DiffEdge } from './graphify-diff.js';
 
 export interface BuildOptions {
   root?: string;
@@ -30,7 +31,7 @@ export interface BuildOptions {
   quiet?: boolean;
 }
 
-interface GraphNode {
+interface GraphNode extends DiffNode {
   id: string;
   label: string;
   norm_label: string;
@@ -41,7 +42,7 @@ interface GraphNode {
   community: number;
 }
 
-interface GraphEdge {
+interface GraphEdge extends DiffEdge {
   source: string;
   target: string;
   key: string;
@@ -409,8 +410,7 @@ export function buildGraph(options: BuildOptions = {}): BuildResult {
   };
 }
 
-export function writeGraph(result: BuildResult, outDir: string): void {
-  mkdirSync(outDir, { recursive: true });
+export function graphSnapshot(result: BuildResult) {
   // Dedupe edges by key (parallel call sites collapse to one edge)
   const seen = new Set<string>();
   const edges = result.edges.filter((e) => {
@@ -418,10 +418,14 @@ export function writeGraph(result: BuildResult, outDir: string): void {
     seen.add(e.key);
     return true;
   });
-  writeFileSync(
-    join(outDir, 'graph.json'),
-    JSON.stringify({ nodes: result.nodes, links: edges }, null, 1),
-  );
+  return { nodes: result.nodes, links: edges };
+}
+
+export function writeGraph(result: BuildResult, outDir: string): void {
+  mkdirSync(outDir, { recursive: true });
+  const graph = graphSnapshot(result);
+  const edges = graph.links;
+  writeFileSync(join(outDir, 'graph.json'), JSON.stringify(graph, null, 1));
 
   const byDegree = new Map<string, number>();
   for (const e of edges) {

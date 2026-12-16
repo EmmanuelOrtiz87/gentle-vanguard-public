@@ -14,12 +14,72 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   policyRefusal,
+  inspectCatalog,
+  callServer,
+  listedNames,
   readCanonServers,
   readRegistryServers,
   recordCall,
   resolveServer,
 } from '../../src/tools/mcp-call.js';
 import { extractInvocations } from '../../src/tools/mcp-invocation-detector.js';
+
+it('termina la enumeración paginada y rechaza un cursor estancado sin informar ausencias falsas', async () => {
+  const names = await listedNames(async (cursor) =>
+    cursor === undefined
+      ? { tools: [{ name: 'one' }], nextCursor: 'more' }
+      : { tools: [{ name: 'one' }, { name: 'two' }] },
+  );
+  assert.deepEqual(names, ['one', 'two']);
+  await assert.rejects(
+    listedNames(async () => ({ tools: [], nextCursor: 'loop' })),
+    /incompleto/,
+  );
+});
+
+it('describe una operación de la segunda página sin divulgar valores ni otros esquemas', async () => {
+  const list = async (cursor?: string) =>
+    cursor
+      ? {
+          tools: [
+            {
+              name: 'lookup',
+              inputSchema: {
+                properties: {
+                  symbol: { type: 'string', default: 'private' },
+                  mode: { oneOf: [{ const: 'private' }] },
+                },
+                required: ['symbol'],
+              },
+            },
+          ],
+        }
+      : { tools: [{ name: 'unrelated' }], nextCursor: 'page2' };
+  assert.deepEqual(await inspectCatalog(list, 'lookup'), {
+    description: {
+      name: 'lookup',
+      fields: [
+        { name: 'symbol', type: 'string', required: true },
+        { name: 'mode', type: '?', required: false },
+      ],
+    },
+  });
+  await assert.rejects(inspectCatalog(list, 'missing'), /ausente/);
+});
+
+it('no ejecuta una operación si se pide también su descripción', async () => {
+  const spec = resolveServer('codegraph');
+  assert.ok(spec);
+  for (const options of [
+    { describe: 'lookup', tool: 'lookup' },
+    { describe: 'lookup', args: {} },
+    { describe: ' ' },
+  ]) {
+    const out = await callServer(spec, options);
+    assert.equal(out.ok, false);
+    assert.match(out.error ?? '', /--describe/);
+  }
+});
 
 function tempRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-call-'));
