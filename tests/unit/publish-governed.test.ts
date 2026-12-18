@@ -155,6 +155,85 @@ test('el publicador no escribe cuando el cuerpo ya es el mismo', async () => {
   assert.equal(puts.length, 0);
 });
 
+for (const [page, status] of [
+  ['1', 403],
+  ['2', 404],
+] as const) {
+  test(`AX42-9: adjuntos no verificables en página ${page} (${status}) impiden la escritura`, async () => {
+    const { client, puts } = fakeClient({ body: '<p>Actual</p>' });
+    const state: PublisherState = { pages: {} };
+    const writer = fakeWriter(puts);
+    client.fetchPageAttachments = async (id) => {
+      if (id === page) throw Object.assign(new Error('Sin acceso'), { status });
+      return [];
+    };
+    let requests = 0;
+    writer.request = async () => {
+      requests++;
+      throw new Error('Solicitud inesperada');
+    };
+    await assert.rejects(
+      publishPage({
+        entry: { id: '1', body: `<p>Nuevo</p>${IMAGE}`, sourcePageId: '2' },
+        planDir: process.cwd(),
+        client,
+        writer,
+        state,
+        apply: true,
+        strict: false,
+        fetchImpl: fakeFetch(),
+      }),
+      new RegExp(`adjuntos de la página ${page}`),
+    );
+    assert.equal(requests, 0);
+    assert.deepEqual(state.pages, {});
+  });
+}
+
+test('una segunda página de adjuntos incompleta impide publicar aunque la primera ya contenga la imagen', async (t) => {
+  const { createClient } = await import(
+    new URL('../../apps/censor/lib/confluence.mjs', import.meta.url).href
+  );
+  const { client, puts } = fakeClient({ body: '<p>Actual</p>' });
+  client.fetchPageAttachments = createClient({
+    site: 'https://example.atlassian.net',
+    email: 'demo',
+    token: 'demo',
+    space: 'DEMO',
+  }).fetchPageAttachments;
+  const cursors: Array<string | null> = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    const cursor = url.searchParams.get('cursor');
+    cursors.push(cursor);
+    return Response.json(
+      cursor
+        ? {}
+        : {
+            results: [{ id: '7', title: 'referencia-att4749492226.png' }],
+            nextPageCursor: 'more',
+          },
+    );
+  });
+  const writer = fakeWriter(puts);
+  const requests = t.mock.method(writer, 'request');
+  const state: PublisherState = { pages: {} };
+  await assert.rejects(
+    publishPage({
+      entry: { id: '1', body: `<p>Nuevo</p>${IMAGE}` },
+      planDir: process.cwd(),
+      client,
+      writer,
+      state,
+      apply: true,
+      strict: false,
+    }),
+    /adjuntos sin lista de resultados/,
+  );
+  assert.deepEqual(cursors, [null, 'more']);
+  assert.equal(requests.mock.callCount(), 0);
+  assert.deepEqual(state, { pages: {} });
+});
+
 test('el adjunto que falta en el destino se copia desde el origen', async () => {
   const { client, puts } = fakeClient({
     body: '<p>Actual</p>',

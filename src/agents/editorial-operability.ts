@@ -5,12 +5,13 @@
  * editorial-agent) y verifica el envelope. Es el E2E que faltaba cuando la ruta nació
  * rota (lección 2026-11-19): un agente sin probe no se considera confiable.
  *
- * Costo controlado: 1 llamada al proveedor cada 24 h (timestamp en .runtime) — sesiones
- * intermedias reportan el estado previo sin gastar cuota. Nunca bloquea la sesión:
- * step lazy, required:false, skipOnFailure.
+ * El arranque reutiliza la evidencia local durante 24 h. Una delegación incluye
+ * generación y revisiones. --verify-local fuerza una prueba aislada sin llamar
+ * a proveedores remotos. --allow-remote requiere autorización explícita.
  *
  * Uso: npm run agents:probe  |  autostart lazy step "agent-operability".
  */
+import { LOCAL_EDITORIAL_MODEL, probePreservesFacts } from './editorial-local.js';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +20,10 @@ import { editorialDelegationTimeoutSeconds } from '../orchestration/route-and-de
 
 const REPO = process.cwd();
 const RUNTIME = join(REPO, '.runtime', 'agent-probe');
-const LAST = join(RUNTIME, 'editorial.last.json');
+const verifyLocal = process.argv.includes('--verify-local');
+const local =
+  verifyLocal || process.argv.includes('--local-only') || !process.argv.includes('--allow-remote');
+const LAST = join(RUNTIME, local ? 'editorial.local.last.json' : 'editorial.last.json');
 
 function report(state: string, detail: Record<string, unknown>, exitCode: number): never {
   mkdirSync(RUNTIME, { recursive: true });
@@ -31,7 +35,7 @@ function report(state: string, detail: Record<string, unknown>, exitCode: number
 // 1. Frecuencia: si hay sonda fresca (<24 h), reportar sin gastar cuota.
 //    NO se reescribe el registro: el resumen reportado pisaba el veredicto y el
 //    step quedaba fallando en cada arranque (bug 2026-11-24, ver editorial-probe-cache).
-if (existsSync(LAST)) {
+if (!verifyLocal && existsSync(LAST)) {
   try {
     const verdict = cachedVerdict(JSON.parse(readFileSync(LAST, 'utf8')), Date.now());
     if (verdict) {
@@ -74,13 +78,14 @@ function delegateOnce(): ReturnType<typeof spawnSync> {
       timeout: (editorialDelegationTimeoutSeconds('rewrite') + 60) * 1000,
       windowsHide: true,
       maxBuffer: 32 * 1024 * 1024,
-      // Sin AGENT_MODEL fijo: la sonda mide la resolucion canonica del stack
-      // (env -> registryModel(operacion) -> fallback). El pin `gpt-5.6-sol` quedo
-      // fuera del model-health-registry y el CLI de Codex colgaba 240 s por
-      // intento (medido 2026-11-24).
       // GV_DELEGATION_PROBE: la sonda es observabilidad determinista — no debe
       // consumir el anti-loop (3 fallos la dejaban auto-bloqueada para siempre).
-      env: { ...process.env, ORCHESTRATOR_REASONING_EFFORT: 'low', GV_DELEGATION_PROBE: '1' },
+      env: {
+        ...process.env,
+        ...(local ? { GV_EDITORIAL_LOCAL_ONLY: '1' } : {}),
+        ORCHESTRATOR_REASONING_EFFORT: 'low',
+        GV_DELEGATION_PROBE: '1',
+      },
     },
   );
 }
@@ -127,13 +132,27 @@ const delivered =
   editorial.output.text.trim().length > 0;
 const markerKept = delivered && editorial.output.text.includes('[[123456]]');
 
-if (!routedOk || !delivered) {
+const preserved = delivered && probePreservesFacts(editorial.output.text);
+if (
+  !routedOk ||
+  !delivered ||
+  !preserved ||
+  (local &&
+    (editorial?.model !== LOCAL_EDITORIAL_MODEL || editorial?.consolidated?.verdict !== 'pass'))
+) {
   report(
     'broken',
     {
-      reason: !routedOk
-        ? 'el orquestador no derivó al editorial-agent'
-        : 'el subagente no entregó draft',
+      error: route?.delegation?.error,
+      modelUsed: route?.delegation?.model,
+      reason:
+        editorial?.consolidated?.verdict === 'blocked'
+          ? 'revisión bloqueada'
+          : delivered && !preserved
+            ? 'datos alterados'
+            : !routedOk
+              ? 'el orquestador no derivó al editorial-agent'
+              : 'el subagente no entregó draft',
       recommended: route?.recommended,
       providerFailures: editorial?.providerFailures,
       verification: editorial?.verification,
@@ -153,7 +172,8 @@ report(
     routed: true,
     delivered: true,
     markerKept,
-    verification: editorial.verification,
+    factsPreserved: preserved,
+    verification: editorial.consolidated?.verdict ?? editorial.verification,
     claimState: editorial.claimState,
     semanticState: editorial.semanticState,
     consolidated: editorial.consolidated?.verdict,

@@ -14,7 +14,7 @@
  *      npm run opencode:session
  */
 import { runSync, run } from '../core/run-command.js';
-import { healOpencodeDrift, writeSessionConfig } from './opencode-session-scope.js';
+import { healOpencodeDrift, createOpenCodeSession } from './opencode-session-scope.js';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -30,13 +30,13 @@ function main(): void {
     process.exit(1);
   }
 
-  const sessionConfig = writeSessionConfig(root);
-  console.log(`[opencode-session] OPENCODE_CONFIG=${sessionConfig}`);
+  const sessionEnv = createOpenCodeSession(root);
+  console.log(`[opencode-session] OPENCODE_CONFIG=${sessionEnv.OPENCODE_CONFIG}`);
 
   // stdio inherit: el TUI corre EN esta consola (interactivo, no daemon).
   const child = run('opencode', process.argv.slice(2), {
     stdio: 'inherit',
-    env: { OPENCODE_CONFIG: sessionConfig },
+    env: sessionEnv,
   });
 
   child.on('exit', (code) => {

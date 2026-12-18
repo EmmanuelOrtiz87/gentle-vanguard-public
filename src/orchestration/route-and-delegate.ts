@@ -29,6 +29,7 @@
  *   `migration` es opcional: solo aparece cuando el pedido activó la migración.
  */
 
+import { localEditorialOnly } from '../agents/editorial-local.js';
 import { existsSync, mkdirSync, appendFileSync } from 'fs';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
@@ -193,6 +194,7 @@ async function main(): Promise<void> {
   // 1c. Lossless compression of task/context (mode 'input' protects model
   //     reasoning). Falls back to the original when too short / not improved.
   const isEditorial = rec.recommended === 'editorial-agent';
+  if (localEditorialOnly() && !isEditorial) throw Error('La prueba local requiere editorial-agent');
   const operation = editorialIntent(task);
   const sourceFile = sourceFiles[0];
   const synthesis =
@@ -381,7 +383,7 @@ async function main(): Promise<void> {
   //    una sola generación bajo el default global (600 s).
   // Opt-in per task. Preserve explicit host overrides and the budget-aware resolver.
   const result = await delegateWithGuardrail({
-    ...editorialCodexOptions(codex, rec),
+    ...editorialCodexOptions(codex, rec, process.env, synthesis),
     agent: rec.recommended,
     task:
       synthesis && operation === 'summary'
@@ -563,9 +565,11 @@ export function editorialCodexOptions(
   enabled: boolean,
   rec: { domain: string; recommended: string },
   env: NodeJS.ProcessEnv = process.env,
+  synthesis = false,
 ) {
   if (
     !enabled ||
+    env.GV_EDITORIAL_LOCAL_ONLY === '1' ||
     rec.recommended !== 'editorial-agent' ||
     rec.domain !== 'editorial' ||
     env.ORCHESTRATOR_MODEL ||
@@ -574,7 +578,12 @@ export function editorialCodexOptions(
     env.SESSION_MODEL
   )
     return {};
-  const advice = codexAdvice(rec.domain, rec.recommended);
+  const advice = codexAdvice(
+    rec.domain,
+    rec.recommended,
+    undefined,
+    synthesis ? 'high' : undefined,
+  );
   if (!advice.model || !advice.effort) return {};
   return { model: advice.model, codexEffort: env.ORCHESTRATOR_REASONING_EFFORT || advice.effort };
 }

@@ -1,5 +1,6 @@
 {
-  "revision": "440e334308fb1ba8",
+  "revision": "03ce24a93830eb91",
+  "settlement": "ARS-BCRA-4-v1",
   "products": {
     "course-base:agentes-ia": {
       "slug": "agentes-ia",
@@ -44,6 +45,21 @@
         "requiresEntitlement": true,
         "format": "bundle",
         "manifest": "/api/portal/content/course/alfabetizacion-digital"
+      }
+    },
+    "course-base:automatizacion-ia": {
+      "slug": "automatizacion-ia",
+      "tier": "course-base",
+      "title": "Automatización de Procesos con IA para pymes",
+      "price": 50,
+      "currency": "USD",
+      "delivery": {
+        "kind": "portal-api",
+        "contentKind": "course",
+        "path": "data/courses/automatizacion-ia",
+        "requiresEntitlement": true,
+        "format": "bundle",
+        "manifest": "/api/portal/content/course/automatizacion-ia"
       }
     },
     "course-base:ciberseguridad": {
@@ -139,7 +155,7 @@
     "course-base:gentle-vanguard": {
       "slug": "gentle-vanguard",
       "tier": "course-base",
-      "title": "Gentle-Vanguard",
+      "title": "GentleVanguard",
       "price": 50,
       "currency": "USD",
       "delivery": {
@@ -164,6 +180,21 @@
         "requiresEntitlement": true,
         "format": "bundle",
         "manifest": "/api/portal/content/course/git-github"
+      }
+    },
+    "course-base:gobernanza-ia": {
+      "slug": "gobernanza-ia",
+      "tier": "course-base",
+      "title": "Gobernanza y Cumplimiento de IA — EU AI Act para empresas",
+      "price": 50,
+      "currency": "USD",
+      "delivery": {
+        "kind": "portal-api",
+        "contentKind": "course",
+        "path": "data/courses/gobernanza-ia",
+        "requiresEntitlement": true,
+        "format": "bundle",
+        "manifest": "/api/portal/content/course/gobernanza-ia"
       }
     },
     "course-base:ia-avanzado": {
@@ -931,6 +962,21 @@
         "manifest": "/api/portal/content/toolkit/ai-engineering-toolkit"
       }
     },
+    "toolkit:automatizacion-ia-toolkit": {
+      "slug": "automatizacion-ia-toolkit",
+      "tier": "toolkit",
+      "title": "Toolkit de Automatización de Procesos con IA",
+      "price": 80,
+      "currency": "USD",
+      "delivery": {
+        "kind": "portal-api",
+        "contentKind": "toolkit",
+        "path": "data/toolkits/automatizacion-ia-toolkit",
+        "requiresEntitlement": true,
+        "format": "bundle",
+        "manifest": "/api/portal/content/toolkit/automatizacion-ia-toolkit"
+      }
+    },
     "toolkit:ciberseguridad-toolkit": {
       "slug": "ciberseguridad-toolkit",
       "tier": "toolkit",
@@ -944,6 +990,21 @@
         "requiresEntitlement": true,
         "format": "bundle",
         "manifest": "/api/portal/content/toolkit/ciberseguridad-toolkit"
+      }
+    },
+    "toolkit:gobernanza-ia-toolkit": {
+      "slug": "gobernanza-ia-toolkit",
+      "tier": "toolkit",
+      "title": "Toolkit de Gobernanza y Cumplimiento de IA",
+      "price": 80,
+      "currency": "USD",
+      "delivery": {
+        "kind": "portal-api",
+        "contentKind": "toolkit",
+        "path": "data/toolkits/gobernanza-ia-toolkit",
+        "requiresEntitlement": true,
+        "format": "bundle",
+        "manifest": "/api/portal/content/toolkit/gobernanza-ia-toolkit"
       }
     },
     "toolkit:ia-administracion-pro": {

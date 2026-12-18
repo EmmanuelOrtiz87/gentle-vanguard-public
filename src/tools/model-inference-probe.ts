@@ -16,8 +16,8 @@
  * solo a modelos CUALIFICADOS (inferencia real reciente y exitosa).
  *
  * Uso:
- *   npm run models:infer                       # sondea el modelo activo
- *   npm run models:infer -- --model opencode-zen-C/big-pickle
+ *   npm run models:infer                       # sondea modelos locales
+ *   npm run models:infer -- --allow-remote --model opencode-zen-C/big-pickle
  *   npm run models:infer -- --check            # NO sondea: evalua evidencia
  *   npm run models:infer -- --json             # salida machine-readable
  *
@@ -35,10 +35,13 @@
  * fallar cuando el stack SI puede inferir.
  */
 
+import { modelStatePath } from '../ml/model-session-state.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { spawn as nodeSpawn } from 'child_process';
 import { join } from 'path';
+import { permittedLocalTarget, requireLocalOllama } from '../ml/local-probe-policy.js';
+import { EXTERNAL_SUBSTRATE_PROVIDERS } from '../ml/external-substrates.js';
 import { discoverLocalModels } from '../ml/local-provider-discovery.js';
 import { dirname } from 'path';
 import { createRequire } from 'module';
@@ -79,24 +82,6 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_LOCAL_TIMEOUT_MS = 90_000;
 /** Session id del probe: NO es el id de la sesion del agente (no suma al budget). */
 const PROBE_SESSION_ID = 'probe:model-inference';
-
-/**
- * Hosts CLI que sirven modelos FUERA del HTTP de OpenCode: un target con
- * provider en este set no es sondeable por `{baseURL}/chat/completions` y su
- * servicio lo verifica el doctor del host (`codex:doctor`, `token:safety`,
- * ...). Clasificarlo NOT_FOUND fabricaba un UNKNOWN eterno mientras el
- * substrate real servia (regresión 2026-11-27: streak exit=2 de ~21 h).
- */
-const EXTERNAL_SUBSTRATE_PROVIDERS = new Set([
-  'codex',
-  'zcode',
-  'kimi',
-  'minimax',
-  'qoder',
-  'copilot',
-  'antigravity',
-  'claude',
-]);
 
 /**
  * Providers cuya ruta de CONSUMO es el cliente OpenCode (sesión interactiva,
@@ -224,9 +209,7 @@ function readJson<T>(path: string): T | null {
 }
 
 function activeModel(): { model: string; provider: string } | null {
-  const active = readJson<{ model?: string; provider?: string }>(
-    `${ROOT}/.runtime/model-active.json`,
-  );
+  const active = readJson<{ model?: string; provider?: string }>(modelStatePath(ROOT));
   if (!active?.model) return null;
   const provider =
     active.provider || (active.model.includes('/') ? active.model.split('/')[0] : '');
@@ -357,7 +340,11 @@ function registryCandidates(): string[] {
     .map(([id]) => id);
 }
 
-async function resolveTargets(models: string[], includeRegistry: boolean): Promise<Target[]> {
+async function resolveTargets(
+  models: string[],
+  includeRegistry: boolean,
+  checkOnly: boolean,
+): Promise<Target[]> {
   const config = loadOpenCodeConfig();
   const providers = config?.provider ?? {};
   const active = activeModel();
@@ -384,7 +371,7 @@ async function resolveTargets(models: string[], includeRegistry: boolean): Promi
   }
   if (includeRegistry && !explicit) requested.push(...registryCandidates());
   if (requested.length === 0) {
-    if (active) push(active.provider, active.model);
+    if (active && checkOnly) push(active.provider, active.model);
     return targets;
   }
 
@@ -441,6 +428,7 @@ async function probeTarget(
   key: string | null,
   timeoutMs: number,
   localTimeoutMs: number,
+  remote: boolean,
 ): Promise<ProbeOutcome> {
   const checkedAt = new Date().toISOString();
   const started = Date.now();
@@ -494,7 +482,9 @@ async function probeTarget(
   const budget = isLocalProvider(baseURL) ? localTimeoutMs : timeoutMs;
   const timer = setTimeout(() => controller.abort(), budget);
   try {
+    if (!remote && target.provider === 'ollama') await requireLocalOllama(target.model);
     const res = await fetch(url, {
+      redirect: 'error',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -508,6 +498,9 @@ async function probeTarget(
       body: JSON.stringify({
         model: target.model,
         messages: [{ role: 'user', content: 'PING' }],
+        ...(target.provider === 'lm-studio' && target.model === 'prism-ml/bonsai-27b'
+          ? { reasoning_effort: 'none' }
+          : {}),
         max_tokens: 1,
         stream: false,
       }),
@@ -522,7 +515,7 @@ async function probeTarget(
       // un límite de cuota de la API se verifica por el CLIENTE antes de
       // descalificar (regresión 2026-11-27: créditos free del cliente vivos
       // mientras la API reportaba FreeUsageLimitError).
-      if (shouldVerifyViaClient(classified.status, target.provider)) {
+      if (remote && shouldVerifyViaClient(classified.status, target.provider)) {
         const client = await verifyViaOpencodeClient(target, timeoutMs);
         if (client.served) {
           return {
@@ -690,13 +683,46 @@ export function verdictOf(outcomes: Array<Pick<ProbeOutcome, 'status' | 'respond
 export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   clientVerificationsUsed = 0;
   const args = parseArgs(argv);
-  const targets = await resolveTargets(args.models, args.registry);
+  const remote =
+    argv.includes('--allow-remote') &&
+    !argv.includes('--local-only') &&
+    !args.registry &&
+    args.models.length === 1;
+  const resolved = await resolveTargets(args.models, args.registry && args.check, args.check);
+  const config = loadOpenCodeConfig();
+  const providers = config?.provider ?? {};
+  const targets = resolved.filter((t) => {
+    if (args.check || remote) return true;
+    if (t.provider === 'ollama' && /(?:-cloud|:cloud)$/i.test(t.model)) return false;
+    const provider = providers[t.provider];
+    if (!provider) return args.models.length > 0 && !argv.includes('--local-only');
+    const url = providerBaseURL(provider);
+    return (
+      !!url &&
+      permittedLocalTarget(
+        t.provider,
+        url,
+        args.models.length > 0 && !argv.includes('--local-only'),
+      )
+    );
+  });
 
   if (targets.length === 0) {
     if (args.json) {
-      log(JSON.stringify({ status: 'indeterminate', reason: 'sin modelo objetivo' }, null, 2));
+      log(
+        JSON.stringify(
+          {
+            status: 'indeterminate',
+            reason: 'sin objetivo permitido. Remoto manual requiere --model y --allow-remote',
+          },
+          null,
+          2,
+        ),
+      );
     } else {
-      log('[model-inference-probe] INDETERMINADO: no hay modelo activo ni --model');
+      log(
+        '[model-inference-probe] INDETERMINADO: sin objetivo permitido. Remoto manual requiere --model y --allow-remote',
+      );
     }
     return 2;
   }
@@ -731,8 +757,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
 
   // ── Modo sonda: inferencia real.
-  const config = loadOpenCodeConfig();
-  const providers = config?.provider ?? {};
+  if (argv.includes('--reuse-fresh')) {
+    const file = loadInferenceEvidence(args.evidencePath ?? inferenceEvidencePath(ROOT));
+    if (
+      targets.every(
+        (t) => evaluateInferenceEntry(findInferenceEntry(file, t.key), file?.ttlSeconds) === 'PASS',
+      )
+    ) {
+      log(JSON.stringify({ cached: true, targets: targets.map((t) => t.key) }));
+      return 0;
+    }
+  }
   const auth = loadAuthFile();
 
   // Los objetivos se sondean EN PARALELO: el peor caso lo marca el timeout mas
@@ -747,6 +782,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         credential?.key ?? null,
         args.timeoutMs,
         args.localTimeoutMs,
+        remote,
       );
     }),
   );

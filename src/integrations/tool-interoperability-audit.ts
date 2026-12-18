@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /** Audita disponibilidad real y contratos cross-tool sin leer credenciales. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { readJsonOrNull } from '../core/json-io.js';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { CRITICAL_SKILLS } from './zcode-sync.js';
+import { selectorReadbacks } from '../ml/model-session-state.js';
 import { codexTokenSafetyProblems, parseTomlScalars } from '../tokens/token-safety.js';
 
 type Status = 'PASS' | 'WARN' | 'FAIL';
@@ -285,6 +287,36 @@ function fileContains(path: string, pattern: RegExp): boolean {
   }
 }
 
+// MiniMax conserva nombres incluso después de quitar un servidor. El panel
+// escribe mcp.json y su prueba de conexión no actualiza ese inventario.
+function hasMiniMaxLocalEngram(path: string): boolean {
+  const config = readJsonOrNull<{ mcpServers?: { engram?: Record<string, unknown> } }>(path);
+  const server = config?.mcpServers?.engram;
+  if (
+    !server ||
+    server.enabled !== true ||
+    (server.configured !== undefined && server.configured !== true)
+  )
+    return false;
+  const { command, args } = server;
+  if (
+    (server.type ?? server.transport) !== 'stdio' ||
+    typeof command !== 'string' ||
+    !isAbsolute(command) ||
+    (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(command)) ||
+    !/^engram(?:\.exe)?$/i.test(basename(command)) ||
+    !Array.isArray(args) ||
+    args[0] !== 'mcp' ||
+    !args.every((arg) => typeof arg === 'string')
+  )
+    return false;
+  try {
+    return statSync(command).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function hasMiniMaxEngramMcpRuntime(path: string): boolean {
   const config = readJson(path);
   const servers = config?.servers;
@@ -292,15 +324,21 @@ export function hasMiniMaxEngramMcpRuntime(path: string): boolean {
   return servers.some((server) => {
     if (!server || typeof server !== 'object') return false;
     const record = server as Record<string, unknown>;
-    const name = `${record.raw ?? ''} ${record.segment ?? ''}`.toLowerCase();
-    if (!name.includes('engram')) return false;
+    if (
+      ![record.raw, record.segment].some(
+        (name) => typeof name === 'string' && /^(?:configured\/)?engram$/i.test(name),
+      )
+    )
+      return false;
     const tools = record.tools;
     return (
       Array.isArray(tools) &&
       tools.some((tool) => {
         if (!tool || typeof tool !== 'object') return false;
         const toolRecord = tool as Record<string, unknown>;
-        return `${toolRecord.raw ?? ''} ${toolRecord.segment ?? ''}`.includes('mem_');
+        return [toolRecord.raw, toolRecord.segment].some(
+          (name) => typeof name === 'string' && /^mem_\w+$/.test(name),
+        );
       })
     );
   });
@@ -391,7 +429,9 @@ export function auditTools(
     join(home, '.gemini', 'GEMINI.md'),
     /Engram|Memory Protocol/i,
   );
-  const minimaxMcp = hasMiniMaxEngramMcpRuntime(join(home, '.minimax', 'mcp-runtime-names.json'));
+  const minimaxMcp = hasMiniMaxLocalEngram(join(home, '.minimax', 'mcp.json'));
+  const historicalOnly =
+    !minimaxMcp && hasMiniMaxEngramMcpRuntime(join(home, '.minimax', 'mcp-runtime-names.json'));
   const kimiProjectMcp = hasEngramJsonServer(join(root, '.kimi-code', 'mcp.json'), [
     ['mcpServers'],
   ]);
@@ -489,8 +529,10 @@ export function auditTools(
       assets: minimaxAssetsFresh ? 'fresh' : 'stale',
       hostType: 'desktop IDE/pi-agent',
       detail: minimaxMcp
-        ? 'Desktop IDE/pi-agent; Engram MCP detectado en mcp-runtime-names.json'
-        : 'Desktop IDE/pi-agent; Engram MCP no configurado',
+        ? 'Engram local habilitado en mcp.json. Verificar la conexión con Test connection.'
+        : historicalOnly
+          ? 'Solo hay evidencia histórica de Engram. Revisar Settings → MCP y mcp.json.'
+          : 'Falta una configuración local válida y habilitada de Engram en mcp.json.',
     },
     {
       tool: 'GitHub Copilot',
@@ -680,6 +722,7 @@ async function main(): Promise<void> {
   const scope =
     'desktop IDE project/configuration surfaces only; no product command probes or host task execution';
   const declaredProfiles = referenceProfileReports(process.cwd());
+  const selectorReads = selectorReadbacks(process.cwd());
   console.log(
     JSON.stringify(
       {
@@ -687,6 +730,7 @@ async function main(): Promise<void> {
         scope,
         expectedCriticalSkills: CRITICAL_SKILLS.length,
         tools: rows,
+        selectorReads,
         declaredProfiles,
       },
       null,

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-01T08:46:08.000Z",
+  "generated": "2026-12-17T19:42:38.000Z",
   "counts": {
     "courses": 30,
     "ebooks": 33,
@@ -204,7 +204,7 @@
         "id": "ia-fundamentos",
         "title": "IA — De 0 a 100 (Nivel 1)",
         "level": "de 0 a 100",
-        "hours": 16,
+        "hours": 19,
         "categories": [
           "ia-aplicada"
         ]

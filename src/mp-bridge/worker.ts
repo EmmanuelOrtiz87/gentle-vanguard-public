@@ -12,10 +12,11 @@
  *
  * Endpoints:
  *   POST /api/mp/preference  — crea una preferencia Checkout Pro (server-side)
- *   POST /api/mp/webhook     — IPN de MercadoPago: verifica el pago y notifica
+ *   POST /api/mp/webhook     — Webhook firmado de Mercado Pago: verifica el pago y notifica
  *   GET  /api/mp/health      — health check (sin secretos)
  *
  * Env vars:
+ *   MP_WEBHOOK_SECRET   — clave de Webhooks de Mercado Pago (entrada)
  *   MP_ACCESS_TOKEN     — access token de MercadoPago (obligatorio)
  *   MP_PUBLIC_KEY       — public key para el Wallet Brick del cliente (obligatorio)
  *   MP_BRIDGE_SECRET    — secreto compartido opcional: si está definido, el
@@ -37,7 +38,27 @@
 
 import { StandardWebhooks } from '../webhooks/standard-webhooks.js';
 import { pathToFileURL } from 'url';
+import { signedPaymentId } from './payment-signature.js';
 import catalog from './catalog.json';
+import { download, proof } from './delivery.js';
+import { pesoQuote, sameQuote, settlement, type Quote } from './bcra.js';
+
+function settlesInPesos() {
+  return (catalog as { settlement?: string }).settlement === settlement;
+}
+
+async function getQuote(url: URL, cors: Record<string, string>) {
+  const key = url.searchParams.get('tier') + ':' + url.searchParams.get('slug');
+  const product = (catalog.products as Record<string, { price: number }>)[key];
+  if (!settlesInPesos() || !product) return error('Producto no disponible', 404, cors);
+  try {
+    const quote = await pesoQuote(product.price);
+    return json({ ok:true, catalogRevision:catalog.revision, key, quote }, 200,
+      { ...cors, 'Cache-Control':'no-store' });
+  } catch {
+    return error('Cotización del BCRA no disponible', 503, cors);
+  }
+}
 
 /** KV mínimo (evita depender de @cloudflare/workers-types). Exportado para
  *  que los tests puedan tipar el fake correctamente. */
@@ -45,10 +66,14 @@ export interface KVNamespace {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
-  list(opts?: { prefix?: string }): Promise<{ keys: Array<{ name: string }> }>;
+  list(opts?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
+    keys: Array<{ name: string }>; list_complete?: boolean; cursor?: string;
+  }>;
 }
 
 export interface Env {
+  READER?: { fetch(req:Request):Promise<Response> };
+  MP_WEBHOOK_SECRET?: string;
   MP_ACCESS_TOKEN?: string;
   MP_PUBLIC_KEY?: string;
   MP_BRIDGE_SECRET?: string;
@@ -120,6 +145,8 @@ async function createPreference(
     currency?: string;
     externalReference?: string;
     backUrl?: string;
+    quote?: Quote;
+    catalogRevision?: string;
   };
   if (!b || typeof b !== 'object') return error('Producto requerido', 400, cors);
   const product = (catalog.products as Record<string, { slug: string; tier: string; title: string; price: number; currency: string }>)[`${b.tier}:${b.slug}`];
@@ -136,8 +163,18 @@ async function createPreference(
   }
   // La atribución también es del servidor: una referencia del cliente no debe
   // otorgar otro material por un pago de menor importe.
-  const externalReference = `gv_${tier}_${product.slug}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const baseUrl = (b.backUrl || '').replace(/\/+$/, '');
+  let quote: Quote | undefined;
+  if (settlesInPesos()) {
+    if (!env.SALES_KV) return error('Registro de cotizaciones no disponible', 503, cors);
+    if (!b.quote || b.catalogRevision !== catalog.revision)
+      return error('Falta confirmar la cotización', 409, cors);
+    try { quote = await pesoQuote(product.price); }
+    catch { return error('Cotización del BCRA no disponible', 503, cors); }
+    if (!sameQuote(quote,b.quote)) return error('La cotización cambió',409,cors);
+  }
+  const suffix = (quote ? 'ars' : '') + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
+  const externalReference = `gv_${tier}_${product.slug}_${Date.now()}_${suffix}`;
+  const baseUrl = quote ? 'https://gentlevanguard.github.io/academy' : (b.backUrl || '').replace(/\/+$/, '');
 
   const payload: Record<string, unknown> = {
     items: [
@@ -145,15 +182,23 @@ async function createPreference(
         id: `${tier}:${product.slug}`,
         title,
         quantity: 1,
-        unit_price: unitPrice,
-        currency_id: currency,
+        unit_price: quote?.ars ?? unitPrice,
+        currency_id: quote ? 'ARS' : currency,
       },
     ],
     auto_return: 'approved',
     external_reference: externalReference,
     statement_descriptor: 'GENTLE-VANGUARD ACADEMY',
-    notification_url: `${workerOrigin}/api/mp/webhook`,
+    notification_url: `${workerOrigin}/api/mp/webhook?source_news=webhooks`,
   };
+  if (quote) {
+    const start = Date.now();
+    payload.expires = true;
+    payload.expiration_date_from = new Date(start).toISOString();
+    payload.expiration_date_to = new Date(start + 15 * 60000).toISOString();
+    // Keep the approved quote independent of subsequent changes to the rate.
+    await env.SALES_KV!.put('fx:' + externalReference, JSON.stringify(quote), { expirationTtl: 90 * 86400 });
+  }
   if (baseUrl) {
     payload.back_urls = {
       success: `${baseUrl}/?mp=success&ref=${encodeURIComponent(externalReference)}`,
@@ -194,6 +239,8 @@ async function createPreference(
     {
       ok: true,
       catalogRevision: catalog.revision,
+      ...(quote ? { quote } : {}),
+      ...(quote && env.READER && env.SALES_POLL_SECRET ? {deliveryProof:proof(env.SALES_POLL_SECRET,externalReference)} : {}),
       preferenceId: data.id,
       initPoint: data.init_point || data.sandbox_init_point,
       externalReference: externalReference,
@@ -248,13 +295,17 @@ async function notifySale(env: Env, sale: Record<string, unknown>): Promise<void
       `sale:${paymentId}:${ref}`,
       `consumer:portal:${paymentId}:${ref}`,
     ];
+    let failed = false;
     for (const key of keys) {
       try {
         await env.SALES_KV.put(key, body);
       } catch (err) {
-        console.error(`[mp-bridge] KV enqueue falló (${key}): ${err instanceof Error ? err.message : err}`);
+        failed = true;
+        console.error('[mp-bridge] No se pudo encolar una venta', err instanceof Error ? err.name : 'KV');
       }
     }
+    // Reintentar el webhook es seguro. Confirmarlo sin ambas copias perdería una venta.
+    if (failed) throw new Error('Entrega pendiente de reintento');
   }
   // 2) Push best-effort al CRM (si hay URL configurada).
   if (!env.CRM_WEBHOOK_URL) return;
@@ -440,22 +491,29 @@ async function handleSalesPending(req: Request, env: Env): Promise<Response> {
   if (!env.SALES_KV) return error('SALES_KV no configurado', 500);
   if (!pollAuthorized(req, env)) return error('no autorizado', 401);
   const url = new URL(req.url);
-  const limit = Math.min(Number(url.searchParams.get('limit') || 50) || 50, 200);
+  const limit = Math.max(1, Math.min(Math.floor(Number(url.searchParams.get('limit')) || 50), 200));
+  const cursor = url.searchParams.get('cursor') || undefined;
   const consumer = resolveConsumer(url.searchParams.get('consumer'));
   const prefix = QUEUE_PREFIXES[consumer];
 
-  const listed = await env.SALES_KV.list({ prefix });
+  const kv = env.SALES_KV;
+  const listed = await kv.list({ prefix, limit, cursor });
+  const keys = listed.keys.slice(0, limit).filter((k) => isOwnKey(k.name, prefix));
   const sales: Array<Record<string, unknown>> = [];
-  for (const k of listed.keys.slice(0, limit)) {
-    if (!isOwnKey(k.name, prefix)) continue;
-    const raw = await env.SALES_KV.get(k.name);
-    if (raw) {
+  for (let i = 0; i < keys.length; i += 6) {
+    const batch = keys.slice(i, i + 6);
+    const rows = await Promise.all(batch.map((key) => kv.get(key.name)));
+    for (const [index, raw] of rows.entries()) {
+      if (!raw) continue;
       try {
-        sales.push({ ...JSON.parse(raw), _key: k.name, _consumer: consumer });
-      } catch { /* entrada corrupta → se ignora */ }
+        sales.push({ ...JSON.parse(raw), _key: batch[index].name, _consumer: consumer });
+      } catch {
+        console.warn('[mp-bridge] Registro de venta ilegible');
+      }
     }
   }
-  return json({ ok: true, consumer, prefix, count: sales.length, sales });
+  const nextCursor = listed.list_complete === false ? listed.cursor : undefined;
+  return json({ ok: true, consumer, prefix, count: sales.length, sales, nextCursor });
 }
 
 /**
@@ -497,23 +555,25 @@ async function handleSalesAck(req: Request, env: Env): Promise<Response> {
   return json({ ok: true, acked, consumer, prefix });
 }
 
-/** IPN de MercadoPago: verifica el pago y registra la venta. */
+/** Webhook firmado de Mercado Pago: verifica el pago y registra la venta. */
 async function handleWebhook(req: Request, env: Env): Promise<Response> {
-  // Formato nuevo: JSON { type, data: { id } } · Formato legacy: ?topic=payment&id=
-  let paymentId: string | null = null;
-  const contentType = req.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    const body = (await req.json().catch(() => ({}))) as { data?: { id?: string | number } };
-    paymentId = body.data?.id !== undefined && body.data?.id !== null ? String(body.data.id) : null;
-  }
-  if (!paymentId) {
-    const url = new URL(req.url);
-    paymentId = url.searchParams.get('id');
-  }
-  if (!paymentId) return error('payment id no encontrado', 400);
+  if (!env.MP_WEBHOOK_SECRET?.trim()) return error('Webhook sin configurar', 503);
+  const paymentId = signedPaymentId(req, env.MP_WEBHOOK_SECRET);
+  if (!paymentId) return error('Firma inválida', 401);
+
+  const body = (await req.json().catch(() => null)) as {
+    type?: unknown;
+    data?: { id?: unknown };
+  } | null;
+  const id = body?.data?.id;
+  if (
+    body?.type !== 'payment' ||
+    !(typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id))) ||
+    String(id) !== paymentId
+  ) return error('Notificación de pago inválida', 400);
 
   const payment = await verifyPayment(env, paymentId);
-  if (!payment) return error('no se pudo verificar el pago', 502);
+  if (!payment || String(payment.id) !== paymentId) return error('No se pudo verificar el pago', 502);
 
   const status = String(payment.status || '');
   const sale = {
@@ -529,6 +589,20 @@ async function handleWebhook(req: Request, env: Env): Promise<Response> {
   };
 
   if (status === 'approved') {
+    const reference = String(sale.externalReference ?? '');
+    if (/^gv_[a-z-]+_[a-z0-9-]+_\d+_ars[a-f0-9]{16}$/.test(reference)) {
+      const stored = await env.SALES_KV?.get('fx:' + reference);
+      // KV can lag behind the notification. Let Mercado Pago retry.
+      if (!stored) return error('Cotización pendiente de sincronización', 503);
+      const quote: Quote = JSON.parse(stored);
+      if (sale.currency === 'ARS' && sale.amount === quote.ars) {
+        await notifySale(env, { ...sale, verifiedQuote: quote });
+        if(env.READER && /^\d+$/.test(paymentId)) await env.SALES_KV!.put('paid:'+reference,paymentId,{expirationTtl:7*86400});
+        return json({ ok:true, status, paymentId });
+      }
+      await notifySale(env, { ...sale, needsReview: true });
+      return json({ ok:true, status, paymentId, needsReview:true });
+    }
     await notifySale(env, sale);
   }
   // Responder 200 siempre (MercadoPago reintenta si no responde 2xx).
@@ -589,13 +663,15 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     try {
+      if (req.method==='POST' && url.pathname==='/api/mp/download') return await download(req,env,cors,verifyPayment);
       if (url.pathname === '/api/mp/health') {
         return json(
-          { ok: true, hasToken: Boolean(env.MP_ACCESS_TOKEN), hasPublicKey: Boolean(env.MP_PUBLIC_KEY), catalogRevision: catalog.revision },
+          { ok: true, hasToken: Boolean(env.MP_ACCESS_TOKEN), hasPublicKey: Boolean(env.MP_PUBLIC_KEY), catalogRevision: catalog.revision, reader: Boolean(env.READER && env.SALES_POLL_SECRET), settlement: settlesInPesos() ? settlement : 'USD', products: Object.keys(catalog.products).length },
           200,
           cors,
         );
       }
+      if (req.method === 'GET' && url.pathname === '/api/mp/quote') return getQuote(url, cors);
       if (url.pathname === '/api/mp/diag') {
         return handleDiag(env);
       }
@@ -603,10 +679,10 @@ export default {
         return handlePreference(req, env);
       }
       if (url.pathname === '/api/mp/webhook' && req.method === 'POST') {
-        return handleWebhook(req, env);
+        return await handleWebhook(req, env);
       }
       if (url.pathname === '/api/mp/sales/pending' && req.method === 'GET') {
-        return handleSalesPending(req, env);
+        return await handleSalesPending(req, env);
       }
       if (url.pathname === '/api/mp/sales/ack' && req.method === 'POST') {
         return handleSalesAck(req, env);
@@ -636,6 +712,7 @@ export default {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { createServer } = await import('node:http');
   const env: Env = {
+    MP_WEBHOOK_SECRET: process.env.MP_WEBHOOK_SECRET,
     MP_ACCESS_TOKEN: process.env.MP_ACCESS_TOKEN,
     MP_PUBLIC_KEY: process.env.MP_PUBLIC_KEY,
     MP_BRIDGE_SECRET: process.env.MP_BRIDGE_SECRET,

@@ -279,9 +279,13 @@ a.gv-btn:hover,
 a.gv-btn:focus-visible {
   text-decoration: none;
 }
+/* The gradient stays identical in both themes. Its ink must not invert with the page. */
+:root {
+  --gv-primary-ink: #090c11;
+}
 .gv-btn-primary {
-  color: #0f1115;
-  background: var(--gv-gradient, linear-gradient(135deg, #a78bfa, #22d3ee));
+  color: var(--gv-primary-ink);
+  background: var(--gv-gradient, linear-gradient(135deg, #6E4DEB 0%, #7B63E8 52%, #06B6D4 100%));
 }
 .gv-btn-ghost {
   border-color: color-mix(in srgb, var(--gv-cyan, var(--gv-primary, #22d3ee)) 42%, transparent);

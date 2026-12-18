@@ -12,7 +12,8 @@
  *   npx tsx src/design/design-token-pipeline.ts --json              # JSON output of generated files
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, watchFile } from 'fs';
+import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
+import { writeGeneratedText } from '../core/generated-text.js';
 import { resolve, dirname, basename } from 'path';
 import { runNpxTsxSync } from '../core/run-command.js';
 
@@ -187,7 +188,13 @@ function generateSCSS(brand: BrandConfig): string {
 function writeTokenFile(filePath: string, content: string): GeneratedFile {
   const fullPath = resolve(process.cwd(), filePath);
   mkdirSync(dirname(fullPath), { recursive: true });
-  writeFileSync(fullPath, content);
+  writeGeneratedText(
+    fullPath,
+    content,
+    filePath === JSON_FILE
+      ? /^    "generated": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z",$/m
+      : undefined,
+  );
   const lines = content.split('\n').filter((l) => l.includes(':') || l.includes(';'));
   const tokenCount = lines.length;
   return {

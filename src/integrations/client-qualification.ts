@@ -18,6 +18,8 @@ import Database from 'better-sqlite3';
 import { EventRepo } from '../database/nexus/repositories/EventRepo.js';
 import { writeSessionConfig } from '../tools/opencode-session-scope.js';
 import { probeQoderRead } from './qoder-readonly-probe.js';
+import { probeLocalClient } from './local-client-probe.js';
+import { passiveClientEvidence } from './passive-client-evidence.js';
 
 /** v2 delegates asynchronously through subagent. Read real history; never replay v1 task. */
 export function readV2Delegation(
@@ -255,7 +257,7 @@ export function assessModelProbe(
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const root = process.cwd();
   const dir = join(root, '.runtime/client-qualification');
   mkdirSync(dir, { recursive: true });
@@ -300,10 +302,12 @@ function main(): void {
     fingerprint.update(path).update(existsSync(path) ? readFileSync(path) : 'missing');
   const configFingerprint = fingerprint.digest('hex'); // Hash only; never emit credentials or config bytes.
   const cached = freshProbe(readJson(join(dir, 'opencode-probe.json')), configFingerprint);
+  const probeLocal = process.argv.includes('--probe-local');
   const clients = auditTools().map((row) => ({
     tool: row.tool,
     configuration: row.status,
     ...surfaceQualification(row.status),
+    ...(probeLocal ? { local: probeLocalClient(row.tool) } : {}),
   }));
   const hostArg = process.argv.indexOf('--host-session');
   const explicitHostId = hostArg < 0 ? undefined : process.argv[hostArg + 1];
@@ -421,6 +425,7 @@ function main(): void {
   const report = {
     generatedAt: new Date().toISOString(),
     clients,
+    ...(process.argv.includes('--observe') ? { passive: passiveClientEvidence(root) } : {}),
     codex: {
       ...bindingObservation(identityConfirmed),
       resolverExit: binding?.status ?? null,
@@ -437,6 +442,15 @@ function main(): void {
     probeRecordedAt,
     configFingerprint,
     memoryTransport,
+    ...(process.argv.includes('--probe-ollama-local')
+      ? { ollamaLocal: await (await import('./ollama-local-proof.js')).probeOllamaReadback() }
+      : {}),
+    ...(process.argv.includes('--probe-antigravity-local')
+      ? { antigravityLocal: await (await import('./antigravity-local.js')).probeAntigravityLocal() }
+      : {}),
+    ...(process.argv.includes('--probe-engram')
+      ? { hostEngram: await (await import('./host-engram-probe.js')).probeHostEngram(root) }
+      : {}),
     mcpInventory: inventoryCoverage(
       readJson(join(root, '.runtime/mcp-inventory/mcp-inventory-latest.json')),
     ),
@@ -474,4 +488,4 @@ if (
     process.argv[1]?.split(/[\\/]/).pop() ?? '',
   )
 )
-  main();
+  void main();

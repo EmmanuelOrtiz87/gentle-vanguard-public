@@ -17,9 +17,10 @@
  *   });
  */
 
+import { modelStatePath } from './model-session-state.js';
 import { runNpxTsx } from '../core/run-command.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 
 // =============================================================================
 // TYPES
@@ -73,7 +74,7 @@ interface FallbackState {
 // =============================================================================
 
 const ROOT = process.cwd();
-const STATE_FILE = join(ROOT, '.runtime', 'model-fallback-state.json');
+const STATE_FILE = join(dirname(modelStatePath(ROOT)), 'model-fallback-state.json');
 const REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
 const LOG_FILE = join(ROOT, '.logs', 'model-fallback.log');
 
@@ -169,7 +170,7 @@ function loadFallbackState(): FallbackState {
 
 function saveFallbackState(state: FallbackState): void {
   try {
-    const runtimeDir = join(ROOT, '.runtime');
+    const runtimeDir = dirname(STATE_FILE);
     if (!existsSync(runtimeDir)) mkdirSync(runtimeDir, { recursive: true });
     writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   } catch {
@@ -200,7 +201,7 @@ function getOrchestratorModel(): string {
   if (envModel) return envModel;
 
   // Try to read from active model file
-  const activeModelFile = join(ROOT, '.runtime', 'model-active.json');
+  const activeModelFile = modelStatePath(ROOT);
   try {
     if (existsSync(activeModelFile)) {
       const content = JSON.parse(readFileSync(activeModelFile, 'utf-8'));

@@ -9,9 +9,11 @@ import {
   writeFileSync,
 } from 'fs';
 import { dirname, join, resolve } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { createHash, randomUUID } from 'crypto';
 import { runNpxTsxSync } from '../core/run-command.js';
+import { readJsonOrNull, readJsonOrThrow } from '../core/json-io.js';
 
 export interface CheckpointManifestFile {
   path: string;
@@ -62,42 +64,59 @@ export interface StartupCheckpointResult {
   retention: StartupCheckpointPhaseResult | null;
 }
 
+function runCheckpointPhase(
+  root: string,
+  args: string[],
+  execute: typeof runNpxTsxSync,
+): StartupCheckpointPhaseResult {
+  try {
+    const result = execute(fileURLToPath(import.meta.url), args, {
+      cwd: root,
+      timeout: args[0] === 'create' ? 90_000 : 30_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    // The existing prune CLI reports per-directory failures on stderr, even at exit zero.
+    const partial = args[0] === 'prune' && result.stderr.includes('[CHECKPOINT] Failed to prune ');
+    if (result.status !== 0 || result.error || partial) {
+      const reason =
+        result.error?.message ??
+        (partial ? 'checkpoint retention incomplete' : `checkpoint exited ${result.status}`);
+      return {
+        ok: false,
+        stdout: result.stdout,
+        diagnostic: `${reason}; ${result.stderr.trim().slice(-800)}`,
+      };
+    }
+    return { ok: true, stdout: result.stdout };
+  } catch (error) {
+    return {
+      ok: false,
+      stdout: '',
+      diagnostic: (error instanceof Error ? error.message : String(error)).slice(-800),
+    };
+  }
+}
+
+/** The close orchestrator already has a separate retention phase. */
+export function runCheckpointCreation(
+  root: string,
+  label: string,
+  execute: typeof runNpxTsxSync = runNpxTsxSync,
+): StartupCheckpointPhaseResult {
+  return runCheckpointPhase(root, ['create', '--label', label, '--no-prune'], execute);
+}
+
 /** Owner-approved separate budgets: retention cannot invalidate a completed creation. */
 export function runStartupCheckpoint(
   root: string,
   label: string,
   execute: typeof runNpxTsxSync = runNpxTsxSync,
 ): StartupCheckpointResult {
-  const phase = (args: string[], retention = false): StartupCheckpointPhaseResult => {
-    try {
-      const result = execute(fileURLToPath(import.meta.url), args, {
-        cwd: root,
-        timeout: 30_000,
-        maxBuffer: 16 * 1024 * 1024,
-      });
-      // The existing prune CLI reports per-directory failures on stderr, even at exit zero.
-      const partial = retention && result.stderr.includes('[CHECKPOINT] Failed to prune ');
-      if (result.status !== 0 || result.error || partial) {
-        const reason =
-          result.error?.message ??
-          (partial ? 'checkpoint retention incomplete' : `checkpoint exited ${result.status}`);
-        return {
-          ok: false,
-          stdout: result.stdout,
-          diagnostic: `${reason}; ${result.stderr.trim().slice(-800)}`,
-        };
-      }
-      return { ok: true, stdout: result.stdout };
-    } catch (error) {
-      return {
-        ok: false,
-        stdout: '',
-        diagnostic: (error instanceof Error ? error.message : String(error)).slice(-800),
-      };
-    }
+  const creation = runCheckpointCreation(root, label, execute);
+  return {
+    creation,
+    retention: creation.ok ? runCheckpointPhase(root, ['prune', '3'], execute) : null,
   };
-  const creation = phase(['create', '--label', label, '--no-prune']);
-  return { creation, retention: creation.ok ? phase(['prune', '3'], true) : null };
 }
 
 function normalizeRoot(root: string): string {
@@ -170,13 +189,47 @@ function collectSessionFiles(dirPath: string, maxDepth: number = 6, topLevel = t
   return files;
 }
 
+/** A reservation or broken manifest must never consume a retention slot.
+ * File integrity remains a separate, explicit verifyCheckpoint operation. */
+export function hasCheckpointManifest(root: string, id: string): boolean {
+  const manifest = readJsonOrNull<CheckpointManifest>(getManifestPath(root, id));
+  if (
+    !manifest ||
+    manifest.checkpointId !== id ||
+    typeof manifest.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(manifest.createdAt)) ||
+    !Array.isArray(manifest.files) ||
+    manifest.files.length !== manifest.count
+  )
+    return false;
+  let size = 0;
+  const paths = new Set<string>();
+  for (const file of manifest.files) {
+    if (
+      !file ||
+      typeof file.path !== 'string' ||
+      !file.path ||
+      paths.has(file.path) ||
+      /^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.?(?:[\\/]|$)/i.test(file.path) ||
+      !Number.isSafeInteger(file.size) ||
+      file.size < 0 ||
+      typeof file.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(file.sha256)
+    )
+      return false;
+    paths.add(file.path);
+    size += file.size;
+  }
+  return size === manifest.totalSize;
+}
+
 export function pruneCheckpoints(rootInput: string, keepCount: number = 3): string[] {
   const root = normalizeRoot(rootInput);
   const checkpointDir = getCheckpointDir(root);
   if (!existsSync(checkpointDir)) return [];
 
   const checkpoints = readdirSync(checkpointDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
+    .filter((e) => e.isDirectory() && hasCheckpointManifest(root, e.name))
     .sort((a, b) => b.name.localeCompare(a.name));
 
   const pruned: string[] = [];
@@ -194,15 +247,14 @@ export function pruneCheckpoints(rootInput: string, keepCount: number = 3): stri
   return pruned;
 }
 
-export function createCheckpoint(
-  rootInput: string,
-  options: {
-    checkpointId?: string;
-    label?: string;
-    prune?: boolean;
-    progress?: (message: string) => void;
-  } = {},
-): CheckpointManifest {
+interface CreationOptions {
+  checkpointId?: string;
+  label?: string;
+  prune?: boolean;
+  progress?: (message: string) => void;
+}
+
+function prepareCheckpoint(rootInput: string, options: CreationOptions) {
   const started = performance.now();
   const progress = (phase: string): void =>
     options.progress?.(
@@ -226,8 +278,6 @@ export function createCheckpoint(
   mkdirSync(targetDir);
   ensureDir(manifestDir);
 
-  const files: CheckpointManifestFile[] = [];
-  let totalSize = 0;
   // The reserved target is private to this creation. Siblings share parents:
   // ensure each destination directory once instead of issuing mkdir per file.
   const preparedDirectories = new Set([targetDir]);
@@ -236,7 +286,7 @@ export function createCheckpoint(
   const items = collectSessionFiles(sessionDir);
   progress(`copy:start files=${items.length}`);
 
-  for (const itemPath of items) {
+  const jobs = items.map((itemPath) => {
     const relativePath = itemPath.slice(sessionDir.length + 1);
     const destPath = join(targetDir, relativePath);
     const parent = dirname(destPath);
@@ -244,39 +294,77 @@ export function createCheckpoint(
       ensureDir(parent);
       preparedDirectories.add(parent);
     }
-    const content = readFileSync(itemPath);
-    writeFileSync(destPath, content);
-    const size = content.length;
-    totalSize += size;
-    files.push({
-      path: relativePath,
-      size,
-      sha256: createHash('sha256').update(content).digest('hex'),
-    });
+    return { itemPath, destPath, relativePath };
+  });
+
+  function finish(files: CheckpointManifestFile[]): CheckpointManifest {
+    const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+    const manifest: CheckpointManifest = {
+      checkpointId,
+      createdAt: new Date().toISOString(),
+      label: options.label,
+      files,
+      totalSize,
+      totalSizeFormatted: formatBytes(totalSize),
+      count: files.length,
+      sessionId: process.env.SESSION_ID,
+    };
+
+    progress('manifest:start');
+    writeFileSync(getManifestPath(root, checkpointId), JSON.stringify(manifest, null, 2), 'utf8');
+
+    progress(options.prune === false ? 'prune:skipped' : 'prune:start');
+    const pruned = options.prune === false ? [] : pruneCheckpoints(root, 3);
+    if (pruned.length > 0) {
+      console.warn(`[CHECKPOINT] Pruned ${pruned.length} old checkpoint(s): ${pruned.join(', ')}`);
+    }
+
+    progress('complete');
+    return manifest;
   }
+  return { jobs, finish };
+}
 
-  const manifest: CheckpointManifest = {
-    checkpointId,
-    createdAt: new Date().toISOString(),
-    label: options.label,
-    files,
-    totalSize,
-    totalSizeFormatted: formatBytes(totalSize),
-    count: files.length,
-    sessionId: process.env.SESSION_ID,
-  };
+function describeCopy(path: string, content: Buffer): CheckpointManifestFile {
+  return { path, size: content.length, sha256: createHash('sha256').update(content).digest('hex') };
+}
 
-  progress('manifest:start');
-  writeFileSync(getManifestPath(root, checkpointId), JSON.stringify(manifest, null, 2), 'utf8');
+export function createCheckpoint(
+  rootInput: string,
+  options: CreationOptions = {},
+): CheckpointManifest {
+  const { jobs, finish } = prepareCheckpoint(rootInput, options);
+  return finish(
+    jobs.map(({ itemPath, destPath, relativePath }) => {
+      const content = readFileSync(itemPath);
+      writeFileSync(destPath, content);
+      return describeCopy(relativePath, content);
+    }),
+  );
+}
 
-  progress(options.prune === false ? 'prune:skipped' : 'prune:start');
-  const pruned = options.prune === false ? [] : pruneCheckpoints(root, 3);
-  if (pruned.length > 0) {
-    console.warn(`[CHECKPOINT] Pruned ${pruned.length} old checkpoint(s): ${pruned.join(', ')}`);
+/** One reservation, at most four files in flight. Drain writes before reporting failure. */
+export async function createCheckpointAsync(rootInput: string, options: CreationOptions = {}) {
+  const { jobs, finish } = prepareCheckpoint(rootInput, options);
+  const files = new Array<CheckpointManifestFile>(jobs.length);
+  let next = 0;
+  async function worker() {
+    try {
+      while (next < jobs.length) {
+        const index = next++;
+        const { itemPath, destPath, relativePath } = jobs[index];
+        const content = await readFile(itemPath);
+        await writeFile(destPath, content);
+        files[index] = describeCopy(relativePath, content);
+      }
+    } catch (error) {
+      next = jobs.length;
+      throw error;
+    }
   }
-
-  progress('complete');
-  return manifest;
+  const results = await Promise.allSettled(Array.from({ length: 4 }, worker));
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
+  return finish(files);
 }
 
 export function listCheckpoints(rootInput: string): CheckpointSummary[] {
@@ -293,7 +381,7 @@ export function listCheckpoints(rootInput: string): CheckpointSummary[] {
       let manifest: CheckpointManifest | null = null;
       if (existsSync(manifestPath)) {
         try {
-          manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as CheckpointManifest;
+          manifest = readJsonOrThrow<CheckpointManifest>(manifestPath);
         } catch {
           console.warn(`[CHECKPOINT] Skipping corrupt manifest: ${checkpointId}`);
         }
@@ -315,7 +403,7 @@ export function verifyCheckpoint(rootInput: string, checkpointId: string): Verif
     throw new Error(`Manifest for ${checkpointId} not found`);
   }
 
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as CheckpointManifest;
+  const manifest = readJsonOrThrow<CheckpointManifest>(manifestPath);
   const storedDir = join(getCheckpointDir(root), checkpointId);
   let valid = 0;
   let invalid = 0;
@@ -354,9 +442,7 @@ export function restoreCheckpoint(rootInput: string, checkpointId: string): Rest
     throw new Error(`Checkpoint ${checkpointId} is ${verification.status}; restore aborted`);
   }
 
-  const manifest = JSON.parse(
-    readFileSync(getManifestPath(root, checkpointId), 'utf8'),
-  ) as CheckpointManifest;
+  const manifest = readJsonOrThrow<CheckpointManifest>(getManifestPath(root, checkpointId));
   const sessionDir = resolve(getSessionRoot(root));
   const storedDir = resolve(getCheckpointDir(root), checkpointId);
   let restored = 0;
@@ -385,12 +471,12 @@ export function restoreCheckpoint(rootInput: string, checkpointId: string): Rest
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+async function main(): Promise<void> {
   const [, , action = 'list'] = process.argv;
   const root = normalizeRoot(process.cwd());
   if (action === 'create') {
     const labelIndex = process.argv.indexOf('--label');
-    const manifest = createCheckpoint(root, {
+    const manifest = await createCheckpointAsync(root, {
       label: labelIndex >= 0 ? process.argv[labelIndex + 1] : 'cli',
       prune: !process.argv.includes('--no-prune'),
       progress: (message) => console.error(message),
@@ -412,4 +498,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const keepCount = parseInt(process.argv[3] ?? '3', 10);
     console.log(JSON.stringify(pruneCheckpoints(root, keepCount)));
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error('[CHECKPOINT] Command failed:', error);
+    process.exitCode = 1;
+  });
 }

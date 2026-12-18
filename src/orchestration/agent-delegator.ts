@@ -10,6 +10,7 @@
  *   npx tsx src/orchestration/agent-delegator.ts --list
  */
 
+import { LOCAL_EDITORIAL_MODEL, localEditorialOnly } from '../agents/editorial-local.js';
 import { createHash, randomUUID } from 'crypto';
 import { runNpxTsx, runSync } from '../core/run-command.js';
 import {
@@ -695,6 +696,8 @@ export async function delegate(request: DelegationRequest): Promise<DelegationRe
     // Check if native agent implementation exists
     const agentScript = join(AGENTS_DIR, `${request.agent}.ts`);
 
+    if (localEditorialOnly() && (request.agent !== 'editorial-agent' || !existsSync(agentScript)))
+      throw Error('Se requiere el agente editorial nativo local');
     let outcome: DelegationResult;
     if (existsSync(agentScript)) {
       // Use native implementation if available, guarded by a per-agent circuit
@@ -902,7 +905,10 @@ async function runNativeAgent(
         process.env.SESSION_MODEL ||
         config.model;
     }
-    model = resolveBudgetAwareModel('subagent', model);
+    model =
+      localEditorialOnly() && request.agent === 'editorial-agent'
+        ? LOCAL_EDITORIAL_MODEL
+        : resolveBudgetAwareModel('subagent', model);
 
     // Lossless compression of task/context (defense in depth): the original
     // request stays intact for logging; only the spawned command uses the

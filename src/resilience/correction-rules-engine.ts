@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { modelHealthPath } from '../ml/model-session-state.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, appendFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
@@ -84,7 +85,7 @@ const TRIGGERS: Record<string, (score: number) => boolean> = {
   ModelProviderUnsupported: () => {
     // Trigger only when an unhealthy model is persisted in model-health state
     try {
-      const healthPath = join(ROOT, '.runtime', 'model-health.json');
+      const healthPath = modelHealthPath(ROOT);
       if (!existsSync(healthPath)) return false;
       const health = JSON.parse(readFileSync(healthPath, 'utf-8'));
       const models = health.models as

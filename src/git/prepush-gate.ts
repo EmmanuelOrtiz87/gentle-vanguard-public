@@ -46,6 +46,7 @@ import {
 } from './prepush-app-scope.js';
 import { appAuditEnvironment } from './app-audit-receipts.js';
 import { resolveSecretScanRange } from './secret-scan-base.js';
+import { pushCommits } from '../tools/gitignore-source-guard.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CACHE_FILE = join(ROOT, '.runtime', 'prepush-cache.json');
@@ -957,6 +958,13 @@ async function main(): Promise<void> {
   const start = Date.now();
   const appScope = inspectAppScope(undefined, 'HEAD', undefined, readWorkingFile);
   assertKnownAppScope(appScope);
+  // Include each pushed object in CHECKS before computing the cache signature.
+  const refs = args.includes('--push-refs') ? pushCommits(readFileSync(0, 'utf8')) : [];
+  const targets = refs.length ? refs : ['HEAD'];
+  const guard = CHECKS.find((check) => check.name === 'gitignore-source-guard');
+  if (!guard) throw new Error('Missing source guard');
+  guard.args.push(...targets.map((ref) => '--commit=' + ref));
+  if (!json) console.log('[pre-push] gitignore-source-guard ' + targets.join(' '));
 
   // Politica de la auditoria de apps: el push valida el CAMBIO, no el CATALOGO.
   const appAuditRuns = !skipApps && shouldRunAppAudit(appScope, { auditApps });

@@ -14,15 +14,8 @@
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&navigation.classList.contains('is-open')){closeMenu();menu.focus();}});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),top=document.querySelector('#academy-top');
   top.addEventListener('click',()=>{document.querySelector('.academy-brand').focus({preventScroll:true});scrollTo({top:0,behavior:reduced.matches?'instant':'smooth'});});
-  const visibility=()=>{top.hidden=scrollY<600;root.classList.toggle('academy-scrolled',scrollY>24);};addEventListener('scroll',visibility,{passive:true});visibility();
-  const hero=document.querySelector('.academy-hero');let frame=0;
-  hero.addEventListener('pointermove',event=>{
-    if(reduced.matches||event.pointerType==='touch'||frame)return;
-    const x=event.clientX,y=event.clientY;
-    frame=requestAnimationFrame(()=>{const b=hero.getBoundingClientRect();hero.style.setProperty('--light-x',(x-b.left)/b.width*100+'%');hero.style.setProperty('--light-y',(y-b.top)/b.height*100+'%');frame=0;});
-  });
-  // One authored focal moment: knowledge flows around the open book.
-  // CSS does the work; no render loop, observers suspend it when it cannot be seen.
+  const visibility=()=>{top.hidden=scrollY<600 && innerWidth>=1400;root.classList.toggle('academy-scrolled',scrollY>24);};addEventListener('scroll',visibility,{passive:true});addEventListener('resize',visibility);visibility();
+  const hero=document.querySelector('.academy-hero');
   const motion=document.querySelector('#academy-motion');let paused=false,visible=true;
   function updateMotion(){
     const stopped=paused||reduced.matches;

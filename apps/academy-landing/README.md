@@ -42,24 +42,32 @@ después de agregar productos.**
 
 La conversión **no depende del stack**:
 
-1. **Interés**: los botones "Me interesa" (productos) y "Solicitar" (planes) marcan qué quiere el
-   prospecto — chip visible en el formulario.
-2. **Formulario**: guarda el lead en `localStorage` (siempre) y, si el stack está corriendo, lo
-   sincroniza best-effort al dashboard (`/api/academy-leads` vía command-center :8090).
-3. **WhatsApp**: al enviar, se compone un mensaje con el interés + datos del prospecto y se abre el
-   chat de negocio (`wa.me/message/YHVWXB5AZR4EJ1`). Como los links `wa.me/message/` no aceptan
-   prefill, el mensaje viaja **copiado al portapapeles** con instrucción de pegar. Si se configura
-   `whatsappPhone` (número internacional sin +) el prefill es directo vía `wa.me/<phone>?text=`.
-4. **Email**: botón mailto con asunto y cuerpo pre-cargados — se activa solo cuando hay un email
-   real en la config.
+El selector de objetivos muestra tres materiales en orden de aprendizaje. Las fichas, los
+precios y las consultas salen del catálogo publicado. Al elegir otro objetivo se limpian
+los filtros anteriores. El botón de restablecer vuelve al catálogo completo.
+
+El formulario abre un borrador en la aplicación de correo. WhatsApp abre el chat con el
+mensaje preparado. En ambos casos el visitante revisa y confirma el envío. Si se eligió un
+objetivo, el borrador incluye esa elección. Abrir un borrador no confirma la recepción.
+
+La integración del formulario con el CRM se habilita con `LANDING_LOCAL_CRM_ENABLED=true`
+solo en loopback. Comparte el control de entorno de `postLead` con el checkout.
 
 **Config de contacto**: objeto `CONTACT` al inicio del `<script>` en el HTML generado — se edita en
 el generador (`apps/academy-web/scripts/build-landing.mjs`, variables `whatsappUrl` /
 `whatsappPhone` / `email`) y se regenera.
 
+La venta directa requiere que la clave de producto y el importe en USD coincidan con
+`src/mp-bridge/catalog.json`. Si falta esa coincidencia, la ficha ofrece consultar
+disponibilidad. El carrito local guarda solo la clave, el precio y la fecha. Al volver se comprueba
+que la oferta siga vigente. Para ampliar el cobro directo hay que sincronizar también el servicio
+y validar la entrega de cada material.
+
+Con la modalidad `ARS-BCRA-4-v1` habilitada, verificá el total en pesos, la cotización del BCRA y su fecha antes de pasar a Mercado Pago. Si cambia la cotización, revisá el nuevo total. Si una compra no aparece, comprobá el estado de la operación antes de intentar otro pago.
+
 ## Catálogo JSON (`catalog.json`)
 
-Export machine-readable del catálogo completo: counts, pricing por tier, y los 78 productos con
+Export machine-readable del catálogo completo: counts, pricing por tier, y todos los productos visibles con
 metadata (id, título, tipo, páginas, audiencia, links, priceTier). Consumible por integraciones
 externas (CRM, checkout, agregadores). Se regenera con el script.
 
@@ -72,11 +80,7 @@ GitHub Pages).
 
 ## Deploy a GitHub Pages
 
-El workflow `.github/workflows/deploy-landing.yml` deploya automáticamente a GitHub Pages cuando hay
-cambios en la landing, los datos de Academy o el script generador. Requiere: **Settings → Pages →
-Source: GitHub Actions** en el repo.
-
-Para deploy manual: `Actions → Deploy Academy Landing → Run workflow`.
+Academy se publica junto con la web corporativa mediante el proceso manual del sitio unificado. El catálogo público es una exportación estática. Los cambios del stack requieren una nueva preparación, validación y publicación.
 
 ## Estructura
 
@@ -93,7 +97,7 @@ Tarjetas compactas con portada, resumen normalizado, precio y compra visibles. D
 
 ### Simplificación y continuidad corporativa · 19-10-2026
 
-La vista inicial contiene los 86 materiales. La búsqueda opera en el tipo seleccionado y el estado visible explica tipo, texto, tema y cantidad. “Ver todo el material” restablece esos criterios y la página. Se retiró el comparador que actuaba como segunda navegación; precio y compra permanecen en las fichas y el pack mantiene una consulta independiente. Cabecera, retorno a la empresa como botón, menú móvil, tema claro/oscuro y back-to-top usan criterios GV. La portada añade arte propio de aprendizaje. Fuentes: `academy-page.mjs`, `academy.css/js`, `catalog.js`; shell/fonts/tokens se verifican con `npm run design:surfaces:check`. El español continúa según el waiver; no se afirma traducción integral ni certificación total de accesibilidad.
+La vista inicial reúne los materiales públicos de los tres registros de Academy. La búsqueda opera en el tipo seleccionado y el estado visible explica tipo, texto, tema y cantidad. “Ver todo el material” restablece esos criterios y la página. Se retiró el comparador que actuaba como segunda navegación; precio y compra permanecen en las fichas y el pack mantiene una consulta independiente. Cabecera, retorno a la empresa como botón, menú móvil, tema claro/oscuro y back-to-top usan criterios GV. La portada añade arte propio de aprendizaje. Fuentes: `academy-page.mjs`, `academy.css/js`, `catalog.js`; shell/fonts/tokens se verifican con `npm run design:surfaces:check`. El español continúa según el waiver; no se afirma traducción integral ni certificación total de accesibilidad.
 
 Cabecera, marca, icono de tema, cierre y footer comparten ahora `src/web-presence/public-chrome.css` con la web corporativa. El builder unificado carga esa capa después de las composiciones locales: los ajustes compartidos se realizan allí, sin duplicarlos en `academy.css` y `site.css`. `npm run web:chrome:verify` compara el resultado renderizado en cuatro anchos y ambos temas; ejecutar además la QA de catálogo al cambiar controles o márgenes. Evidencia en `.runtime/qa-public-chrome/`.
 
@@ -102,3 +106,9 @@ Cabecera, marca, icono de tema, cierre y footer comparten ahora `src/web-presenc
 `npm run web:gate` valida el export exacto; `web:publish` y la sincronización `--landing` lo exigen antes de enviar archivos. El comprobante externo al sitio se vincula con inventario, bytes y verificadores. Ver `docs/architecture/public-web-release-gate.md`. La QA bloquea escrituras y tráfico a otros orígenes; no genera ventas, contactos ni métricas.
 
 Métricas externas desactivadas por defecto (`LANDING_TRACK_URL` vacío). CRM local sólo con `LANDING_LOCAL_CRM_ENABLED=true` y hostname loopback; la web pública no escribe en el `127.0.0.1` del visitante. Nombre/correo excluidos de eventos de contacto. `MP_BRIDGE_URL=''` desactiva explícitamente el bridge; consultar su health no certifica compra o entrega.
+
+### Concordancia y medición
+
+Ejecutá `npm run web:academy:parity` después de regenerar Academy. Agregá `-- --live` tras publicar para contrastar las fichas, el catálogo público y la revisión del servicio de pagos. El informe distingue material privado, consulta, compra y diferencias de título. Usa el tipo y el identificador juntos porque un curso y un ebook pueden compartir nombre de ruta. Inspecciona el contenido disponible en el portal local. La verificación de permisos se ejecuta aparte con `npm --prefix apps/academy-portal run verify:delivery`. Ninguna de estas pruebas realiza un cobro.
+
+Las dos portadas emiten el evento local `gv:intent` en `document`. Su campo `detail` solo incluye la superficie (`corporate` o `academy`) y la acción (`whatsapp`, `email`, `checkout` o `payment`). Indica una intención del visitante. No confirma envíos, ingresos ni ventas. No se almacenan estos eventos ni se envían a un servicio externo por defecto.

@@ -88,9 +88,15 @@ function firstString(...values: unknown[]): string | null {
   return null;
 }
 
-function looksLikeProviderTrace(name: string, model: string | null, attrs: Record<string, unknown>): boolean {
+function looksLikeProviderTrace(
+  name: string,
+  model: string | null,
+  attrs: Record<string, unknown>,
+): boolean {
   if (model?.trim()) return true;
-  if (firstString(attrs.provider, attrs.providerId, attrs.llmProvider, attrs.model, attrs.modelId)) {
+  if (
+    firstString(attrs.provider, attrs.providerId, attrs.llmProvider, attrs.model, attrs.modelId)
+  ) {
     return true;
   }
   return /(?:^|[.:/-])(llm|provider|chat|completion|gemini|opencode|cloud)(?:$|[.:/-])/i.test(name);
@@ -140,8 +146,7 @@ export function collectProviderLatencyDiagnostics(
     const model = firstString(row.model, attrs.model, attrs.modelId) ?? 'unknown';
     const operation = firstString(attrs.operation, attrs.kind) ?? row.name;
     const key = `${provider}\u0000${model}\u0000${operation}`;
-    const group =
-      groups.get(key) ?? { provider, model, operation, durations: [], errors: 0 };
+    const group = groups.get(key) ?? { provider, model, operation, durations: [], errors: 0 };
     group.durations.push(Math.max(0, Number(row.duration) || 0));
     if (/^(?:error|failed|failure)$/i.test(row.status ?? '')) group.errors += 1;
     groups.set(key, group);
@@ -213,7 +218,9 @@ export function reviewContextDiagnostics(
 export function summarizeRealizedTokenSavings(rows: TokenSavingsRow[]): RealizedTokenSavings {
   const totalSavedTokens = rows.reduce((sum, row) => sum + row.savedTokens, 0);
   const contextOptimizationSavedTokens = rows
-    .filter((row) => row.category === 'context-compaction' || row.category === 'delegation-compression')
+    .filter(
+      (row) => row.category === 'context-compaction' || row.category === 'delegation-compression',
+    )
     .reduce((sum, row) => sum + row.savedTokens, 0);
   const responseCacheSavedTokens = rows
     .filter((row) => row.category === 'response-cache')
@@ -271,7 +278,10 @@ export function collectTokenEfficiency(
     .prepare(
       `SELECT COALESCE(NULLIF(model, ''), 'unknown') model,
               COALESCE(NULLIF(agent, ''), 'unknown') agent,
-              COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) + COALESCE(reasoning_tokens, 0) total,
+              message_id GLOB 'codex:*' AND cache_read_tokens BETWEEN 0 AND input_tokens
+                AND reasoning_tokens BETWEEN 0 AND output_tokens AS inclusive,
+              COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) io,
+              COALESCE(reasoning_tokens, 0) reasoning,
               COALESCE(cache_read_tokens, 0) cache_read
        FROM token_transactions
        WHERE tenant_id = ? AND created_at >= ?`,
@@ -279,18 +289,29 @@ export function collectTokenEfficiency(
     .all('gentle-vanguard', cutoff) as Array<{
     model: string;
     agent: string;
-    total: number;
+    inclusive: number | null;
+    io: number;
+    reasoning: number;
     cache_read: number;
   }>;
 
   const groups = new Map<
     string,
-    { model: string; agent: string; values: number[]; cache: number }
+    { model: string; agent: string; values: number[]; cache: number; separateCache: number }
   >();
   for (const row of rows) {
     const key = `${row.model}\u0000${row.agent}`;
-    const group = groups.get(key) ?? { model: row.model, agent: row.agent, values: [], cache: 0 };
-    group.values.push(Math.max(0, row.total));
+    const group = groups.get(key) ?? {
+      model: row.model,
+      agent: row.agent,
+      values: [],
+      cache: 0,
+      separateCache: 0,
+    };
+    // Codex rollouts include cached input and reasoning output (codex-window.ts).
+    // Attribute by ingestion source, since different hosts may run the same model.
+    group.values.push(Math.max(0, row.io + (row.inclusive ? 0 : row.reasoning)));
+    if (!row.inclusive) group.separateCache += Math.max(0, row.cache_read);
     group.cache += Math.max(0, row.cache_read);
     groups.set(key, group);
   }
@@ -299,10 +320,7 @@ export function collectTokenEfficiency(
     .map((group) => {
       const totalTokens = group.values.reduce((sum, value) => sum + value, 0);
       const averageTokens = Math.round(totalTokens / group.values.length);
-      // cache_read_tokens is reported as a separate provider dimension and is
-      // not necessarily included in input_tokens, so it must not be subtracted
-      // from totalTokens when deriving a bounded diagnostic ratio.
-      const observedTokens = Math.max(1, totalTokens + group.cache);
+      const observedTokens = Math.max(1, totalTokens + group.separateCache);
       return {
         model: group.model,
         agent: group.agent,

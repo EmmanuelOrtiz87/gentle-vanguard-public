@@ -2,9 +2,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paymentNotice, testSecret } from './payment-notice.fixture.js';
 import worker from './worker.js';
+import catalog from './catalog.json';
+import { rateUrl } from './bcra.js';
+
+const date = new Date(Date.now() - 86400000).toISOString().slice(0,10);
+const confirmed = {catalogRevision:catalog.revision,quote:{usd:20,ars:30000,rate:1500,date}};
+const bcra = () => Response.json({status:200,results:[{idVariable:4,detalle:[{fecha:date,valor:1500}]}]});
 
 const env = {
+  MP_WEBHOOK_SECRET: testSecret,
   MP_ACCESS_TOKEN: 'TEST-123',
   MP_PUBLIC_KEY: 'TEST-PUB',
   MP_BRIDGE_SECRET: 's3cret',
@@ -12,7 +20,8 @@ const env = {
 };
 
 function req(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`https://gv-mp-bridge.test${path}`, init), env);
+  return worker.fetch(new Request(`https://gv-mp-bridge.test${path}`, init),
+    path === '/api/mp/preference' ? {...env,SALES_KV:fakeKV().kv} : env);
 }
 
 test('health expone estado sin secretos', async () => {
@@ -54,13 +63,13 @@ test('preference sin token configurado devuelve 500', async () => {
   assert.equal(res.status, 500);
 });
 
-test('webhook sin payment id devuelve 400', async () => {
+test('webhook sin firma devuelve 401', async () => {
   const res = await req('/api/mp/webhook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'payment', data: {} }),
   });
-  assert.equal(res.status, 400);
+  assert.equal(res.status, 401);
 });
 
 test('ruta desconocida devuelve 404', async () => {
@@ -76,7 +85,7 @@ test('OPTIONS responde CORS', async () => {
 
 test('preference responde con cabeceras CORS (sin esto el navegador bloquea la respuesta y el checkout nunca llega a MP)', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => String(input)===rateUrl ? bcra() :
     new Response(JSON.stringify({ id: 'pref-cors', init_point: 'https://mp.test/checkout/1' }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -95,8 +104,9 @@ test('preference responde con cabeceras CORS (sin esto el navegador bloquea la r
     const ok = await req('/api/mp/preference', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: origin, 'x-bridge-secret': 's3cret' },
-      body: JSON.stringify({ tier: 'ebook-micro', slug: '50-prompts', title: 'T', unitPrice: 20 }),
+      body: JSON.stringify({ tier: 'ebook-micro', slug: '50-prompts-emprendedores', title: 'T', unitPrice: 20, ...confirmed }),
     });
+    assert.equal(ok.status,200);
     assert.equal(ok.headers.get('access-control-allow-origin'), origin);
   } finally {
     globalThis.fetch = originalFetch;
@@ -108,6 +118,7 @@ test('notification_url apunta al WORKER, no a la landing (regresión)', async ()
   const calls: Array<{ url: string; body: string }> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if(url===rateUrl) return bcra();
     if (url.includes('/checkout/preferences')) {
       calls.push({ url, body: String(init?.body ?? '') });
       return new Response(JSON.stringify({ id: 'pref-1', init_point: 'https://mp.test/checkout/1' }), {
@@ -124,6 +135,7 @@ test('notification_url apunta al WORKER, no a la landing (regresión)', async ()
       headers: { 'Content-Type': 'application/json', 'x-bridge-secret': 's3cret' },
       body: JSON.stringify({
         slug: 'chatgpt-docentes',
+        ...confirmed,
         tier: 'ebook-micro',
         title: 'Test',
         unitPrice: 20,
@@ -133,7 +145,7 @@ test('notification_url apunta al WORKER, no a la landing (regresión)', async ()
     assert.equal(res.status, 200);
     assert.equal(calls.length, 1, 'debería haber llamado a la API de MP');
     const payload = JSON.parse(calls[0].body) as { notification_url: string };
-    assert.equal(payload.notification_url, 'https://gv-mp-bridge.test/api/mp/webhook');
+    assert.equal(payload.notification_url, 'https://gv-mp-bridge.test/api/mp/webhook?source_news=webhooks');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -199,11 +211,7 @@ test('cola: webhook aprobado encola → pending lista → ack borra', async () =
 
   try {
     const wh = await worker.fetch(
-      new Request('https://gv-mp-bridge.test/api/mp/webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'payment', data: { id: 999 } }),
-      }),
+      paymentNotice(999),
       envKv,
     );
     assert.equal(wh.status, 200);
@@ -270,11 +278,7 @@ test('cola: fan-out — pending por consumidor devuelve SU cola', async () => {
   }) as typeof fetch;
   try {
     const wh = await worker.fetch(
-      new Request('https://gv-mp-bridge.test/api/mp/webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'payment', data: { id: 777 } }),
-      }),
+      paymentNotice(777),
       envKv,
     );
     assert.equal(wh.status, 200);
@@ -355,11 +359,7 @@ test('cola: webhook no aprobado NO encola', async () => {
   }) as typeof fetch;
   try {
     const wh = await worker.fetch(
-      new Request('https://gv-mp-bridge.test/api/mp/webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'payment', data: { id: 888 } }),
-      }),
+      paymentNotice(888),
       envKv,
     );
     assert.equal(wh.status, 200);
@@ -380,4 +380,19 @@ test('cola: ack rechaza keys inválidas', async () => {
     { ...env, SALES_KV: kv },
   );
   assert.equal(res.status, 400);
+});
+
+test('si una cola no persiste, MP recibe un error y puede reintentar sin duplicar',async t=>{
+  const {store,kv}=fakeKV();
+  const put=kv.put;
+  kv.put = async (key,body) => {
+    if(key.startsWith('consumer:portal:')) throw new Error('KV offline');
+    await put(key,body);
+  };
+  t.mock.method(globalThis,'fetch',async()=>Response.json({id:777,status:'approved',external_reference:'gv-test'}));
+  const deliver=()=>worker.fetch(paymentNotice(777),{...env,SALES_KV:kv});
+  assert.equal((await deliver()).status,500);
+  kv.put=put;
+  assert.equal((await deliver()).status,200);
+  assert.equal(store.size,2);
 });

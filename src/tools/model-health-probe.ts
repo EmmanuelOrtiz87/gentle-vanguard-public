@@ -24,11 +24,14 @@
  *   npx tsx src/tools/model-health-probe.ts --check   # no escribe, solo evalua
  *
  * Exit codes (contrato de la norma de verificaciones):
- *   0 = evidencia escrita y el proveedor activo es alcanzable
+ *   0 = proveedor activo alcanzable o externo al sondeo HTTP (external)
  *   1 = el proveedor activo NO es alcanzable (comprobado)
  *   2 = INDETERMINADO (sin red / config ausente) — nunca se interpreta como 0
  */
 
+import { permittedLocalTarget } from '../ml/local-probe-policy.js';
+import { EXTERNAL_SUBSTRATE_PROVIDERS } from '../ml/external-substrates.js';
+import { modelStatePath } from '../ml/model-session-state.js';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { readJsonOrNull } from '../core/json-io.js';
@@ -43,7 +46,7 @@ import {
 
 const ROOT = process.cwd();
 const EVIDENCE_PATH = join(ROOT, '.runtime', 'model-health-evidence.json');
-const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
+const ACTIVE_MODEL_PATH = modelStatePath(ROOT);
 
 const PROBE_TIMEOUT_MS = 8000;
 
@@ -79,7 +82,12 @@ async function probeProvider(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    const res = await fetch(url, {
+      redirect: 'error',
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
     if (!res.ok) {
       await res.body?.cancel();
       return { reachable: false, models: 0, error: `HTTP ${res.status}`, checkedAt };
@@ -114,6 +122,11 @@ async function main(): Promise<number> {
 
   const providers: Record<string, ProviderEvidence> = {};
   for (const [id, provider] of Object.entries(config.provider)) {
+    if (
+      (!process.argv.includes('--allow-remote') || process.argv.includes('--local-only')) &&
+      !permittedLocalTarget(id, providerBaseURL(provider) ?? '')
+    )
+      continue;
     providers[id] = await probeProvider(id, provider, auth);
   }
 
@@ -131,6 +144,10 @@ async function main(): Promise<number> {
   const activeModel = active?.model ?? '';
   const activeProvider = active?.provider ?? activeModel.split('/')[0] ?? '';
   const activeEvidence = providers[activeProvider];
+  const external =
+    !config.provider[activeProvider] &&
+    !activeEvidence &&
+    EXTERNAL_SUBSTRATE_PROVIDERS.has(activeProvider);
 
   const reachable = Object.values(providers).filter((p) => p.reachable).length;
   const total = Object.keys(providers).length;
@@ -139,11 +156,13 @@ async function main(): Promise<number> {
     log(
       JSON.stringify(
         {
-          status: activeEvidence?.reachable
-            ? 'ok'
-            : activeEvidence
-              ? 'unreachable'
-              : 'indeterminate',
+          status: external
+            ? 'external'
+            : activeEvidence?.reachable
+              ? 'ok'
+              : activeEvidence
+                ? 'unreachable'
+                : 'indeterminate',
           generatedAt: evidence.generatedAt,
           providersReachable: reachable,
           providersTotal: total,
@@ -170,13 +189,15 @@ async function main(): Promise<number> {
             ? activeEvidence.reachable
               ? 'alcanzable'
               : `NO alcanzable (${activeEvidence.error})`
-            : 'sin evidencia'
+            : external
+              ? 'externo (sin evidencia HTTP)'
+              : 'sin evidencia'
         }`,
       );
     }
   }
 
-  if (!activeEvidence) return 2;
+  if (!activeEvidence) return external ? 0 : 2;
   return activeEvidence.reachable ? 0 : 1;
 }
 

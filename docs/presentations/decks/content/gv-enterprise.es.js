@@ -170,7 +170,7 @@ export default {
           accent: '8b5cf6',
         },
         {
-          value: '673',
+          value: '749',
           label: 'Scripts npm',
           sub: 'Cada operación del stack es un comando auditable',
           accent: 'fbbf24',

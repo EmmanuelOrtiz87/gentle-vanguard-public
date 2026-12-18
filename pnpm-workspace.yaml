@@ -90,7 +90,7 @@ overrides:
   'impeccable>puppeteer': '25.16.0'
   # 8.2.2 esta afectado por GHSA (launch-editor: escapeCmdArgs() no escapa el %
   # en Windows, CVE moderado). Corregido en 8.2.4 (publicada 2026-10-06).
-  vite: '8.2.4'
+  vite: '8.2.6'
   esbuild: '0.25.12'
   '@typescript-eslint/typescript-estree>minimatch': '>=11.0.8'
   # Maintained consumers no longer resolve glob 7.

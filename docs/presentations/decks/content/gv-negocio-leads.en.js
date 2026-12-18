@@ -290,7 +290,7 @@ export default {
       lead: 'A live, open catalogue: 89 products across applied AI, software and business practice.',
       cols: 4,
       items: [
-        { value: '30', label: 'Courses', sub: 'With 439 hours of video content', accent: '06b6d4' },
+        { value: '30', label: 'Courses', sub: 'With 442 hours of video content', accent: '06b6d4' },
         {
           value: '33',
           label: 'Ebooks',

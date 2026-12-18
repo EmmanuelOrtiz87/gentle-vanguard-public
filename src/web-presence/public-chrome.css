@@ -71,3 +71,11 @@ body[data-public-surface="academy"] .tabbar { top:64px; }
   body[data-public-surface] .controls .language-control { padding:0 4px; gap:0; }
   body[data-public-surface] .controls .language-control select { width:34px; min-width:34px; }
 }
+
+body[data-public-surface] .gv-footer button.gv-btn-primary,
+body[data-public-surface] .gv-footer button.gv-btn-primary:hover {
+  padding: 10px 20px;
+  background: var(--gv-gradient);
+  color: var(--gv-primary-ink) !important;
+  border-radius: var(--gv-radius-pill);
+}

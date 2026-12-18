@@ -24,6 +24,7 @@
  *   });
  */
 
+import { modelStatePath } from '../ml/model-session-state.js';
 import { runNpxTsx } from '../core/run-command.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -231,7 +232,7 @@ function getDetectedModel(): string {
   }
 
   // Priority 2: Active model file
-  const activeModelFile = join(ROOT, '.runtime', 'model-active.json');
+  const activeModelFile = modelStatePath(ROOT);
   try {
     if (existsSync(activeModelFile)) {
       const content = JSON.parse(readFileSync(activeModelFile, 'utf-8'));

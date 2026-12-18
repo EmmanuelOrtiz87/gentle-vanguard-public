@@ -12,21 +12,23 @@
  *   npm run model:fallback -- --action watch --agent sdd-apply
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { modelStatePath, saveSelection, observeSelection } from './model-session-state.js';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
+import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
 
 const ROOT = process.cwd();
 const HEALTH_REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
-const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
+const ACTIVE_MODEL_PATH = modelStatePath(ROOT);
 const SESSION_STATE_PATH = join(ROOT, '.session', 'session-current.json');
-const AGENT_STATE_DIR = join(ROOT, '.session', 'agent-states');
+const AGENT_STATE_DIR = join(dirname(ACTIVE_MODEL_PATH), 'agent-states');
 
 interface ModelHealthRegistry {
   models: Record<
     string,
     {
       provider: string;
+      capabilities?: string[];
       health: { status: string };
       fallbackChain: string[];
     }
@@ -89,42 +91,38 @@ function getNextAvailableModel(currentModel: string): string | null {
     );
   };
   const available = fallbackChain.filter(
-    (model) => registry.models[model] && registry.models[model].health.status === 'available',
+    (model) =>
+      registry.models[model]?.capabilities?.includes('tools') &&
+      registry.models[model].health.status === 'available',
   );
   const cloud = available.filter((model) => !isLocal(model));
   if (cloud.length) return cloud[0];
   if (available.length) return available[0];
 
   // Si no hay en la cadena específica, usar fallback universal
-  return registry.routingRules.subagents.default || null;
+  const fallback = registry.routingRules.subagents.default;
+  return fallback !== currentModel && registry.models[fallback]?.capabilities?.includes('tools')
+    ? fallback
+    : null;
 }
 
 /**
- * Cambia el modelo activo para todos los agentes
+ * Cambia el modelo activo para la sesión actual
  */
 function switchActiveModel(newModel: string, reason: string): boolean {
   console.log(`[MODEL-FALLBACK] Cambiando modelo: "${newModel}" (${reason})`);
 
-  // 1. Actualizar registry
+  // Validar la capacidad antes de cambiar el estado temporal.
   if (!existsSync(HEALTH_REGISTRY_PATH)) return false;
 
   const registry: ModelHealthRegistry = JSON.parse(readFileSync(HEALTH_REGISTRY_PATH, 'utf-8'));
 
-  // Guardar modelo anterior
-  const currentPrimary = registry.routingRules.orchestrator.primary;
-
-  // Actualizar primary
-  registry.routingRules.orchestrator.primary = newModel;
-
-  // Sincronizar con subagents si heredan
-  if (registry.routingRules.subagents.inheritFromOrchestrator) {
-    registry.routingRules.subagents.default = newModel;
+  const entry = registry.models[newModel];
+  if (!entry?.capabilities?.includes('tools')) {
+    console.error('Modelo desconocido o sin herramientas:', newModel);
+    return false;
   }
-
-  // Guardar cambios
-  writeFileSync(HEALTH_REGISTRY_PATH, JSON.stringify(registry, null, 2), 'utf-8');
-
-  // 2. Guardar modelo activo
+  const currentPrimary = getCurrentModel();
   const activeModel: ActiveModel = {
     model: newModel,
     provider: registry.models[newModel]?.provider || 'unknown',
@@ -133,50 +131,8 @@ function switchActiveModel(newModel: string, reason: string): boolean {
     previousModel: currentPrimary,
   };
 
-  writeFileSync(ACTIVE_MODEL_PATH, JSON.stringify(activeModel, null, 2), 'utf-8');
-
-  // 3. Actualizar opencode.json dinámicamente (opcional)
-  updateOpenCodeConfig(newModel);
-
-  console.log(`✅ Modelo cambiado exitosamente a: ${newModel}`);
+  saveSelection(ACTIVE_MODEL_PATH, activeModel);
   return true;
-}
-
-/**
- * Actualiza opencode.json para usar modelo dinámico heredado
- */
-function updateOpenCodeConfig(newModel: string): void {
-  const opencodePath = join(ROOT, 'opencode.json');
-  if (!existsSync(opencodePath)) return;
-
-  try {
-    const opencode = JSON.parse(readFileSync(opencodePath, 'utf-8'));
-
-    // Actualizar orquestador
-    if (opencode.agent?.orchestrator) {
-      opencode.agent.orchestrator.model = newModel;
-      opencode.agent.orchestrator.provider = 'dynamic';
-    }
-
-    // Actualizar agentes para heredar del orquestador
-    const agentKeys = Object.keys(opencode.agent || {});
-    const agentsToUpdate = agentKeys.filter(
-      (key) => key !== 'orchestrator' && opencode.agent[key]?.model !== 'inherit',
-    );
-
-    for (const agentKey of agentsToUpdate) {
-      if (opencode.agent[agentKey]) {
-        opencode.agent[agentKey].model = 'inherit';
-        opencode.agent[agentKey].provider = 'dynamic';
-      }
-    }
-
-    writeFileSync(opencodePath, JSON.stringify(opencode, null, 2), 'utf-8');
-
-    console.log('✅ opencode.json actualizado con modelo dinámico');
-  } catch (error) {
-    console.error('❌ Error actualizando opencode.json:', error);
-  }
 }
 
 /**
@@ -187,7 +143,7 @@ function watchAgentErrors(agentName: string): void {
 
   // Crear directorio si no existe
   if (!existsSync(AGENT_STATE_DIR)) {
-    require('fs').mkdirSync(AGENT_STATE_DIR, { recursive: true });
+    mkdirSync(AGENT_STATE_DIR, { recursive: true });
   }
 
   const agentStatePath = join(AGENT_STATE_DIR, `${agentName}-state.json`);
@@ -275,6 +231,7 @@ function watchAgentErrors(agentName: string): void {
 function getCurrentModel(): string {
   if (existsSync(ACTIVE_MODEL_PATH)) {
     const active: ActiveModel = JSON.parse(readFileSync(ACTIVE_MODEL_PATH, 'utf-8'));
+    observeSelection(ACTIVE_MODEL_PATH, active);
     return active.model;
   }
 
@@ -318,7 +275,7 @@ function main() {
       return;
     }
 
-    switchActiveModel(modelName, reason);
+    if (!switchActiveModel(modelName, reason)) process.exitCode = 1;
   } else if (args.includes('--get-current')) {
     console.log(`Modelo actual: ${getCurrentModel()}`);
   } else if (args.includes('--test-error')) {

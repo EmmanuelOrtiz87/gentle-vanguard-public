@@ -1,4 +1,6 @@
+import { LOCAL_EDITORIAL_MODEL, localEditorialOnly } from './editorial-local.js';
 import { delimiter, join, win32 } from 'node:path';
+import { requireLocalOllama } from '../ml/local-probe-policy.js';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createCliAgentSubstrate } from '../eval/cli-agent-substrate.js';
@@ -42,6 +44,11 @@ export async function complete(
   format: 'json' | Record<string, unknown> = 'json',
   timeoutMs: number = 90_000,
 ): Promise<string> {
+  const local = localEditorialOnly();
+  if (local || model === LOCAL_EDITORIAL_MODEL) {
+    if (model !== LOCAL_EDITORIAL_MODEL) throw Error('Proveedor fuera del alcance local');
+    await requireLocalOllama(model.slice('ollama/'.length));
+  }
   if (!model.startsWith('ollama/')) {
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const codex = /^gpt-/.test(model);
@@ -95,17 +102,18 @@ export async function complete(
     return result.render;
   }
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
+    redirect: 'error',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
       model: model.slice('ollama/'.length),
       stream: false,
-      think: false,
+      ...(model === LOCAL_EDITORIAL_MODEL ? { keep_alive: '1m' } : { think: false }),
       format,
       options: {
-        num_ctx: 32768,
-        temperature: temperature,
+        num_ctx: local ? 16384 : 32768,
+        temperature,
       },
       messages: [
         { role: 'system', content: systemPrompt },

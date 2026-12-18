@@ -19,6 +19,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'fs';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { getPendingAck } from '../core/continuation.js';
+import { hasCheckpointManifest } from '../ops/checkpoint-manager.js';
 
 const ROOT = resolve(process.cwd());
 
@@ -130,9 +131,14 @@ function getCheckpoints(): string[] {
   const ckptDir = getCheckpointsDir();
   if (!existsSync(ckptDir)) return [];
 
-  return readdirSync(ckptDir)
-    .filter((f) => f.startsWith('ckpt-'))
-    .map((f) => join(ckptDir, f))
+  return readdirSync(ckptDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        entry.name.startsWith('ckpt-') &&
+        hasCheckpointManifest(ROOT, entry.name),
+    )
+    .map((entry) => join(ckptDir, entry.name))
     .sort()
     .reverse();
 }

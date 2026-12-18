@@ -3,12 +3,13 @@
   'use strict';
   const columns=()=>innerWidth<600?1:innerWidth<900?2:innerWidth<1200?3:4;
   const pageSize=()=>columns()===1?3:columns()*2;
-  let filtering=!!(document.querySelector('#filter-q').value.trim()||document.querySelector('#filter-chips .active'));
+  let filtering=!!(document.querySelector('#learning-goal').value||document.querySelector('#filter-q').value.trim()||document.querySelector('#filter-chips .active'));
   function remember(card,open=false){
-    const slug=card?.querySelector('.btn-checkout')?.dataset.slug;
+    const slug=card?.querySelector('[data-slug]')?.dataset.slug;
     if(!slug&&!history.state?.catalog)return;
     const catalog=slug?{
       slug,open,section:card.closest('section').id,
+      goal:document.querySelector('#learning-goal').value,
       query:document.querySelector('#filter-q').value,
       category:document.querySelector('#filter-chips .active')?.dataset.cat
     }:null;
@@ -42,6 +43,20 @@
     section.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
   function render(state){
+    const goal = document.querySelector('#learning-goal').value;
+    // Keep reading, tab and visual order identical. Restore the original editorial order on reset.
+    if (goal !== (state.goal || '')) {
+      state.goal = goal;
+      state.original ??= state.cards;
+      const picks = goal.split(' ').filter(Boolean);
+      const rank = card => {
+        const index = picks.indexOf(card.querySelector('[data-slug]')?.dataset.slug);
+        return index === -1 ? picks.length : index;
+      };
+      state.cards = goal ? [...state.original].sort((a,b) => rank(a)-rank(b)) : state.original;
+      state.grid.append(...state.cards);
+      state.grid.classList.toggle('goal-results', Boolean(goal));
+    }
     const limit=pageSize();
     const matching=state.cards.filter(card=>!card.classList.contains('card-hidden'));
     const count=Math.max(1,Math.ceil(matching.length/limit));state.page=Math.min(count,Math.max(1,state.page));
@@ -104,7 +119,14 @@
     const actions=card.querySelector('.card-actions').cloneNode(true);
     actions.querySelectorAll('a').forEach((anchor,index)=>{
       const original=card.querySelectorAll('.card-actions a')[index];
-      if(original.classList.contains('btn-checkout'))anchor.addEventListener('click',event=>{event.preventDefault();close();original.click();});
+      if (original.classList.contains('btn-checkout') || original.dataset.interest) {
+        anchor.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          original.click();
+        });
+      }
     });
     content.append(actions);body.append(content);dialog.showModal();document.documentElement.classList.add('catalog-preview-open');
   });
@@ -113,7 +135,7 @@
     const state=grids.find(item=>item.grid.closest('section.active')?.id===saved.section);
     if(!state)return;
     const matches=state.cards.filter(card=>!card.classList.contains('card-hidden'));
-    const index=matches.findIndex(card=>card.querySelector('.btn-checkout')?.dataset.slug===saved.slug);
+    const index=matches.findIndex(card=>card.querySelector('[data-slug]')?.dataset.slug===saved.slug);
     if(index<0)return;
     state.page=1+Math.floor(index/pageSize());
     render(state);

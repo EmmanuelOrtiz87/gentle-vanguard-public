@@ -165,7 +165,7 @@ export default {
           accent: '8b5cf6',
         },
         {
-          value: '673',
+          value: '749',
           label: 'npm scripts',
           sub: 'Every stack operation is an auditable command',
           accent: 'fbbf24',

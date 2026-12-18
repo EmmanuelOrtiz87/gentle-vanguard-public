@@ -34,8 +34,33 @@ const FACTS: DocsFacts = {
   apps: { total: 27, native: 21, client: 6 },
   mcpServers: 17,
   watchtowerComponents: 36,
-  academy: { courses: 30, ebooks: 33, toolkits: 26, products: 89 },
+  academy: { courses: 30, ebooks: 33, toolkits: 26, products: 89, agencyToolkits: 5 },
 };
+
+test('el pack y el total de Academy se verifican por separado incluso en una misma línea', () => {
+  const verify = (pack: number, total: number, facts = FACTS) =>
+    checkDocsFacts(
+      [
+        {
+          path: 'apps/academy-landing/index.html',
+          text: `<div class="academy-bundle"><div><h3>Pack Agencia Creativa</h3><p>Los ${pack} toolkits de roles creativos — ejemplo.</p></div></div><p>Catálogo Academy: ${total} toolkits</p>`,
+        },
+      ],
+      facts,
+    );
+  assert.equal(verify(5, 26).errors, 0);
+  assert.equal(verify(5, 26).evaluated, 2);
+  assert.equal(verify(26, 26).errors, 1);
+  assert.equal(verify(5, 5).errors, 1);
+  assert.equal(verify(4, 25).errors, 2);
+  const changed = { ...FACTS, academy: { ...FACTS.academy, agencyToolkits: 6 } };
+  assert.equal(verify(6, 26, changed).errors, 0);
+  assert.equal(verify(5, 26, changed).errors, 1);
+  assert.equal(
+    verify(26, 26, { ...FACTS, academy: { ...FACTS.academy, agencyToolkits: undefined } }).errors,
+    1,
+  );
+});
 
 test('una cifra vieja de skills produce un error facts/drift', () => {
   const report = checkDocsFacts(

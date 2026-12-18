@@ -314,7 +314,7 @@ export default {
         {
           value: '30',
           label: 'Cursos',
-          sub: 'Con 439 horas de contenido en video',
+          sub: 'Con 442 horas de contenido en video',
           accent: '06b6d4',
         },
         {

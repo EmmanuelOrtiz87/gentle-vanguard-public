@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" fill="none">
+  <title>La cordillera en las páginas de un libro</title>
+  <defs>
+    <linearGradient id="ink">
+      <stop stop-color="#835CF5"/><stop offset=".28" stop-color="#AD8FFF"/>
+      <stop offset=".54" stop-color="#459CFA"/><stop offset=".82" stop-color="#48E4F4"/><stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#22D3EE" stop-opacity=".38"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="stars" width="157" height="171" patternUnits="userSpaceOnUse">
+      <path stroke="#748DCC" d="M12 31h2m56 48h1m30-38h1M28 144h2m68-21h2m49-31h1M65 9h1M8 101h1"/>
+    </pattern>
+    <path id="page" d="M48 316 Q213 286 363 416 Q474 281 712 317 L595 482 Q444 452 363 509 Q252 448 156 476Z"/>
+    <g id="leaves" stroke="url(#ink)">
+      <use href="#page"/><use href="#page" y="5"/><use href="#page" y="10"/><use href="#page" y="15"/>
+    </g>
+    <path id="land" d="M58 307 126 255 149 248 192 204 219 219 263 170 282 189 292 188 316 218 345 233 376 208 405 200 442 147 459 152 494 93 518 130 528 132 560 190 576 186 614 243 637 238 701 308"/>
+    <g id="summits" stroke="url(#ink)">
+      <use href="#land"/><use href="#land" transform="translate(5 15) scale(.986 .953)"/>
+      <use href="#land" transform="translate(10 30) scale(.973 .906)"/>
+      <use href="#land" transform="translate(15 45) scale(.96 .859)"/>
+    </g>
+    <path id="wave" d="M71 307 Q198 186 313 295 T529 255 Q584 205 689 308"/>
+    <g id="fold" stroke="url(#ink)">
+      <use href="#wave"/><use href="#wave" transform="translate(6 18) scale(.984 .947)"/>
+      <use href="#wave" transform="translate(12 36) scale(.968 .894)"/>
+      <use href="#wave" transform="translate(18 54) scale(.952 .841)"/>
+    </g>
+    <path id="line" stroke="url(#ink)" d="M64 314 Q224 277 363 410 Q500 273 699 315"/>
+    <g id="sheet">
+      <use href="#line"/><use href="#line" transform="translate(5 20) scale(.986 .959)"/>
+      <use href="#line" transform="translate(10 40) scale(.972 .918)"/>
+      <use href="#line" transform="translate(15 60) scale(.958 .877)"/>
+    </g>
+  </defs>
+  <path fill="url(#stars)" d="M0 0h760v452H0z"/>
+  <circle cx="494" cy="93" r="82" fill="url(#glow)"/>
+  <g stroke="#58CBEC" opacity=".5">
+    <circle cx="494" cy="93" r="15"/><circle cx="494" cy="93" r="35" stroke-dasharray="1 5"/>
+    <path d="M494 12v66M96 156h12m-6-6v12M631 87h9m-4-4v8M304 69h9m-4-4v8"/>
+  </g>
+  <circle cx="494" cy="93" r="5" fill="#77F8FF"/>
+  <g stroke-width="1.2">
+    <use href="#summits"/><use href="#summits" transform="translate(19 56) scale(.949 .825)"/>
+    <use href="#summits" transform="translate(35 102) scale(.908 .681)" opacity=".85"/>
+    <use href="#summits" transform="translate(49 140) scale(.87 .562)" opacity=".7"/>
+    <use href="#summits" transform="translate(62 171) scale(.836 .465)" opacity=".52"/>
+    <use href="#summits" transform="translate(74 197) scale(.805 .384)" opacity=".35"/>
+    <use href="#fold"/><use href="#fold" transform="translate(24 72) scale(.936 .788)"/>
+    <use href="#fold" transform="translate(46 129) scale(.876 .621)" opacity=".75"/>
+    <use href="#fold" transform="translate(67 174) scale(.821 .49)" opacity=".55"/>
+    <use href="#fold" transform="translate(87 209) scale(.77 .39)" opacity=".35"/>
+    <use href="#sheet"/><use href="#sheet" transform="translate(20 80) scale(.944 .836)"/>
+    <use href="#sheet" transform="translate(39 147) scale(.891 .699)" opacity=".8"/>
+    <use href="#sheet" transform="translate(57 203) scale(.841 .584)" opacity=".7"/>
+    <use href="#sheet" transform="translate(74 250) scale(.794 .488)" opacity=".56"/>
+    <use href="#sheet" transform="translate(90 289) scale(.75 .408)" opacity=".4"/>
+    <use href="#leaves"/><use href="#leaves" y="20" opacity=".6"/>
+    <path stroke="url(#ink)" stroke-width="3" d="m48 351 108 160 Q260 482 363 544 Q440 485 595 517 L712 352"/>
+    <path stroke="#7DADFE" d="M363 416v93"/>
+  </g>
+</svg>

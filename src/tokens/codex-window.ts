@@ -291,11 +291,7 @@ export function includeRollout(file: string, mtime: number, start: number, activ
   return mtime >= start || (!!active && file.endsWith('-' + active + '.jsonl'));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [cutoff, hours = '72'] = process.argv.slice(2).filter((arg) => arg !== '--delegation');
-  if (cutoff && !/(Z|[+-]\d\d:\d\d)$/.test(cutoff)) throw Error('Include UTC offset or Z');
-  const end = cutoff ? Date.parse(cutoff) : Date.now(),
-    start = end - Number(hours) * 3600000;
+export function workspaceWindow(start: number, end: number, delegation = false) {
   function* recent() {
     for (const root of codexSessionRoots())
       for (const file of walkJsonl(root)) {
@@ -303,11 +299,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
           yield readRolloutText(file);
       }
   }
+  return codexWindow(recent(), process.cwd(), start, end, delegation);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const [cutoff, hours = '72'] = process.argv.slice(2).filter((arg) => arg !== '--delegation');
+  if (cutoff && !/(Z|[+-]\d\d:\d\d)$/.test(cutoff)) throw Error('Include UTC offset or Z');
+  const end = cutoff ? Date.parse(cutoff) : Date.now(),
+    start = end - Number(hours) * 3600000;
   console.log(
-    JSON.stringify(
-      codexWindow(recent(), process.cwd(), start, end, process.argv.includes('--delegation')),
-      null,
-      2,
-    ),
+    JSON.stringify(workspaceWindow(start, end, process.argv.includes('--delegation')), null, 2),
   );
 }

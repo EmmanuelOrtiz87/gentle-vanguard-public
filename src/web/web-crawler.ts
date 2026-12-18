@@ -610,19 +610,41 @@ export class WebCrawlerClient implements WebCrawler {
 
   // ── Public API ──────────────────────────────────────────────────────────────
 
+  /** Search providers sometimes ignore site: entirely. Check even previously cached rows. */
+  private siteFilter(query: string) {
+    const domains = query
+      .replace(/"[^"]*"/g, ' ')
+      .split(/\s+/)
+      .map((token) => /^site:([a-z0-9.-]+)\/?$/i.exec(token)?.[1]?.toLowerCase().replace(/\.$/, ''))
+      .filter((name): name is string => Boolean(name));
+    return (rows: SearchResult[]) =>
+      domains.length === 0
+        ? rows
+        : rows.filter((row) => {
+            if (!URL.canParse(row.url)) return false;
+            const url = new URL(row.url);
+            const host = url.hostname.replace(/\.$/, '');
+            return (
+              (url.protocol === 'http:' || url.protocol === 'https:') &&
+              domains.some((domain) => host === domain || host.endsWith('.' + domain))
+            );
+          });
+  }
+
   /** Search the web and fetch full page content for the top results. */
   async search(query: string, limit?: number): Promise<SearchResult[]> {
+    const scoped = this.siteFilter(query);
     const n = limit ?? this.config.search.limit ?? 5;
     const providerTag = this.isFallbackActive() ? 'fb' : 'fc';
     const cacheKey = this.cacheKey('search', query, n, providerTag);
     const cached = this.cacheGet<SearchResult[]>(cacheKey);
-    if (cached) return cached;
+    if (cached) return scoped(cached);
 
     // Fallback: no Firecrawl API key → DuckDuckGo HTML first (better business
     // relevance than Bing RSS), then Bing RSS as second fallback (zero-config).
     if (this.isFallbackActive()) {
       try {
-        const ddg = await this.ddgSearch(query, n);
+        const ddg = scoped(await this.ddgSearch(query, n));
         if (ddg.length > 0) {
           this.cacheSet(cacheKey, ddg);
           this.logUsage(
@@ -635,7 +657,7 @@ export class WebCrawlerClient implements WebCrawler {
       } catch {
         // fall through to Bing RSS
       }
-      const results = await this.bingSearch(query, n);
+      const results = scoped(await this.bingSearch(query, n));
       this.cacheSet(cacheKey, results);
       this.logUsage(
         'search:fallback',
@@ -662,15 +684,15 @@ export class WebCrawlerClient implements WebCrawler {
       '/search',
       body,
     );
-    const results = (json.data ?? [])
-      .filter((r) => r && typeof r.url === 'string')
-      .map((r) => ({
+    const results = scoped((json.data ?? []).filter((r) => r && typeof r.url === 'string')).map(
+      (r) => ({
         url: r.url,
         title: r.title ?? r.url,
         description: r.description,
         markdown: r.markdown ?? r.content,
         metadata: r.metadata,
-      }));
+      }),
+    );
 
     this.cacheSet(cacheKey, results);
     this.logUsage(

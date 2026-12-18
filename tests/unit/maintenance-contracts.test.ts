@@ -48,6 +48,7 @@ import {
   isEngramDoctorHealthy,
 } from '../../src/knowledge/engram-auto-update.js';
 import {
+  auditTools,
   compareSkillTrees,
   evaluateToolAudit,
   hasMiniMaxEngramMcpRuntime,
@@ -63,8 +64,7 @@ function listenOnEphemeralPort(server: Server): Promise<number> {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
-      assert.equal(typeof address, 'object');
-      assert.notEqual(address, null);
+      assert.ok(address !== null && typeof address === 'object');
       resolve(address.port);
     });
   });
@@ -142,7 +142,10 @@ test('reads only enabled MCP servers from OpenCode mcp.servers', () => {
   assert.equal(getOpenCodeMcpServerConfig(config, 'disabled'), undefined);
   assert.equal(hasOpenCodeStdioMcpServer(config, 'disabled'), false);
   assert.equal(getOpenCodeMcpServerConfig(config, 'legacy'), undefined);
-  assert.equal(hasOpenCodeStdioMcpServer({ mcp: { servers: { codegraph: {} } } }, 'codegraph'), false);
+  assert.equal(
+    hasOpenCodeStdioMcpServer({ mcp: { servers: { codegraph: {} } } }, 'codegraph'),
+    false,
+  );
 });
 
 test('alerts only when the unhealthy provider is the active model', () => {
@@ -154,7 +157,6 @@ test('does not equate an expired provider-error cooldown with a verified recover
   assert.equal(
     evaluateProviderEvidenceStatus('glm-4-7', 'big-pickle', {
       status: 'healthy',
-      reason: 'prior provider error',
       lastDetectedAt: '2026-10-06T18:46:49.846Z',
     }),
     'WARN',
@@ -415,6 +417,53 @@ test('dashboard health checker reports Vite availability separately from WS heal
   }
 });
 
+test('MiniMax audit rejects stale inventory and checks the enabled local Engram configuration', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gv-minimax-profile-'));
+  const dir = join(home, '.minimax');
+  mkdirSync(dir);
+  const config = join(dir, 'mcp.json');
+  const command = join(home, 'engram.exe');
+  writeFileSync(command, 'fixture');
+  const server = {
+    type: 'stdio',
+    enabled: true,
+    configured: true,
+    command,
+    args: ['mcp', '--tools=agent'],
+  };
+  const inspect = () => auditTools(home, home, home).find((row) => row.tool === 'MiniMax Code')!;
+  const configure = (engram: unknown) =>
+    writeFileSync(config, JSON.stringify({ mcpServers: { engram } }));
+  writeFileSync(
+    join(dir, 'mcp-runtime-names.json'),
+    JSON.stringify({
+      servers: [{ raw: 'engram', segment: 'engram', tools: [{ raw: 'mem_search' }] }],
+    }),
+  );
+  assert.equal(inspect().engram, 'missing');
+  assert.equal(inspect().status, 'WARN');
+  assert.match(inspect().detail, /histórica/);
+  for (const override of [
+    { enabled: false },
+    { enabled: 'false' },
+    { configured: false },
+    { configured: 'false' },
+    { type: 'sse' },
+    { command: join(dir, 'engram.exe') },
+    { command: process.execPath },
+    { args: ['version'] },
+  ]) {
+    configure({ ...server, ...override });
+    assert.equal(inspect().engram, 'missing', JSON.stringify(override));
+  }
+  writeFileSync(config, '{');
+  assert.equal(inspect().engram, 'missing');
+  configure(server);
+  assert.equal(inspect().engram, 'mcp');
+  writeFileSync(join(dir, 'mcp-runtime-names.json'), '{}');
+  assert.equal(inspect().engram, 'mcp');
+});
+
 test('MiniMax Engram MCP runtime detection requires an Engram server with mem tools', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gv-minimax-mcp-'));
   const runtime = join(dir, 'mcp-runtime-names.json');
@@ -432,6 +481,17 @@ test('MiniMax Engram MCP runtime detection requires an Engram server with mem to
     }),
   );
   assert.equal(hasMiniMaxEngramMcpRuntime(runtime), true);
+
+  writeFileSync(
+    runtime,
+    JSON.stringify({
+      servers: [
+        { raw: 'not-engram', tools: [{ raw: 'mem_search' }] },
+        { raw: 'engram', tools: [{ raw: 'other_mem_search' }] },
+      ],
+    }),
+  );
+  assert.equal(hasMiniMaxEngramMcpRuntime(runtime), false);
 
   writeFileSync(
     runtime,
@@ -778,6 +838,18 @@ test('skill registry parser reads the Skill column without creating header metri
 // El watchtower reportaba a la vez "inference probe: PASS - respondio" y
 // "active model: WARN - no fresh successful probe": dos veredictos OPUESTOS
 // para la misma afirmacion, en la misma corrida.
+
+test('la inferencia externa sin evidencia HTTP conserva fallos y evita falsos positivos', () => {
+  assert.equal(
+    resolveActiveModelStatus('codex/model', 'WARN', { verdict: 'UNKNOWN' }).status,
+    'UNVERIFIED',
+  );
+  assert.equal(
+    resolveActiveModelStatus('codex/model', 'FAIL', { verdict: 'UNKNOWN' }).status,
+    'FAIL',
+  );
+  assert.equal(resolveActiveModelStatus('codex/model', 'WARN', { verdict: 'FAIL' }).status, 'FAIL');
+});
 
 test('la inferencia real PASS hace que el modelo activo sea PASS', () => {
   const r = resolveActiveModelStatus('ollama/qwen2.5-coder:14b', 'WARN', {

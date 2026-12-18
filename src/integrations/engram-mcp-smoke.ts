@@ -17,21 +17,27 @@ export interface EngramMcpSmokeResult {
 
 export async function runEngramMcpSmoke(
   project = 'gentle-vanguard',
+  launch?: { command: string; args: string[] },
 ): Promise<EngramMcpSmokeResult> {
   const transport = new StdioClientTransport({
-    command: process.env.GV_ENGRAM_BIN || 'engram',
-    args: ['mcp', '--tools=agent', `--project=${project}`],
+    command: launch?.command ?? (process.env.GV_ENGRAM_BIN || 'engram'),
+    args: launch?.args ?? ['mcp', '--tools=agent', `--project=${project}`],
     cwd: process.cwd(),
     stderr: 'pipe',
   });
   const client = new Client({ name: 'gentle-vanguard-engram-smoke', version: '1.0.0' });
 
   try {
-    await client.connect(transport);
-    const listed = await client.listTools();
+    const options = { timeout: 5000 };
+    await client.connect(transport, options);
+    const listed = await client.listTools({}, options);
     const names = listed.tools.map((tool) => tool.name);
     const missingTools = REQUIRED_TOOLS.filter((name) => !names.includes(name));
-    const projects = await client.callTool({ name: 'mem_list_projects', arguments: {} });
+    const projects = await client.callTool(
+      { name: 'mem_list_projects', arguments: {} },
+      undefined,
+      options,
+    );
     const listProjectsOk =
       projects.isError !== true && Array.isArray(projects.content) && projects.content.length > 0;
     return {

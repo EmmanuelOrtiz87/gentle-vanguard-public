@@ -49,6 +49,18 @@ export const PRIVATE_CLIENT_SOURCE_PATHS = [
 export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   ...PRIVATE_CLIENT_SOURCE_PATHS,
   'src/atlassian-kit',
+  // Academy portal/CRM and the document inventory policy are private dependencies.
+  'src/commerce',
+  'src/tools/document-analysis.ts',
+  'src/tools/document-audit.ts',
+  'src/tools/document-clients.ts',
+  'src/tools/document-operations.ts',
+  'src/tools/document-triage.ts',
+  'tests/unit/document-audit.test.ts',
+  'tests/unit/document-clients.test.ts',
+  'tests/unit/document-operations.test.ts',
+  'tests/unit/document-quarantine.test.ts',
+  'tests/unit/document-triage.test.ts',
   'src/content-operations/import-campaign.ts',
   'src/rdd/rdd-core.ts',
   'src/tools/verify-native-design.ts',

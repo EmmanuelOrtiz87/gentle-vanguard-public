@@ -18,3 +18,24 @@ test('published checkout never links to unsynchronized fixed-price payment URLs'
  for(const [button] of buttons) assert.match(button,/data-slug="[a-z0-9-]+"/);
  assert.ok(!html.includes('data-slug="ia-docentes"'));
 });
+
+test('cada compra publicada tiene el mismo producto, precio y moneda en el catálogo de cobro', () => {
+  const bridge = JSON.parse(readFileSync(new URL('../../../src/mp-bridge/catalog.json', import.meta.url), 'utf8'));
+  const cards = [...html.matchAll(/<article class="card spotlight-card[^>]*>[\s\S]*?<\/article>/g)];
+  assert.ok(cards.length);
+  for (const [card] of cards) {
+    if (card.includes('card-free')) continue;
+    const slug = card.match(/data-slug="([^"]+)"/)?.[1];
+    assert.ok(slug);
+    const tier = card.match(/data-tier="([^"]+)"/)?.[1];
+    if (!tier) {
+      assert.doesNotMatch(card, /btn-checkout/);
+      assert.match(card, /data-interest="[^"]+" href="#lead"/);
+      continue;
+    }
+    const product = bridge.products[tier + ':' + slug];
+    assert.ok(product, slug);
+    assert.equal(product.currency, 'USD');
+    assert.equal(card.match(/data-price="([^"]+)"/)?.[1], 'USD ' + product.price);
+  }
+});

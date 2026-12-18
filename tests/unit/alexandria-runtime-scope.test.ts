@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  allowedDocumentationAreas,
   assertAreaGeneration,
   canonicalDocumentationArea,
   DIGITAL_ROOT_ID,
@@ -25,6 +26,13 @@ const pages: Record<string, object> = {
   '21': { id: '21', parentId: DIGITAL_ROOT_ID, title: '[DTV] - Kuiper — System documentation' },
   '22': { id: '22', parentId: '21', title: 'Backend — Kuiper Digital' },
 };
+
+test('migration picker exposes only canonical area names accepted by the runtime', () => {
+  assert.ok(allowedDocumentationAreas.length > 0);
+  for (const area of allowedDocumentationAreas) {
+    assert.equal(assertAreaGeneration({ ...documentation, area }).area, area);
+  }
+});
 
 test('scope normalizes Payment Engine but never aliases Backend and BSS globally', () => {
   assert.equal(assertAreaGeneration(documentation).area, 'Payment');
@@ -73,6 +81,18 @@ async function publish(entry: PlanPage, reason: RegExp) {
 
 test('manual Digital update without context is refused before any write', async () => {
   await publish({ id: '12', body: '<p>x</p>' }, /requires documentation context/);
+});
+
+test('a new Alexandria fiche cannot fall back to the space root when its parent is missing or unverifiable', async () => {
+  const entry = {
+    create: true,
+    spaceId: '1',
+    title: 'Payment — Buyflow Digital',
+    body: '<p>Payment</p>',
+    documentation,
+  };
+  await publish(entry, /must be located under Digital/);
+  await publish({ ...entry, parentId: '999' }, /Cannot verify ancestry/);
 });
 
 test('Digital creation rejects excluded areas, wrong depth and a misleading area title', async () => {

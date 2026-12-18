@@ -28,6 +28,8 @@
  *
  * Uso: node --import tsx src/tools/opencode-session-scope.ts --heal
  */
+import { randomUUID } from 'node:crypto';
+import { modelStatePath, readSelection, saveSelection } from '../ml/model-session-state.js';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -83,17 +85,40 @@ function loadRegistry(root: string): Registry | null {
 
 /** Path de la copia de sesión (gitignored: .runtime/). */
 export function sessionConfigPath(root: string): string {
-  return resolve(root, '.runtime', 'opencode', 'session-opencode.json');
+  return resolve(dirname(modelStatePath(root)), 'opencode', 'preview.json');
+}
+
+/** Cada lanzamiento hereda una sola vez y conserva su propia copia. */
+export function createOpenCodeSession(root: string) {
+  const id = randomUUID();
+  const file = modelStatePath(root, { GV_MODEL_SESSION_ID: id });
+  const source = modelStatePath(root);
+  const selected = readSelection(source);
+  const config = writeSessionConfig(root, resolve(dirname(file), 'opencode.json'), selected);
+  if (
+    selected &&
+    JSON.parse(readFileSync(config, 'utf8')).model === selected.model &&
+    loadRegistry(root)?.[selected.model]?.capabilities?.includes('tools')
+  ) {
+    saveSelection(file, {
+      ...selected,
+      source: 'opencode-launch',
+      changedAt: new Date().toISOString(),
+    });
+  }
+  return { GV_MODEL_SESSION_ID: id, OPENCODE_CONFIG: config };
 }
 
 /** Canon + selección operativa validada, exclusivamente en la copia de sesión. */
-export function writeSessionConfig(root: string, target = sessionConfigPath(root)): string {
+export function writeSessionConfig(
+  root: string,
+  target = sessionConfigPath(root),
+  selection = readSelection(modelStatePath(root)),
+): string {
   const canonical = readFileSync(resolve(root, 'opencode.json'), 'utf8');
   let session = canonical;
   try {
-    const active = JSON.parse(
-      readFileSync(resolve(root, '.runtime', 'model-active.json'), 'utf8'),
-    ) as { model?: unknown; provider?: unknown };
+    const active: { model?: string; provider?: string } = selection ?? {};
     const registry = loadRegistry(root);
     const entry = typeof active.model === 'string' ? registry?.[active.model] : undefined;
     // Solo se alinea un modelo que OpenCode puede servir: el substrate Codex
@@ -262,9 +287,13 @@ function main(argv: string[]): number | undefined {
     case '--session-start': {
       const report = healOpencodeDrift(root);
       if (report.detail) console.log(`[opencode-session-start] ${report.detail}`);
-      const target = writeSessionConfig(root);
+      const { OPENCODE_CONFIG: target, GV_MODEL_SESSION_ID: id } = createOpenCodeSession(root);
       console.log(`[opencode-session-start] copia de sesión lista: ${target}`);
-      console.log('[opencode-session-start] lanzar con: OPENCODE_CONFIG=<path> opencode');
+      console.log(
+        '[opencode-session-start] lanzar con: GV_MODEL_SESSION_ID=' +
+          id +
+          ' OPENCODE_CONFIG=<path> opencode',
+      );
       return 0;
     }
     case '--session-end':

@@ -198,6 +198,21 @@ describe('model-inference-probe: contrato de exit codes', () => {
     assert.ok(file, 'no se escribio evidencia');
     const entry = findInferenceEntry(file, 'test-provider/probe-model');
     assert.equal(evaluateInferenceEntry(entry, file.ttlSeconds), 'PASS');
+    const args = [
+      '--json',
+      '--no-db',
+      '--model',
+      'test-provider/probe-model',
+      '--evidence',
+      evidencePath,
+    ];
+    const cached = await runProbe([...args, '--reuse-fresh'], env);
+    assert.equal(cached.code, 0);
+    assert.match(cached.stdout, /"cached":true/);
+    assert.deepEqual(loadInferenceEvidence(evidencePath), file);
+    const denied = await runProbe([...args, '--local-only', '--allow-remote'], env);
+    assert.equal(denied.code, 2);
+    assert.deepEqual(loadInferenceEvidence(evidencePath), file);
   });
 
   it('NEGATIVO: el proveedor RESPONDE con error de cuota -> exit 1 y veredicto FAIL', async () => {
@@ -340,9 +355,7 @@ describe('model-inference-probe: contrato de exit codes', () => {
     assert.equal(result.code, 0, `esperaba exit 0, obtuve ${result.code}: ${result.stdout}`);
   });
 
-  it('NEGATIVO: un destino REMOTO usa el presupuesto de red', async () => {
-    // 192.0.2.0/24 es TEST-NET-1 (no enrutable): el probe debe agotar el
-    // presupuesto de RED (300 ms), no el local (15 s).
+  it('NEGATIVO: un destino REMOTO requiere autorización', async () => {
     const dir = join(workDir, 'remote');
     mkdirSync(dir, { recursive: true });
     const configPath = join(dir, 'opencode.json');
@@ -384,7 +397,8 @@ describe('model-inference-probe: contrato de exit codes', () => {
     );
     const elapsed = Date.now() - started;
     assert.equal(result.code, 2, `esperaba exit 2 (indeterminado), obtuve ${result.code}`);
-    assert.ok(elapsed < 10_000, `el probe tardo ${elapsed}ms: no aplico el presupuesto de red`);
+    assert.match(result.stdout, /--allow-remote/);
+    assert.ok(elapsed < 10000);
   });
 
   it('NEGATIVO: fallo de TRANSPORTE no es un FAIL del modelo -> exit 2', async () => {

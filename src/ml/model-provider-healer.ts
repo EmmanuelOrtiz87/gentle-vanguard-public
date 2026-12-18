@@ -13,7 +13,7 @@
  *   Escanea los logs de opencode + .session buscando firmas de error conocidas
  *   (config/model-health.json). Cuando el modelo ACTIVO falla, lo marca como
  *   unhealthy en .runtime/model-health.json (con cooldown) y auto-switch al
- *   modelo nativo opencode-zen-C/big-pickle vía model-switch.ts.
+ *   modelo nativo opencode-zen-C/big-pickle en el estado de sesión.
  *
  * Uso:
  *   npx tsx src/ml/model-provider-healer.ts            # scan + auto-switch si aplica
@@ -23,6 +23,7 @@
  *   npx tsx src/ml/model-provider-healer.ts --quiet    # minimo output (pipeline)
  */
 
+import { modelHealthPath, modelStatePath, saveSelection } from './model-session-state.js';
 import {
   existsSync,
   mkdirSync,
@@ -37,14 +38,13 @@ import {
 import { join, dirname, resolve } from 'path';
 import { homedir } from 'os';
 import { readJsonSafe } from '../core/json-io.js';
-import { runNpxTsxSync } from '../core/run-command.js';
 import { loadConfigFile } from '../core/config-loader.js';
 import { pathToFileURL } from 'url';
 
 const ROOT = resolve(process.cwd());
 const CONFIG_PATH = join(ROOT, 'config', 'model-health.json');
-const STATE_PATH = join(ROOT, '.runtime', 'model-health.json');
-const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
+const STATE_PATH = modelHealthPath(ROOT);
+const ACTIVE_MODEL_PATH = modelStatePath(ROOT);
 const CORRECTION_LOG = join(ROOT, '.session', 'corrections-log.jsonl');
 const GLOBAL_OPENCODE_CONFIG = join(homedir(), '.config', 'opencode', 'opencode.json');
 
@@ -262,34 +262,22 @@ function scanLogs(config: HealthConfig): Array<{
 
 function switchToFallback(config: HealthConfig): boolean {
   const target = config.fallbackModel || 'opencode-zen-C/big-pickle';
-  const modelSwitch = join(ROOT, 'scripts', 'utilities', 'MODEL-ROUTER', 'model-switch.ts');
-  if (existsSync(modelSwitch)) {
-    const res = runNpxTsxSync(modelSwitch, ['switch', target], {
-      cwd: ROOT,
-      stdio: 'pipe',
-      timeout: 30000,
-    });
-    return res.status === 0;
-  }
-  // Manual fallback: write model-active.json + global config
   try {
-    const state = {
+    const registry = loadJsonSafe<{
+      models: Record<string, { capabilities?: string[]; provider?: string }>;
+    }>(join(ROOT, 'config', 'model-health-registry.json'), null);
+    const entry = registry?.models?.[target];
+    if (!entry?.capabilities?.includes('tools')) return false;
+    saveSelection(ACTIVE_MODEL_PATH, {
       model: target,
-      provider: target.split('/')[0],
+      provider: entry.provider || target.split('/')[0],
       changedAt: new Date().toISOString(),
       source: 'model-healer',
-    };
-    if (!existsSync(dirname(ACTIVE_MODEL_PATH)))
-      mkdirSync(dirname(ACTIVE_MODEL_PATH), { recursive: true });
-    writeFileSync(ACTIVE_MODEL_PATH, JSON.stringify(state, null, 2), 'utf-8');
-    if (existsSync(GLOBAL_OPENCODE_CONFIG)) {
-      const global = loadJsonSafe<Record<string, unknown>>(GLOBAL_OPENCODE_CONFIG, {}) ?? {};
-      global.model = target;
-      global.small_model = global.small_model ?? target;
-      writeFileSync(GLOBAL_OPENCODE_CONFIG, JSON.stringify(global, null, 2) + '\n', 'utf-8');
-    }
+      reason: 'Provider health fallback',
+    });
     return true;
-  } catch {
+  } catch (error) {
+    log('No se pudo guardar el modelo alternativo: ' + String(error), 'WARN');
     return false;
   }
 }

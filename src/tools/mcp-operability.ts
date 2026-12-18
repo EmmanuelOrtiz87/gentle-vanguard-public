@@ -363,6 +363,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(`Operabilidad MCP — ${report.total} capacidades\n`);
+    const { intents } = loadDemandMap(ROOT);
     for (const outcome of report.outcomes) {
       const label =
         outcome.status === 'ok'
@@ -374,6 +375,14 @@ async function main(): Promise<void> {
         `  ${label.padEnd(18)} ${outcome.server.padEnd(24)} ${outcome.tool}  (${outcome.ms}ms, ${outcome.sources?.join(' → ') ?? 'sin llamada'})`,
       );
       if (outcome.evidence) console.log(`      ${outcome.evidence}`);
+      if (outcome.status === 'ok-sin-dato') {
+        const source = outcome.sources?.at(-1) === 'cache' ? 'Lectura en caché' : 'Lectura directa';
+        console.log(
+          `      ${source} válida con cero resultados. La sonda solo comprueba esta consulta.`,
+        );
+        const note = intents.find((intent) => intent.id === outcome.id)?.note;
+        if (note) console.log(`      ${note}`);
+      }
       if (outcome.error) console.log(`      ${outcome.error.slice(0, 200)}`);
     }
     console.log('');

@@ -20,7 +20,7 @@
  *     aislados del root NO.
  *   - Este runner cierra GAP-008 con paralelización nativa de Node 22+.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { cpus } from 'node:os';
@@ -28,6 +28,23 @@ import { cpus } from 'node:os';
 const ROOT = process.cwd();
 const UNIT_DIR = join(ROOT, 'tests', 'unit');
 const DEFAULT_WORKERS = Math.max(2, Math.floor(cpus().length / 2));
+
+// A hook can export an absolute GIT_DIR. Changing cwd alone then sends a
+// fixture's git init/config/add to the invoking worktree. Keep the parent intact.
+const localKeys = new Set(
+  execFileSync('git', ['rev-parse', '--local-env-vars'], {
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+    .trim()
+    .split(/\r?\n/),
+);
+if (!localKeys.has('GIT_DIR')) throw new Error('No se pudo aislar el entorno Git de los tests');
+const workerEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([key]) => !localKeys.has(key.toUpperCase()) && !/^GIT_CONFIG_(KEY|VALUE)_\d+$/i.test(key),
+  ),
+);
 
 function parseArgs() {
   const args = { workers: DEFAULT_WORKERS, pattern: null };
@@ -93,7 +110,7 @@ function runChunk(chunkFiles, workerId) {
     const proc = spawn(
       process.execPath,
       ['--import', 'tsx', '--test', `--test-concurrency=1`, ...chunkFiles],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: workerEnv },
     );
     let stderr = '';
     proc.stdout.on('data', (c) => {
@@ -120,7 +137,7 @@ function runSingle(file) {
     const proc = spawn(
       process.execPath,
       ['--import', 'tsx', '--test', `--test-concurrency=1`, file],
-      { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true },
+      { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true, env: workerEnv },
     );
     proc.on('exit', (code) => resolve(code === 0));
   });

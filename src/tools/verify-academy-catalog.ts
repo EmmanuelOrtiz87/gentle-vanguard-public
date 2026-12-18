@@ -22,6 +22,12 @@ try{
   assert.equal(await page.locator('[data-catalog-section]').count(),0,'No secondary price-to-filter navigation');
   assert.equal(await page.locator('#sec-destacados .grid>.card').count(),expectedProducts,'All published materials are reachable from the default category');
   assert.ok(await page.locator('.academy-hero-art img').evaluate(el=>(el as HTMLImageElement).naturalWidth>0),'Learning illustration loads');
+  const sample=page.locator('#clase-abierta');
+  await sample.locator(':scope > summary').click();
+  await sample.locator('details summary').click();
+  assert.ok((await sample.innerText()).includes('dieciséis'), 'The sample includes the worked solution');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Sample fits at every width');
+  await sample.locator(':scope > summary').click();
   if(width===390){await page.locator('#academy-menu').click();assert.equal(await page.locator('#academy-menu').getAttribute('aria-expanded'),'true');await page.keyboard.press('Escape');assert.equal(await page.locator('#academy-menu').getAttribute('aria-expanded'),'false');}
   await page.locator('[data-sec="sec-cursos"]').click();
   const section=page.locator('#sec-cursos'),cards=section.locator('.grid>.card:visible');

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
+import { windsurfLinks } from './windsurf-links.js';
 import { pathToFileURL } from 'url';
 
 function parseSkillMarkdown(content: string): {
@@ -87,9 +88,16 @@ function convertToCodex(skillPath: string, outputPath: string): void {
 }
 
 // Windsurf adapter
-function convertToWindsurf(skillPath: string, outputDir: string): void {
+export function renderWindsurf(skillPath: string, outputDir: string) {
   const parsed = parseSkillMarkdown(readFileSync(skillPath, 'utf-8'));
+  if (!/^[\w-][\w.-]*$/.test(parsed.name)) throw new Error('Invalid plugin name: ' + skillPath);
   const pluginDir = join(outputDir, parsed.name);
+  const instructions = `# ${parsed.name}\n\n> Gentle-Vanguard Skill\n\n## Description\n${parsed.description}\n\n## Triggers\n${parsed.triggers.map((t) => `- ${t}`).join('\n')}\n\n## Instructions\n${windsurfLinks(parsed.content, skillPath, pluginDir)}\n`;
+  return { parsed, pluginDir, instructions };
+}
+
+function convertToWindsurf(skillPath: string, outputDir: string): void {
+  const { parsed, pluginDir, instructions } = renderWindsurf(skillPath, outputDir);
   if (!existsSync(pluginDir)) mkdirSync(pluginDir, { recursive: true });
   writeFileSync(
     join(pluginDir, 'plugin.json'),
@@ -105,10 +113,7 @@ function convertToWindsurf(skillPath: string, outputDir: string): void {
       2,
     ),
   );
-  writeFileSync(
-    join(pluginDir, 'instructions.md'),
-    `# ${parsed.name}\n\n> Gentle-Vanguard Skill\n\n## Description\n${parsed.description}\n\n## Triggers\n${parsed.triggers.map((t) => `- ${t}`).join('\n')}\n\n## Instructions\n${parsed.content}\n`,
-  );
+  writeFileSync(join(pluginDir, 'instructions.md'), instructions);
 }
 
 // ─── Unified CLI ───────────────────────────────────────────────────────

@@ -18,14 +18,29 @@ operational details are published accidentally.
 
 1. Keep the development repository private after confirming that no public workflow depends on its
    visibility.
-2. Publish through `src/infrastructure/sync-to-public.ts`. The product distribution uses
-   `.github/workflows/sync-product-public.yml`; the brand website keeps
-   `.github/workflows/sync-public.yml` and its separate landing boundary.
+2. Publish locally from the stack after reviewing and approving each destination. Both GitHub
+   workflows (`sync-product-public.yml` and `sync-public.yml`) accept only `workflow_dispatch`.
 3. Prefer an allowlist of files over a full repository mirror.
 4. Never publish `.runtime/`, `.session/`, `.telemetry/`, local databases, keys, logs, or local
    provider credentials.
 5. Review generated artifacts and release notes before every publication.
 6. Keep `README-PUBLIC.md` as the source that becomes `README.md` in the public repository.
+
+## Local publication after a private push
+
+The pre-push hook runs `src/ops/route-change.ts` to suggest destinations for the latest commit.
+Review the full outgoing range when pushing multiple commits. Neither private branch publishes
+automatically. Leave the workflows enabled for manual dispatch. Pausing and immediately restoring
+them around a push previously allowed GitHub to schedule three runs.
+
+| Destination         | Review locally                                                                            | Publish after approval                                         |
+| ------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Product             | Follow the distribution checkout procedure below with `--skip-push` in a disposable clone | `npm run publish:public -- --public-repo <dedicated-checkout>` |
+| Website and Academy | `node --import tsx src/ops/sync-landing-gentlevanguard.ts --dry-run`                      | `node --import tsx src/ops/sync-landing-gentlevanguard.ts`     |
+
+Use a clean checkout of the approved private commit. The product command updates its target
+checkout. Keep unrelated work out of it. Verify the remote commit after publication and check the
+live site separately. Local Git pushes do not require GitHub Actions minutes.
 
 ## Before changing GitHub visibility
 
@@ -46,10 +61,10 @@ The source snapshot includes `packages/shared` and exactly four editorial depend
 its manifest, or native transcription binary is exported. The exporter rejects missing canonical
 inputs; the public TypeScript check verifies the complete exported source tree.
 
-The private `main` branch is authoritative for the public product. Its dedicated workflow exports
-the curated tree, installs the public lockfile without changes, runs TypeScript and the strict
-installer doctor, and pushes public `main` only if all checks pass. `PAT_SYNC` must grant access to
-both repositories and permission to update workflows. Missing credentials or failed checks stop
+The private `main` branch is authoritative for the public product. Its manual workflow exports the
+curated tree, installs the public lockfile without changes, runs TypeScript and the strict installer
+doctor, and pushes public `main` only if all checks pass. `PAT_SYNC` must grant access to both
+repositories and permission to update workflows. Missing credentials or failed checks stop
 publication. GitHub Actions billing must also permit jobs to start.
 
 Dependabot version proposals run monthly in the private repository. The exporter preserves its

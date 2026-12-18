@@ -116,12 +116,12 @@
         "enabled": true,
         "lazy": false,
         "script": "src/tools/model-inference-probe.ts",
-        "args": "--registry --timeout 6000 --local-timeout 90000",
+        "args": "--local-only --reuse-fresh --timeout 6000 --local-timeout 90000",
         "required": false,
         "phase": 0,
         "skipOnFailure": true,
         "timeout": 120000,
-        "description": "Probe de INFERENCIA REAL (POST /chat/completions, max_tokens 1): cierra la brecha entre alcanzable y responde. Corre en la FASE 0, justo ANTES del model-enforcer, para que el enforcer decida con evidencia vigente y no con la de la sesion anterior (TTL 15 min). --registry sondea los candidatos gratuitos que el enforcer podria imponer. Timeout de red 6 s; timeout local 90 s (un modelo local paga la carga desde disco: medido 30,9 s en frio y 456 ms caliente). Los objetivos se sondean en paralelo: el peor caso lo marca el timeout mas largo, no la suma. Exit 0 = al menos un modelo responde OK (DEGRADED si otros fallaron: cada fallo queda en la evidencia y el enforcer enruta a los que responden); exit 1 = ningun modelo responde y al menos uno respondio con error; exit 2 = indeterminado (sin red/config)."
+        "description": "Solo inferencia local. Reutiliza evidencia vigente y evita delegaciones remotas."
       },
       {
         "id": "model-enforcer",
@@ -138,7 +138,7 @@
         "enabled": true,
         "lazy": true,
         "script": "src/tools/model-health-probe.ts",
-        "args": "",
+        "args": "--local-only",
         "required": false,
         "phase": 1,
         "skipOnFailure": true,
@@ -782,11 +782,11 @@
         "enabled": true,
         "lazy": true,
         "script": "src/ops/engram-judge-semantic.ts",
-        "args": "--apply --limit 200 --concurrency 2",
+        "args": "--engine ollama --model qwen2.5-coder:7b --apply --limit 50 --concurrency 1",
         "required": false,
         "skipOnFailure": true,
         "timeout": 2700000,
-        "description": "Cierra relaciones `pending` de Engram con un JUICIO SEMANTICO de un modelo LOCAL (ollama qwen3-14b-32k), sin CLI de agente externo ni cuota remota. 2026-11-18: la via oficial (engram conflicts scan --semantic) exige ENGRAM_AGENT_CLI y con la cuota remota agotada no era una via. Lote por sesion: 2026-11-18 se arranco con 30 pares; 2026-11-21 se sube a 200 para drenar TODA la deuda en una corrida (backlog medido: 70 pendientes; 25.3s/par a concurrencia 2 → ~45 min para 200, timeout 45 min). Lazy + skipOnFailure: un timeout no rompe la sesion. Cada corrida deja recibo en .session/snapshots/engram-judge-semantic/."
+        "description": "Juez local Qwen 2.5 Coder 7B con validación previa y respaldo SQLite."
       },
       {
         "id": "engram-auto-update",
@@ -795,7 +795,8 @@
         "script": "src/knowledge/engram-auto-update.ts",
         "args": "--check-only",
         "required": false,
-        "description": "Check for engram updates and install if available â€” validates post-update (auto-evolution)"
+        "allowExitCodes": [1],
+        "description": "Solo consultar. Código 1 indica actualización disponible y 2 indica error."
       },
       {
         "id": "gentle-ai-monitor",
@@ -1372,12 +1373,12 @@
         "enabled": true,
         "lazy": true,
         "script": "src/agents/editorial-operability.ts",
-        "args": "",
+        "args": "--local-only",
         "required": false,
         "phase": 99,
         "skipOnFailure": true,
         "timeout": 540000,
-        "description": "Probe de operabilidad del agente editorial (eje operable): delegación mínima real por la cadena completa con verificación de envelope y marcador de enlace. Costo controlado: 1 llamada por 24 h. Lección 2026-11-19: la ruta editorial nació rota sin este E2E."
+        "description": "Prueba editorial local cada 24 h con caché independiente. Delegación remota manual solo con --allow-remote."
       }
     ],
     "onStepFailure": "continue",

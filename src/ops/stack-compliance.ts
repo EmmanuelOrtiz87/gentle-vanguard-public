@@ -17,6 +17,7 @@
  * Exit: 0 = PASS, 1 = WARN, 2 = FAIL
  */
 
+import { modelStatePath } from '../ml/model-session-state.js';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -24,7 +25,7 @@ import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', '..');
 const REPORT_PATH = join(ROOT, '.runtime', 'stack-compliance-report.json');
-const MODEL_ACTIVE_PATH = join(ROOT, '.runtime', 'model-active.json');
+const MODEL_ACTIVE_PATH = modelStatePath(ROOT);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

@@ -2,6 +2,8 @@
 // Model Provider Health, Audit Pipeline, Governance.
 // Extracted verbatim from src/core/maintenance-watchtower.ts — no logic changes.
 
+import { EXTERNAL_SUBSTRATE_PROVIDERS } from '../../ml/external-substrates.js';
+import { modelHealthPath, modelStatePath } from '../../ml/model-session-state.js';
 import { readFileSync, readdirSync, statSync, existsSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createRequire } from 'module';
@@ -562,6 +564,20 @@ function checkInferenceEvidence(activeModel: string): InferenceVerdict {
   const entry = findInferenceEntry(file, activeModel);
   const verdict = evaluateInferenceEntry(entry, file?.ttlSeconds);
 
+  if (
+    verdict !== 'FAIL' &&
+    (entry?.status === 'EXTERNAL_SUBSTRATE' ||
+      (verdict === 'UNKNOWN' && EXTERNAL_SUBSTRATE_PROVIDERS.has(activeModel.split('/')[0])))
+  ) {
+    addResult(
+      'model-provider-health',
+      'inference probe',
+      'UNVERIFIED',
+      activeModel + ' externo. Sin prueba de inferencia HTTP local.',
+      'verify-active-model',
+    );
+    return 'UNKNOWN';
+  }
   if (verdict === 'PASS') {
     addResult(
       'model-provider-health',
@@ -618,6 +634,17 @@ export function resolveActiveModelStatus(
   fallback: CheckResult['status'],
   inference: { verdict: InferenceVerdict; entry?: InferenceEvidenceEntry },
 ): { status: CheckResult['status']; detail: string } {
+  if (
+    inference.verdict !== 'FAIL' &&
+    (inference.entry?.status === 'EXTERNAL_SUBSTRATE' ||
+      (inference.verdict === 'UNKNOWN' &&
+        EXTERNAL_SUBSTRATE_PROVIDERS.has(activeModel.split('/')[0])))
+  ) {
+    return {
+      status: fallback === 'FAIL' ? 'FAIL' : 'UNVERIFIED',
+      detail: activeModel + ' externo. Verificar con el diagnóstico del host.',
+    };
+  }
   if (inference.verdict === 'PASS') {
     return {
       status: 'PASS',
@@ -704,16 +731,20 @@ export function ensureActiveModelInference(activeModel: string): {
 } {
   const current = readActiveModelInference(activeModel);
   if (current.verdict !== 'UNKNOWN') return { ...current, refreshed: false };
-  if (!activeModel || activeModel === 'unknown') return { ...current, refreshed: false };
+  if (!/^(ollama|lm-studio)\//.test(activeModel)) return { ...current, refreshed: false };
   if (probeAttemptRecent(activeModel)) return { ...current, refreshed: false };
 
   recordProbeAttempt(activeModel);
   try {
-    runNpxTsxSync('src/tools/model-inference-probe.ts', ['--model', activeModel, '--no-db'], {
-      cwd: ROOT,
-      stdio: 'pipe',
-      timeout: PROBE_TIMEOUT_MS,
-    });
+    runNpxTsxSync(
+      'src/tools/model-inference-probe.ts',
+      ['--local-only', '--model', activeModel, '--no-db'],
+      {
+        cwd: ROOT,
+        stdio: 'pipe',
+        timeout: PROBE_TIMEOUT_MS,
+      },
+    );
   } catch {
     /* el probe es best-effort: se reporta lo que diga la evidencia */
   }
@@ -723,9 +754,9 @@ export function ensureActiveModelInference(activeModel: string): {
 export async function checkModelHealth() {
   if (!quiet) logger.info('  [model-provider-health] Checking...');
 
-  const statePath = join(RUNTIME_DIR, 'model-health.json');
+  const statePath = modelHealthPath(ROOT);
   const configPath = join(ROOT, 'config', 'model-health.json');
-  const activePath = join(RUNTIME_DIR, 'model-active.json');
+  const activePath = modelStatePath(ROOT);
 
   if (!fileExists(configPath)) {
     addResult(

@@ -7,7 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { runNpxTsxSync } from '../../src/core/run-command.js';
+import { createCheckpoint } from '../../src/ops/checkpoint-manager.js';
 import {
   loadRetentionConfig,
   retentionEnabled,
@@ -24,6 +26,21 @@ function fixture(retention?: unknown): string {
   );
   return root;
 }
+
+test('la retención de sesión excluye reservas incompletas del cupo y de la poda', (t) => {
+  const root = fixture({ maxCheckpointsPerSession: 1 });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  createCheckpoint(root, { checkpointId: 'ckpt-a', prune: false });
+  mkdirSync(join(root, '.session/checkpoints/ckpt-b'));
+  const result = runNpxTsxSync(
+    resolve('src/session/session-retention.ts'),
+    ['prune', '--dry-run'],
+    { cwd: root },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Checkpoints: 0 removed, 1 kept/);
+  assert.doesNotMatch(result.stdout, /Would remove checkpoint/);
+});
 
 test('sin config: usa los defaults del código', () => {
   const root = mkdtempSync(join(tmpdir(), 'gv-retention-empty-'));

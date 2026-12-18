@@ -21,6 +21,7 @@ import { createInterface } from 'node:readline';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { checkAcademyBridge } from './academy-bridge-health.js';
 
 const BRIDGE_DIR = dirname(fileURLToPath(import.meta.url));
 const LANDING_BUILD = join(BRIDGE_DIR, '..', '..', 'apps', 'academy-web', 'scripts', 'build-landing.mjs');
@@ -31,10 +32,10 @@ interface RunResult {
   stdout: string;
 }
 
-function wrangler(args: string[], opts: { inherit?: boolean; input?: string } = {}): RunResult {
+function wrangler(args: string[], opts: { inherit?: boolean; input?: string; cwd?:string } = {}): RunResult {
   // npx resuelve wrangler on-demand (-y). shell:true solo en win32 para el shim .cmd.
   const result = spawnSync('npx', ['-y', 'wrangler@4', ...args], {
-    cwd: BRIDGE_DIR,
+    cwd: opts.cwd ?? BRIDGE_DIR,
     encoding: 'utf8',
     windowsHide: true,
     shell: process.platform === 'win32',
@@ -111,19 +112,21 @@ async function main(): Promise<void> {
       : '· (ninguno configurado aún)\n',
   );
 
+  // Fail before any secret upload or deployment. Existing checkouts depend on this Worker.
+  if (!list.ok || !current.has('MP_WEBHOOK_SECRET')) {
+    console.error(list.ok
+      ? 'Falta MP_WEBHOOK_SECRET. Configurá la clave de Webhooks de la aplicación en Cloudflare antes de desplegar. Ver src/mp-bridge/README.md.'
+      : 'No se pudieron comprobar los secretos del Worker. Revisá el acceso de Wrangler.');
+    process.exit(1);
+  }
+
   if (MODE === 'check') {
-    console.log('[check] Health del worker (si ya está deployado)...');
-    const deployed = wrangler(['deployments', 'list']);
-    const url = deployed.stdout.match(/https:\/\/gv-mp-bridge[\w.\-]*\.workers\.dev/)?.[0];
-    if (url) {
-      try {
-        const res = await fetch(`${url}/api/mp/health`);
-        console.log(`✔ ${url}/api/mp/health → HTTP ${res.status}${res.status === 200 ? ' (OK)' : ''}`);
-      } catch {
-        console.log(`✖ ${url}/api/mp/health no responde`);
-      }
+    const result = await checkAcademyBridge();
+    if (result.ok) {
+      console.log('[OK] ' + result.message);
     } else {
-      console.log('· Worker aún no deployado (ejecutá npm run mp:activate para el flujo completo)');
+      console.error('[ERROR] ' + result.message);
+      process.exitCode = 1;
     }
     console.log('\nDiagnóstico completo.');
     return;
@@ -181,7 +184,12 @@ async function main(): Promise<void> {
 
   // ── Deploy ──────────────────────────────────────────────────────────────
   console.log('[5/6] Deploy del worker...');
-  const deploy = wrangler(['deploy']);
+  const {runNpxTsxSync} = await import('../core/run-command.js');
+  const reader = runNpxTsxSync(join(BRIDGE_DIR,'../commerce/build-private-reader.ts'),[],{cwd:join(BRIDGE_DIR,'../..')});
+  if (reader.status !== 0) throw Error('No se pudo preparar el contenido privado de Academy');
+  const cwd = join(reader.stdout.trim(),'mp-bridge');
+  if (!existsSync(join(cwd,'wrangler.toml'))) throw Error('Configuración de entrega ausente');
+  const deploy = wrangler(['deploy','--keep-vars'],{cwd});
   if (!deploy.ok) {
     console.error(`✖ Deploy falló:\n${deploy.stdout.slice(-500)}`);
     process.exit(1);

@@ -14,8 +14,10 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { modelStatePath, readSelection, saveSelection } from '../../src/ml/model-session-state.js';
 import {
+  createOpenCodeSession,
   classifyFleetStatus,
   writeSessionConfig,
   sessionConfigPath,
@@ -93,9 +95,9 @@ test('el modelo activo se aplica solo a la copia y respeta agentes que heredan',
     },
   });
   const root = fixture(raw);
-  mkdirSync(join(root, '.runtime'), { recursive: true });
+  mkdirSync(dirname(modelStatePath(root)), { recursive: true });
   writeFileSync(
-    join(root, '.runtime', 'model-active.json'),
+    modelStatePath(root),
     JSON.stringify({ model: 'ollama/qwen3-14b-32k', provider: 'ollama' }),
   );
   const copy = JSON.parse(readFileSync(writeSessionConfig(root), 'utf8'));
@@ -113,8 +115,8 @@ test('una selección runtime inválida no entra en la copia de sesión', () => {
     JSON.stringify({ model: 'ollama/qwen2.5-coder:14b', provider: 'ollama' }),
   ]) {
     const root = fixture(canonical);
-    mkdirSync(join(root, '.runtime'), { recursive: true });
-    writeFileSync(join(root, '.runtime', 'model-active.json'), selected);
+    mkdirSync(dirname(modelStatePath(root)), { recursive: true });
+    writeFileSync(modelStatePath(root), selected);
     assert.equal(readFileSync(writeSessionConfig(root), 'utf8'), canonical);
     assert.equal(readFileSync(join(root, 'opencode.json'), 'utf8'), canonical);
   }
@@ -154,4 +156,20 @@ test('heal de canon ilegible guarda snapshot forense y reporta', () => {
   assert.equal(report.healed, false);
   assert.equal(report.status.kind, 'illegible');
   assert.ok(report.snapshotPath);
+});
+
+test('cada lanzamiento conserva su elección tras otra selección y otro arranque', () => {
+  const root = fixture(canonical);
+  const first = { model: 'opencode-zen-C/big-pickle', provider: 'opencode-zen-C' };
+  const second = { model: 'ollama/qwen3-14b-32k', provider: 'ollama' };
+  saveSelection(modelStatePath(root), first);
+  const a = createOpenCodeSession(root);
+  saveSelection(modelStatePath(root), second);
+  const b = createOpenCodeSession(root);
+  assert.notEqual(a.OPENCODE_CONFIG, b.OPENCODE_CONFIG);
+  writeSessionConfig(root);
+  assert.deepEqual(readSelection(modelStatePath(root, a)), first);
+  assert.deepEqual(readSelection(modelStatePath(root, b)), second);
+  assert.equal(JSON.parse(readFileSync(a.OPENCODE_CONFIG, 'utf8')).model, first.model);
+  assert.equal(JSON.parse(readFileSync(b.OPENCODE_CONFIG, 'utf8')).model, second.model);
 });

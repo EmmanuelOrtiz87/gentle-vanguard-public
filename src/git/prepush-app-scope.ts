@@ -12,6 +12,7 @@ const ALEXANDRIA_DOC_BUILDERS =
 
 // These paths have their own stack checks. They do not provide app runtime inputs.
 const STACK_ONLY = new Set([
+  '.minimax/hooks.json',
   'config/session-autostart.config.json',
   'scripts/maintenance/verify-client-docs.mjs',
   // Tooling del stack: no alimentan runtime de apps (el gate lo abria antes de

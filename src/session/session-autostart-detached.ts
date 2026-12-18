@@ -39,13 +39,15 @@
 import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { takeSessionReminders } from './session-reminders.js';
+import { longChatReminder, takeSessionReminders } from './session-reminders.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const LOG_DIR = path.join(ROOT, '.runtime');
 const args = process.argv.slice(2);
 
 if (args.includes('--session-reminders')) {
+  const suggestion = longChatReminder(ROOT, false);
+  if (suggestion) console.log('[SESSION-REMINDER] ' + suggestion);
   try {
     for (const reminder of takeSessionReminders(ROOT))
       console.log('[SESSION-REMINDER] ' + reminder);

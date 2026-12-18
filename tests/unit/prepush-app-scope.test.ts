@@ -17,6 +17,13 @@ const read = (path: string): string | null => {
 const sameContent = (path: string): [string | null, string | null] => [read(path), read(path)];
 
 describe('clasificador de alcance de apps', () => {
+  it('clasifica solo el hook de MiniMax y conserva el impacto de otras rutas', () => {
+    const hook = '.minimax/hooks.json';
+    assert.equal(classifyAppScope([hook]).mode, 'none');
+    assert.equal(classifyAppScope([hook, '.minimax/unknown.json']).mode, 'unknown');
+    assert.deepEqual(classifyAppScope([hook, 'apps/archify/index.html']).apps, ['archify']);
+  });
+
   it('un archivo de app detecta la app', () => {
     const scope = classifyAppScope(['apps/gv-analytics/src/index.ts'], sameContent);
     assert.equal(scope.mode, 'apps');

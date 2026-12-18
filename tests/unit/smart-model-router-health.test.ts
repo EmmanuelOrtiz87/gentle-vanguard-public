@@ -232,6 +232,8 @@ describe('smart model router local health checks', () => {
       capabilities: ['code'],
       maxTokens: 32000,
     };
+    const agent = { ...current, capabilities: ['code', 'tools'] };
+    assert.equal(getFallbackModel('primary', { models: { primary: agent, fallback } }), null);
     assert.equal(
       getFallbackModel('primary', { models: { primary: current, fallback } })?.model,
       'fallback',

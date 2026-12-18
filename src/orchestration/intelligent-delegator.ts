@@ -22,6 +22,7 @@
  * luego usa la cadena de fallback si hay error.
  */
 
+import { modelStatePath } from '../ml/model-session-state.js';
 import { runNpxTsx } from '../core/run-command.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -259,7 +260,7 @@ function detectOrchestratorModel(): string {
   }
 
   // 2. Archivo de estado activo (solo si el modelo sigue siendo tool-capable)
-  const activeModelFile = join(ROOT, '.runtime', 'model-active.json');
+  const activeModelFile = modelStatePath(ROOT);
   try {
     if (existsSync(activeModelFile)) {
       const content = JSON.parse(readFileSync(activeModelFile, 'utf-8'));

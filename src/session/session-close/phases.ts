@@ -9,6 +9,7 @@ import {
 } from 'fs';
 import { join, resolve, relative } from 'path';
 import { runHygiene } from '../../core/process-hygiene.js';
+import { runCheckpointCreation } from '../../ops/checkpoint-manager.js';
 import { findOpenSpan } from '../../monitor/span-files.js';
 import { runNpxTsxSync, runSync } from '../../core/run-command.js';
 import { sessionEnd } from '../../knowledge/engram-session-bridge.js';
@@ -590,15 +591,11 @@ export function phaseBackup(): PhaseResult[] {
   log('=== FASE 3: BACKUP ===');
 
   // 3.1 Create checkpoint
-  const cp = runScript(
-    'src/ops/checkpoint-manager.ts',
-    ['create', '--label', `session-close-${new Date().toISOString().slice(0, 16)}`],
-    30000,
-  );
+  const cp = runCheckpointCreation(ROOT, `session-close-${new Date().toISOString().slice(0, 16)}`);
   results.push({
     phase: 'checkpoint-create',
-    status: cp.status === 0 ? 'PASS' : 'FAIL',
-    detail: cp.status === 0 ? 'Checkpoint created' : `Exit: ${cp.status}`,
+    status: cp.ok ? 'PASS' : 'FAIL',
+    detail: cp.ok ? 'Checkpoint created' : (cp.diagnostic ?? 'Checkpoint creation failed'),
   });
 
   // 3.2 Backup Nexus DB

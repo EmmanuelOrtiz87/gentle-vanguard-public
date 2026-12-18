@@ -19,6 +19,28 @@ const registry: RegistryLike = {
   },
 };
 
+test('el preferido vuelve al recuperarse sin cambiar la prioridad del registro', () => {
+  const preferred = { model: 'opencode-zen-C/big-pickle', provider: 'opencode-zen-C' };
+  const backup = 'ollama/qwen3-14b-32k';
+  const before = JSON.stringify(registry);
+  const pick = (limited: boolean) =>
+    resolveTargetModel(
+      {
+        healthy: limited ? [backup] : [backup, preferred.model],
+        unhealthy: limited ? [preferred.model] : [],
+        qualified: limited ? [backup] : [backup, preferred.model],
+        disqualified: limited ? [preferred.model] : [],
+      },
+      preferred,
+      registry as never,
+    ).target?.model;
+  assert.deepEqual(
+    [pick(false), pick(true), pick(false)],
+    [preferred.model, backup, preferred.model],
+  );
+  assert.equal(JSON.stringify(registry), before);
+});
+
 test('un modelo sin capability "tools" no puede ser impuesto a los agentes', () => {
   assert.equal(declaresTools(registry as never, 'ollama/qwen3-14b-32k'), true);
   assert.equal(declaresTools(registry as never, 'ollama/qwen2.5-coder:14b'), false);

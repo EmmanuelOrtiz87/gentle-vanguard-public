@@ -24,6 +24,7 @@ import { runNpxTsxSync } from '../core/run-command.js';
 import { DatabaseManager, DEFAULT_TENANT_ID } from '../database/nexus//manager.js';
 import { classifyRisk } from '../rdd/risk-classifier.js';
 import { parseTomlScalars } from '../tokens/token-safety.js';
+import { modelSessionScope } from '../ml/model-session-state.js';
 import { editorialIntent } from './editorial-intent.js';
 import { migrationIntent } from './migration-intent.js';
 import type { MigrationIntent } from './migration-intent.js';
@@ -571,6 +572,28 @@ export function codexAdvice(
   };
 }
 
+/** Keep subscription access inside its native client. No cross-host API fallback. */
+export function nativeTaskAdvice(domain: string, agent: string, env = process.env, risk?: string) {
+  if (
+    env.GV_EDITORIAL_LOCAL_ONLY === '1' ||
+    env.GV_DELEGATION_PROBE === '1' ||
+    agent === 'e2e-agent'
+  )
+    return;
+  const host = modelSessionScope({ ...env }).kind;
+  if (host === 'codex') return { host, ...codexAdvice(domain, agent, repoCodexModel(), risk) };
+  if (host !== 'antigravity') return;
+  const plan = risk === 'high' || ['architecture', 'security', 'code-review'].includes(domain);
+  return {
+    host,
+    applied: false,
+    mode: plan ? 'planning' : 'direct',
+    reason: plan
+      ? 'Usá la planificación nativa y verificá el resultado con pruebas.'
+      : 'Mantené el modelo de la sesión y limitá el contexto a los archivos relevantes.',
+  };
+}
+
 function repoCodexModel() {
   try {
     return parseTomlScalars(readFileSync(join(ROOT, '.codex', 'config.toml'), 'utf8')).model;
@@ -599,6 +622,15 @@ function main(): void {
   const selected = String(result.domain ?? domain);
   const rv = riskAware ? riskAwareVerification(selected) : null;
   if (rv) result.risk = rv;
+  if (!codex) {
+    const advice = nativeTaskAdvice(
+      selected,
+      String(result.recommended),
+      process.env,
+      rv?.riskTier,
+    );
+    if (advice) result.nativeAdvice = advice;
+  }
   if (codex) {
     result.codexAdvice = codexAdvice(
       selected,

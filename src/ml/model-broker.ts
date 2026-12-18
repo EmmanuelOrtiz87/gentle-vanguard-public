@@ -6,6 +6,7 @@
  * If configured model fails, automatically switches to fallback.
  */
 
+import { modelStatePath, readSelection } from './model-session-state.js';
 import { readFileSync } from 'fs';
 import { pathToFileURL } from 'url';
 import { join } from 'path';
@@ -117,7 +118,10 @@ class ModelBroker {
     const checkedAt = entry.health.lastChecked ? Date.parse(entry.health.lastChecked) : NaN;
     const ageMs = Date.now() - checkedAt;
     const isAvailable =
-      entry.health.status === 'available' && Number.isFinite(checkedAt) && ageMs >= 0 && ageMs <= this.HEALTH_CACHE_TTL;
+      entry.health.status === 'available' &&
+      Number.isFinite(checkedAt) &&
+      ageMs >= 0 &&
+      ageMs <= this.HEALTH_CACHE_TTL;
 
     // Cache the result
     this.healthCheckCache.set(modelId, {
@@ -134,6 +138,14 @@ class ModelBroker {
       return null;
     }
 
+    const active = readSelection(modelStatePath(ROOT));
+    if (
+      this.registry.routingRules.subagents.inheritFromOrchestrator &&
+      !agents[agentName].model &&
+      active &&
+      this.registry.models[active.model]?.capabilities?.includes('tools')
+    )
+      return active;
     return {
       model: agents[agentName].model || this.registry.routingRules.subagents.default,
       provider: agents[agentName].provider,
@@ -161,7 +173,8 @@ class ModelBroker {
       model: agentConfig.model,
       provider: agentConfig.provider || 'opencode',
       switched: false,
-      error: 'Not executed: ModelBroker has no real agent execution adapter. Use native OpenCode task delegation.',
+      error:
+        'Not executed: ModelBroker has no real agent execution adapter. Use native OpenCode task delegation.',
     };
   }
 

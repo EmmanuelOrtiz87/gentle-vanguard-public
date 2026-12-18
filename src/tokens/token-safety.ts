@@ -16,6 +16,7 @@
 
 import {
   closeSync,
+  fstatSync,
   existsSync,
   openSync,
   readdirSync,
@@ -25,7 +26,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import { nativeCompaction } from './native-compaction.js';
 import {
@@ -487,13 +488,17 @@ export function latestCodexWorkspace(home: string): string | null {
 }
 
 function sqliteLatest(dbPath: string | null, query: string, column: string): string | null {
+  const value = sqliteLatestRow(dbPath, query)?.[column];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function sqliteLatestRow(dbPath: string | null, query: string) {
   if (!dbPath || !existsSync(dbPath)) return null;
   let db: Database.Database | null = null;
   try {
     db = new Database(dbPath, { readonly: true });
     const row = db.prepare(query).get() as Record<string, unknown> | undefined;
-    const value = row?.[column];
-    return typeof value === 'string' && value !== '' ? value : null;
+    return row;
   } catch {
     return null;
   } finally {
@@ -523,8 +528,8 @@ function effectiveness(
     status: applied ? 'applied' : 'not-applied',
     workspace,
     detail: applied
-      ? `última sesión dentro del repo (${source})`
-      : `última sesión fuera del repo: ${workspace} (${source})`,
+      ? `carpeta vinculada al repo (${source})`
+      : `carpeta fuera del repo (${source})`,
     severity,
   };
 }
@@ -712,24 +717,111 @@ export function qoderEffectiveness(root: string, home = homedir()): Effectivenes
   };
 }
 
+function datedSource(source: string, timestamp: unknown) {
+  const date = typeof timestamp === 'string' && timestamp.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  return date ? `${source}, ${date}` : source;
+}
+
+export function antigravityEffectiveness(root: string, dbPath: string) {
+  return antigravityObservation(root, dbPath).effectiveness;
+}
+
+export function antigravityObservation(root: string, dbPath: string) {
+  // Select the latest top-level record first. Never substitute an older match.
+  const row = sqliteLatestRow(
+    dbPath,
+    'SELECT workspace_uris, last_modified_time FROM conversation_summaries WHERE nesting_depth = 0 ORDER BY last_modified_time DESC LIMIT 1',
+  );
+  const raw = row?.workspace_uris;
+  let workspace: string | null = null;
+  try {
+    const uris: unknown = typeof raw === 'string' && JSON.parse(raw);
+    if (Array.isArray(uris) && uris.length === 1 && typeof uris[0] === 'string') {
+      const url = new URL(uris[0]);
+      if (url.protocol === 'file:' && !url.host && !url.search && !url.hash) {
+        workspace = fileURLToPath(url, { windows: /^\/[a-z](?:%3a|:)/i.test(url.pathname) });
+      }
+    }
+  } catch {
+    // A malformed or unsupported URI cannot establish the workspace.
+    workspace = null;
+  }
+  const timestamp = row?.last_modified_time;
+  const time =
+    typeof timestamp === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(timestamp)
+      ? Date.parse(timestamp.replace(' ', 'T'))
+      : NaN;
+  return {
+    lastModified: Number.isFinite(time) ? new Date(time).toISOString() : null,
+    effectiveness: effectiveness(
+      'Antigravity',
+      root,
+      workspace,
+      'info',
+      datedSource('conversation_summaries.workspace_uris', row?.last_modified_time),
+    ),
+  };
+}
+
+export function copilotEffectiveness(root: string, dbPath: string) {
+  const row = sqliteLatestRow(
+    dbPath,
+    'SELECT cwd, updated_at FROM sessions ORDER BY updated_at DESC LIMIT 1',
+  );
+  const cwd = typeof row?.cwd === 'string' && row.cwd.trim() ? row.cwd : null;
+  return effectiveness(
+    'GitHub Copilot',
+    root,
+    cwd,
+    'info',
+    datedSource('session-store.sessions.cwd', row?.updated_at),
+  );
+}
+
+export function kimiEffectiveness(root: string, index: string) {
+  let workspace: string | null = null;
+  let fd: number | undefined;
+  try {
+    // The index has no activity timestamps. Read only the last indexed entry.
+    fd = openSync(index, 'r');
+    const size = fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, 65536));
+    const n = readSync(fd, buf, 0, buf.length, size - buf.length);
+    const tail = buf.subarray(0, n).toString('utf8').trimEnd();
+    const split = tail.lastIndexOf('\n');
+    if (n === buf.length && (size === n || split >= 0)) {
+      const row = JSON.parse(tail.slice(split + 1)) as { workDir?: unknown };
+      if (typeof row?.workDir === 'string' && row.workDir.trim()) workspace = row.workDir;
+    }
+  } catch {
+    // Missing or incomplete index, including a concurrent append.
+    workspace = null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  return effectiveness(
+    'Kimi',
+    root,
+    workspace,
+    'info',
+    'session_index.workDir, última entrada indexada',
+  );
+}
+
 export function auditEffectiveness(env: TokenSafetyEnv): EffectivenessReport[] {
   const home = env.home ?? homedir();
-  const unknown = (tool: string, source: string): EffectivenessReport => ({
-    tool,
-    status: 'unknown',
-    workspace: null,
-    detail: `sin evidencia de workspace en almacenes locales (${source})`,
-    severity: 'info',
-  });
   return [
     codexEffectiveness(env.root, home),
     opencodeEffectiveness(env.root),
     minimaxEffectiveness(env.root),
     zcodeEffectiveness(env.root, join(home, '.zcode', 'v2', 'tasks-index.sqlite')),
     qoderEffectiveness(env.root, home),
-    unknown('Kimi', 'CLI sin sesiones locales; desktop server-side'),
-    unknown('GitHub Copilot', 'sin almacén de sesiones local'),
-    unknown('Antigravity', 'conversation_summaries.db sin workspace'),
+    kimiEffectiveness(env.root, join(home, '.kimi-code', 'session_index.jsonl')),
+    copilotEffectiveness(env.root, join(home, '.copilot', 'session-store.db')),
+    antigravityEffectiveness(
+      env.root,
+      join(home, '.gemini', 'antigravity', 'conversation_summaries.db'),
+    ),
   ];
 }
 
@@ -779,10 +871,10 @@ export function auditAllTokenSafety(env: TokenSafetyEnv): TokenSafetyReport[] {
     serverManaged('GitHub Copilot', [
       'contexto y compactación gestionados por el servicio; sin claves de compactación en VS Code',
       `settings locales en ${join(appData, 'Code', 'User', 'settings.json')}`,
-      'no emite tokens locales: cobertura de telemetría limitada a cuota de Copilot',
+      'el directorio de sesión no acredita consumo de tokens ni saldo de cuota',
     ]),
     serverManaged('Antigravity', [
-      'contexto server-side; el almacén local solo guarda resúmenes de conversación (sin tokens)',
+      'contexto gestionado por el servicio. La carpeta registrada no acredita modelo ni cuota',
       'hábito: sesiones cortas por objetivo para evitar arrastrar contexto',
     ]),
   ];
@@ -802,7 +894,9 @@ function printTable(reports: TokenSafetyReport[]): void {
 }
 
 function printEffectiveness(rows: EffectivenessReport[]): void {
-  console.log('\nEfectividad de sesión (última evidencia local por herramienta)');
+  console.log(
+    '\nCarpeta de trabajo según la última evidencia local. No acredita modelo, cuota ni configuración cargada.',
+  );
   for (const row of rows) {
     const head = `${row.status.padEnd(11)} ${row.tool.padEnd(15)}`;
     console.log(`${head} ${row.detail}`);

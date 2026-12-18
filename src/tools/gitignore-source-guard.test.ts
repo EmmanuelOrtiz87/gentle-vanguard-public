@@ -14,9 +14,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 
-import { checkIgnoredSource, defaultRoot, extractPaths, baseDirsForCommand } from './gitignore-source-guard.js';
+import {
+  pushCommits,
+  checkIgnoredSource,
+  defaultRoot,
+  extractPaths,
+  baseDirsForCommand,
+} from './gitignore-source-guard.js';
 
 const temps: string[] = [];
 
@@ -37,7 +43,31 @@ function makeRepo(files: Record<string, string>): string {
   return root;
 }
 
+// A partial commit passes its own GIT_INDEX_FILE to hooks. Fixture git add must
+// never write to it. Restore all Git-local variables before checking the real index.
+function isolateFixtureGit() {
+  const inherited = new Map<string, string>();
+  before(() => {
+    const keys = execFileSync('git', ['rev-parse', '--local-env-vars'], {
+      windowsHide: true,
+      encoding: 'utf8',
+    })
+      .trim()
+      .split(/\r?\n/);
+    for (const key of keys) {
+      const value = process.env[key];
+      if (value === undefined) continue;
+      inherited.set(key, value);
+      delete process.env[key];
+    }
+  });
+  after(() => {
+    for (const [key, value] of inherited) process.env[key] = value;
+  });
+}
+
 describe('gitignore-source-guard', () => {
+  isolateFixtureGit();
   it('extrae rutas de codigo sin confundir sufijos ni globs', () => {
     assert.deepEqual(extractPaths('tsx --test tests/*.test.ts'), []);
     assert.deepEqual(extractPaths('node --import tsx src/tools/foo.ts'), ['src/tools/foo.ts']);
@@ -161,9 +191,11 @@ describe('gitignore-source-guard', () => {
       join(pkgDir, 'scripts'),
     ]);
   });
+});
 
+describe('repo principal', () => {
   it('el repo real no tiene codigo tragado por el .gitignore', () => {
-    const report = checkIgnoredSource(defaultRoot());
+    const report = checkIgnoredSource(defaultRoot(), { ref: 'index' });
     assert.equal(
       report.errors,
       0,
@@ -176,12 +208,60 @@ describe('gitignore-source-guard', () => {
     // `smoke:twilio` y `db:migrate` apuntando a archivos que nunca
     // existieron. Ningun script del repo puede prometer una capacidad que
     // no se puede ejecutar.
-    const report = checkIgnoredSource(defaultRoot());
+    const report = checkIgnoredSource(defaultRoot(), { ref: 'index' });
     const missing = report.findings.filter((f) => f.rule === 'gitignore/missing-reference');
     assert.equal(
       missing.length,
       0,
       `scripts con target inexistente:\n${JSON.stringify(missing, null, 2)}`,
     );
+  });
+});
+
+describe('Git candidate selection', () => {
+  isolateFixtureGit();
+  it('reads the index or the exact pushed tree, never local repairs or new drafts', () => {
+    const pkg = (name: string) => JSON.stringify({ scripts: { run: 'node ' + name } });
+    const root = makeRepo({
+      'package.json': pkg('entry.js'),
+      'entry.js': '// ok',
+      'apps/demo/package.json': pkg('demo.js'),
+      'apps/demo/demo.js': '// ok',
+      'skills/demo/SKILL.md': 'Una guía con acentos y ñ',
+    });
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' }).trim();
+    git('add', '.');
+    const good = git('write-tree');
+    writeFileSync(join(root, 'package.json'), pkg('draft.js'));
+    writeFileSync(join(root, 'draft.js'), '// untracked');
+    assert.ok(!checkIgnoredSource(root).ok);
+    assert.equal(checkIgnoredSource(root, { ref: 'index' }).references, 2);
+    assert.ok(checkIgnoredSource(root, { ref: 'index' }).ok);
+    git('add', 'package.json');
+    const broken = git('write-tree');
+    writeFileSync(join(root, 'package.json'), pkg('entry.js'));
+    assert.equal(checkIgnoredSource(root, { ref: 'index' }).findings[0].path, 'draft.js');
+    git('add', 'draft.js');
+    assert.ok(checkIgnoredSource(root, { ref: 'index' }).ok);
+    assert.ok(!checkIgnoredSource(root, { ref: broken }).ok);
+    assert.ok(checkIgnoredSource(root, { ref: good }).ok);
+    git('rm', '--cached', 'apps/demo/demo.js');
+    assert.equal(checkIgnoredSource(root, { ref: 'index' }).findings[0].path, 'apps/demo/demo.js');
+    assert.throws(() => checkIgnoredSource(root, { ref: '--help' }));
+    assert.throws(() => checkIgnoredSource(root, { ref: '0'.repeat(40) }));
+  });
+  it('checks each local push tip exactly once and ignores deleted refs', () => {
+    const a = 'a'.repeat(40),
+      b = 'b'.repeat(40),
+      zero = '0'.repeat(40);
+    const lines = [
+      `HEAD ${a} refs/heads/main ${zero}`,
+      `HEAD ${a} refs/heads/develop ${b}`,
+      `topic ${b} refs/heads/topic ${a}`,
+      `(delete) ${zero} refs/heads/old ${a}`,
+    ];
+    assert.deepEqual(pushCommits(lines.join('\r\n') + '\n'), [a, b]);
+    assert.throws(() => pushCommits('HEAD broken refs/heads/main ' + zero));
   });
 });

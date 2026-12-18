@@ -108,3 +108,15 @@ oficial de GentleVanguard. Activos en
 búho compañero). Colores y monograma GV estrictamente del canon. El robot 3D
 "Van" queda como alternativa y el SVG flat como icono simple. El avatar
 parlante para videos sigue el flujo HeyGen existente (@gentlevanguard.sj).
+
+### 2026-12-17 · Aplicación de DD-20261030-01 en las entradas Vite
+
+Se reutiliza el botón de 44 px de la esquina inferior derecha con anillo de progreso
+de ADR-0031, navegación por teclado, idioma del documento y movimiento reducido.
+Dashboard adopta el selector de tema y el fondo del paquete. Se retira la carga
+externa redundante de fuentes en Music. Sin cambios de identidad ni de apps de clientes.
+Se adopta la clase de marca canónica en los lanzadores, Dashboard y Academy Web.
+Agenda y Service Desk reutilizan el pie del shell manteniendo su contenido propio.
+
+Corporate Web permite otra línea en la cabecera cuando la suma de marca y controles
+supera el espacio disponible al cambiar el ancho. Conserva el orden y las áreas táctiles.

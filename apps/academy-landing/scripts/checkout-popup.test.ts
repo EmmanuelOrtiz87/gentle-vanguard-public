@@ -76,6 +76,14 @@ function startMockBridge(): Promise<{ url: string; close: () => void; preference
       res.end(JSON.stringify({ ok: true, hasToken: true, hasPublicKey: true, catalogRevision: REVISION }));
       return;
     }
+    if (url.pathname === '/api/mp/quote') {
+      const tier=url.searchParams.get('tier')!;
+      const usd=({'course-base':50,'ebook-micro':20,'ebook-premium':40,toolkit:80} as Record<string,number>)[tier];
+      res.writeHead(200,cors);
+      res.end(JSON.stringify({ok:true,catalogRevision:REVISION,key:tier+':'+url.searchParams.get('slug'),
+        quote:{usd,ars:usd*1500,rate:1500,date:'2026-12-16'}}));
+      return;
+    }
     if (url.pathname === '/api/mp/preference') {
       preferences += 1;
       let body = '';
@@ -88,6 +96,8 @@ function startMockBridge(): Promise<{ url: string; close: () => void; preference
           JSON.stringify({
             ok: true,
             preferenceId: prefId,
+            catalogRevision:REVISION,
+            quote:JSON.parse(body).quote,
             initPoint: `http://127.0.0.1:${port}/mock-checkout?pref_id=${prefId}`,
           }),
         );
@@ -180,6 +190,9 @@ test('con popup permitido: la pestana de pago aterriza en el checkout', async (t
   const page = await context.newPage();
   await page.goto(landing.url);
   await buy(page);
+  await page.locator('#checkout-go:enabled').waitFor();
+  assert.match(await page.locator('#checkout-ars').innerText(), /^ARS /);
+  assert.match(await page.locator('#checkout-rate').innerText(), /16\/12\/2026/);
 
   const [popup] = await Promise.all([context.waitForEvent('page'), page.click('#checkout-go')]);
   // La navegación del popup es asíncrona: primero se abre en blanco y DESPUÉS
@@ -249,4 +262,27 @@ test('el retorno orienta sin acreditar el pago por URL, con y sin portal', async
   assert.doesNotMatch(await page.innerText('#gracias-sub'), /Pago confirmado|ya está habilitado/i);
   await page.goto(`${landing.url}?mp=constructor`);
   assert.equal(await page.isVisible('#gracias'), false);
+});
+
+test('retomar una compra conserva el producto, sin guardar el contacto', async t => {
+  const bridge = await startMockBridge();
+  const landing = await startLandingServer(bridge.url);
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); landing.close(); bridge.close(); });
+  const page = await browser.newPage({viewport: {width: 390, height: 800}});
+  await page.goto(landing.url);
+  const item = page.locator('a.btn-checkout').first();
+  const slug = await item.getAttribute('data-slug');
+  await buy(page);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#checkout-overlay'), false);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gv-landing-cart') || '{}'));
+  assert.equal(saved.slug, slug);
+  assert.deepEqual(Object.keys(saved).sort(), ['price','slug','tier','ts']);
+  await page.reload();
+  await page.click('#cart-recover');
+  assert.equal(await page.locator('#checkout-name').evaluate(el => el === document.activeElement), true);
+  assert.equal(await page.innerText('#checkout-product'), await item.getAttribute('data-product'));
+  await page.click('#checkout-cancel');
+  assert.equal(bridge.preferences(), 0);
 });

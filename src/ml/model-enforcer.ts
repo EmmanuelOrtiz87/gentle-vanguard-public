@@ -3,13 +3,13 @@
  * Model Enforcer - Garantiza uso del modelo gratuito disponible
  *
  * Cuando se detecta que un modelo tiene cuota agotada o no está disponible,
- * automáticamente reasigna todo el stack a usar opencode-zen-C/big-pickle
- * que es el único modelo gratuito y disponible.
+ * elige una alternativa con herramientas para esta sesión.
  *
  * Uso: npx tsx src/ml/model-enforcer.ts [--check] [--apply]
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { modelStatePath, readSelection, saveSelection } from './model-session-state.js';
+import { readFileSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'node:url';
 import { writeSessionConfig } from '../tools/opencode-session-scope.js';
@@ -22,7 +22,7 @@ import {
 
 const ROOT = process.cwd();
 const REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
-const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
+const ACTIVE_MODEL_PATH = modelStatePath(ROOT);
 const PREFERENCE_PATH = join(ROOT, 'config', 'model-preference.json');
 
 const FREE_MODEL = 'opencode-zen-C/big-pickle';
@@ -424,48 +424,17 @@ function enforceFreeModel(): void {
     log(`WARN: ${target.model} no figura como saludable — no hay modelo healthy disponible`);
   }
 
-  // 2. Actualizar registry para que el modelo preferido sea el primario;
-  // solo cae al modelo gratuito si el preferido no está disponible.
-
-  if (registry.routingRules.orchestrator.primary !== target.model) {
-    const previous = registry.routingRules.orchestrator.primary;
-    log(`Cambiando primary: ${previous} → ${target.model}`);
-    registry.routingRules.orchestrator.primary = target.model;
-    // La cadena canonica se deriva como [primary, ...models[primary].fallbackChain].
-    // Si el primary cambia y el nuevo no arrastra al anterior, la cadena pierde
-    // cobertura y los agentes configurados con el modelo viejo quedan fuera
-    // (medido 2026-11-18: el delegator quedo sin modelo valido en su cadena).
-    const entry = registry.models[target.model];
-    if (
-      entry &&
-      previous &&
-      previous !== target.model &&
-      !(entry.fallbackChain ?? []).includes(previous)
-    ) {
-      entry.fallbackChain = [previous, ...(entry.fallbackChain ?? [])];
-      log(`Cadena canonica: ${previous} agregado al fallback de ${target.model}`);
-    }
-  }
-
-  if (registry.routingRules.subagents.default !== target.model) {
-    log(`Cambiando default: ${registry.routingRules.subagents.default} → ${target.model}`);
-    registry.routingRules.subagents.default = target.model;
-  }
-
-  // 3. Guardar cambios
-  writeFileSync(REGISTRY_PATH, JSON.stringify(registry, null, 2), 'utf-8');
-  log('✅ Registry actualizado');
-
-  // 4. Guardar modelo activo
+  // La disponibilidad temporal no cambia la política versionada.
+  const previous = readSelection(ACTIVE_MODEL_PATH);
   const activeModel = {
     model: target.model,
     provider: target.provider,
     enforcedAt: new Date().toISOString(),
     reason,
-    previousModel: process.env.GENTLE_VANGUARD_ACTIVE_MODEL || 'unknown',
+    previousModel: previous?.model ?? registry.routingRules.orchestrator.primary,
   };
 
-  writeFileSync(ACTIVE_MODEL_PATH, JSON.stringify(activeModel, null, 2), 'utf-8');
+  saveSelection(ACTIVE_MODEL_PATH, activeModel);
   log('✅ Modelo activo guardado');
   try {
     const sessionPath = writeSessionConfig(ROOT);
@@ -559,9 +528,7 @@ Uso:
   npx tsx src/ml/model-enforcer.ts --force     # Forzar reasignación
 
 Descripción:
-  Garantiza que todo el stack use el modelo gratuito disponible
-  (opencode-zen-C/big-pickle) cuando otros modelos
-  tengan cuota agotada o no estén disponibles.
+  Selecciona un modelo para la sesión según disponibilidad y capacidades.
 `);
   }
 }

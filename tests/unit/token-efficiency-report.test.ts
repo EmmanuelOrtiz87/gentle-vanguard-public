@@ -2,11 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   collectProviderLatencyDiagnostics,
+  collectTokenEfficiency,
   percentile,
   reviewContextDiagnostics,
   summarizeRealizedTokenSavings,
 } from '../../src/tokens/token-efficiency-report.js';
 import Database from 'better-sqlite3';
+
+test('efficiency counts cached input and reasoning once per native Codex event, even across shared model names', () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(`CREATE TABLE token_transactions (tenant_id, created_at, message_id, model, agent, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens);
+      INSERT INTO token_transactions VALUES
+        ('gentle-vanguard','2099','codex:a','shared','dev',90,10,8,80),
+        ('gentle-vanguard','2099','other:b','shared','dev',10,5,2,43),
+        ('gentle-vanguard','2099','codex:c','native','dev',90,10,8,80);`);
+    const [mixed, native] = collectTokenEfficiency(db);
+    assert.equal(native.totalTokens, 100);
+    assert.equal(native.cacheReadRatio, 0.8);
+    assert.equal(mixed.totalTokens, 117);
+    assert.equal(mixed.cacheReadRatio, Number((123 / 160).toFixed(4)));
+  } finally {
+    db.close();
+  }
+});
 
 test('token efficiency percentile is deterministic and bounded', () => {
   assert.equal(percentile([], 95), 0);

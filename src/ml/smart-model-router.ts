@@ -6,14 +6,15 @@
  * Used by orchestrator and subagents for resilient model routing.
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { modelStatePath, saveSelection } from './model-session-state.js';
+import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
 const REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
-const ACTIVE_MODEL_PATH = join(ROOT, '.runtime', 'model-active.json');
+const ACTIVE_MODEL_PATH = modelStatePath(ROOT);
 const LOG_PATH = join(ROOT, '.runtime', 'logs', 'model-router.log');
 void LOG_PATH; // Reserved for future logging implementation
 
@@ -61,7 +62,11 @@ const HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
 function isHealthCacheFresh(health: ModelHealth | undefined): boolean {
   if (!health?.lastChecked) return false;
   const checkedAt = Date.parse(health.lastChecked);
-  return Number.isFinite(checkedAt) && Date.now() - checkedAt >= 0 && Date.now() - checkedAt <= HEALTH_CACHE_TTL_MS;
+  return (
+    Number.isFinite(checkedAt) &&
+    Date.now() - checkedAt >= 0 &&
+    Date.now() - checkedAt <= HEALTH_CACHE_TTL_MS
+  );
 }
 
 // Load registry
@@ -78,7 +83,7 @@ function saveActiveModel(model: string, provider: string, source: string): void 
     changedAt: new Date().toISOString(),
     source,
   };
-  writeFileSync(ACTIVE_MODEL_PATH, JSON.stringify(entry, null, 2));
+  saveSelection(ACTIVE_MODEL_PATH, entry);
 }
 
 // Check model health via simple ping
@@ -101,9 +106,13 @@ export async function checkModelHealth(
         throw new Error(`Local health endpoint returned HTTP ${response.status}`);
       }
 
-      const catalog = await response.json() as { models?: Array<{ name?: string; model?: string }> };
+      const catalog = (await response.json()) as {
+        models?: Array<{ name?: string; model?: string }>;
+      };
       const requestedName = modelId.split('/').at(-1);
-      const installed = catalog.models?.some((model) => model.name === requestedName || model.model === requestedName);
+      const installed = catalog.models?.some(
+        (model) => model.name === requestedName || model.model === requestedName,
+      );
       if (!installed) {
         return {
           status: 'unavailable',
@@ -141,7 +150,10 @@ export async function checkModelHealth(
 }
 
 // Detect error type from message
-export function detectErrorType(errorMessage: string, patterns: Record<string, string[]>): string | null {
+export function detectErrorType(
+  errorMessage: string,
+  patterns: Record<string, string[]>,
+): string | null {
   const lowerMsg = errorMessage.toLowerCase();
 
   for (const [type, patterns_list] of Object.entries(patterns)) {
@@ -161,10 +173,15 @@ export function getFallbackModel(
   const currentEntry = registry.models[currentModel];
   if (!currentEntry) return null;
 
+  const usable = (entry: ModelEntry | undefined) =>
+    entry?.health.status === 'available' &&
+    isHealthCacheFresh(entry.health) &&
+    (!currentEntry.capabilities?.includes('tools') || entry.capabilities?.includes('tools'));
+
   // Try fallback chain first
   for (const fallbackId of currentEntry.fallbackChain) {
     const fallbackEntry = registry.models[fallbackId];
-    if (fallbackEntry?.health.status === 'available' && isHealthCacheFresh(fallbackEntry.health)) {
+    if (usable(fallbackEntry)) {
       return { model: fallbackId, entry: fallbackEntry };
     }
   }
@@ -177,7 +194,7 @@ export function getFallbackModel(
     for (const modelId of strategyChain) {
       if (modelId === currentModel) continue;
       const entry = registry.models[modelId];
-      if (entry?.health.status === 'available' && isHealthCacheFresh(entry.health)) {
+      if (usable(entry)) {
         return { model: modelId, entry };
       }
     }
@@ -215,7 +232,9 @@ async function routeModel(
     );
 
     if (fallback) {
-      saveActiveModel(fallback.model, fallback.entry.provider, `fallback-${errorType}`);
+      if (fallback.entry.capabilities?.includes('tools')) {
+        saveActiveModel(fallback.model, fallback.entry.provider, `fallback-${errorType}`);
+      }
       return {
         model: fallback.model,
         provider: fallback.entry.provider,

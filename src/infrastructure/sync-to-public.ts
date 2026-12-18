@@ -515,7 +515,6 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   // narrower than the private engineering CI.
   rmIf(path.join(targetDir, 'src'), { recurse: true });
   copyIf(path.join(privateRepo, 'src'), path.join(targetDir, 'src'), { recurse: true });
-  removePrivatePublicSources(targetDir);
   // Runtime state is local-only and must never cross the publication boundary.
   rmIf(path.join(targetDir, 'src', '.gateguard-state.json'));
   rmIf(path.join(targetDir, 'src', 'security', '.gateguard-state.json'));
@@ -661,6 +660,9 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
       copyIf(path.join(privateRepo, td), path.join(targetDir, td), { recurse: true });
     }
   }
+
+  // Apply the repository-relative exclusions after copying both source and tests.
+  removePrivatePublicSources(targetDir);
 
   // 10d. Public workflow only. Private CI and release workflows must not run against
   // the public distribution: their assertions include private operational assets.

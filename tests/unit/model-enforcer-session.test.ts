@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { modelStatePath } from '../../src/ml/model-session-state.js';
 import { runSync } from '../../src/core/run-command.js';
 
 test('enforcer CLI selects a model without rewriting the canonical OpenCode config', () => {
@@ -32,9 +33,14 @@ test('enforcer CLI selects a model without rewriting the canonical OpenCode conf
             costPer1kTokens: { input: 0, output: 0 },
           },
         },
-        routingRules: { orchestrator: { primary: selected }, subagents: { default: selected } },
+        routingRules: {
+          orchestrator: { primary: 'codex/pinned' },
+          subagents: { default: 'codex/pinned' },
+        },
       }),
     );
+    const registry = join(root, 'config/model-health-registry.json');
+    const before = readFileSync(registry, 'utf8');
     const result = runSync(
       process.execPath,
       [
@@ -43,17 +49,18 @@ test('enforcer CLI selects a model without rewriting the canonical OpenCode conf
         join(source, 'src/ml/model-enforcer.ts'),
         '--apply',
       ],
-      { cwd: root, timeout: 20000 },
+      {
+        cwd: root,
+        env: { GV_MODEL_SESSION_ID: 'fixture-stack' },
+        timeout: 20000,
+      },
     );
+    const file = modelStatePath(root, { GV_MODEL_SESSION_ID: 'fixture-stack' });
     assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(registry, 'utf8'), before);
     assert.equal(readFileSync(join(root, 'opencode.json'), 'utf8'), canonical);
-    assert.equal(
-      JSON.parse(readFileSync(join(root, '.runtime/model-active.json'), 'utf8')).model,
-      selected,
-    );
-    const session = JSON.parse(
-      readFileSync(join(root, '.runtime/opencode/session-opencode.json'), 'utf8'),
-    );
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).model, selected);
+    const session = JSON.parse(readFileSync(join(dirname(file), 'opencode/preview.json'), 'utf8'));
     assert.equal(session.model, selected);
     assert.equal(session.agent.pinned.model, selected);
     assert.deepEqual(session.agent.inherited, { description: 'keep' });

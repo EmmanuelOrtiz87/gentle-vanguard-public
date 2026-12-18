@@ -48,6 +48,51 @@ const ROOT = process.env.GENTLE_VANGUARD_BASE_DIR
   ? resolve(process.env.GENTLE_VANGUARD_BASE_DIR)
   : findRepoRoot(process.cwd());
 
+export function buildSkillDocuments(name: string, description: string, rawTriggers = '') {
+  const phrases = rawTriggers.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!phrases.length) phrases.push(name.replace(/-skill$/, '').replace(/-/g, ' '));
+  const triggers = phrases.join(', ');
+  const skillContent = `---
+name: ${name}
+description: >
+  ${description.replace(/\r?\n/g, '\n  ')}
+trigger: ${JSON.stringify(triggers)}
+triggers: ${JSON.stringify(phrases)}
+---
+
+# ${name}
+
+## Usage
+
+${description}
+
+Match the request against these triggers before starting: ${triggers}.
+
+## Guidelines
+
+- Follow project conventions
+- Keep instructions clear and concise
+- Reference existing patterns in the codebase
+
+## References
+
+- [Detail](references/detail.md)
+`;
+  const detailContent = `# ${name} -- Detail
+
+## Overview
+
+${description}
+
+## Routing check
+
+Try a request about ${phrases[0]} and verify that
+the proposed work matches the scope above. If the same words describe a
+different goal, clarify the expected output before applying ${name}.
+`;
+  return { phrases, triggers, skillContent, detailContent };
+}
+
 function main() {
   const raw = parseArgs(process.argv);
   const args: SkillFactoryArgs = {
@@ -71,7 +116,7 @@ function main() {
   const name = args.Name;
   const description = args.Description;
   const agent = args.Agent!;
-  const triggers = args.Triggers || name.replace(/-skill$/, '').replace(/-/g, ' ');
+  const { phrases, triggers, skillContent, detailContent } = buildSkillDocuments(name, description, args.Triggers);
   const doRegister = args.Register;
   const dryRun = args.DryRun;
 
@@ -105,48 +150,9 @@ function main() {
   mkdirSync(skillPath, { recursive: true });
   mkdirSync(join(skillPath, 'references'), { recursive: true });
 
-  const skillContent = `---
-name: ${name}
-description: >
-  ${description}
-trigger: "${triggers}"
----
-
-# ${name}
-
-## When to Use
-
-- ${description}
-
-## Guidelines
-
-- Follow project conventions
-- Keep instructions clear and concise
-- Reference existing patterns in the codebase
-
-## References
-
-- [Detail](references/detail.md)
-`;
   writeFileSync(skillMdPath, skillContent, 'utf8');
   console.log(`\x1b[32m[SKILL] Created: ${skillMdPath}\x1b[0m`);
 
-  const detailContent = `# ${name} -- Detail
-
-## Overview
-
-${description}
-
-## Examples
-
-\`\`\`
-# Example usage
-\`\`\`
-
-## Edge Cases
-
-- TBD
-`;
   writeFileSync(join(skillPath, 'references', 'detail.md'), detailContent, 'utf8');
   console.log('\x1b[36m[SKILL] Created: references/detail.md\x1b[0m');
 
@@ -160,7 +166,7 @@ ${description}
             mappings[name] = {
               agent: agentShort,
               skill: name,
-              triggers: triggers.split(',').map((s) => s.trim()),
+              triggers: phrases,
             };
             writeFileSync(autoDelPath, JSON.stringify(config, null, 2), 'utf8');
             console.log('\x1b[32m[SKILL] Registered in auto-delegation.json\x1b[0m');
@@ -174,11 +180,7 @@ ${description}
       }
     }
 
-    const triggerList = triggers
-      .split(',')
-      .map((s) => s.trim())
-      .join(', ');
-    const registryLine = `| ${agent} | ${name} | ${triggerList} |\n`;
+    const registryLine = `| ${agent} | ${name} | ${triggers} |\n`;
     try {
       appendFileSync(registryPath, registryLine, 'utf8');
       console.log('\x1b[32m[SKILL] Appended to skill-registry.md\x1b[0m');

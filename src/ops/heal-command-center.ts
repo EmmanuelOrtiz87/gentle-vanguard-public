@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runNpxTsx } from '../core/run-command.js';
+import { pausedUntil } from './apps-maintenance.js';
 
 const ROOT = process.cwd();
 const RUNTIME_DIR = join(ROOT, '.runtime');
@@ -58,6 +59,7 @@ export async function healCommandCenter(timeoutMs = 15_000): Promise<CommandCent
     if (await isHealthy(port)) return { up: true, ports };
   }
   try {
+    if (pausedUntil(ROOT)) return { up: false, ports, launcherError: 'Mantenimiento activo' };
     runNpxTsx(join(ROOT, 'apps', 'command-center', 'start.ts'), ['--no-browser'], {
       cwd: ROOT,
       stdio: 'ignore',

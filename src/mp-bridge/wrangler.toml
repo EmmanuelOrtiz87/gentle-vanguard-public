@@ -22,6 +22,7 @@ id = "26eaf48e40c546e7b491d5e9c4300634"
 
 # Secrets (nunca en este archivo — usar `npx wrangler secret put`):
 #   MP_ACCESS_TOKEN   — access token de MercadoPago
+#   MP_WEBHOOK_SECRET — clave de Webhooks de la aplicación de Mercado Pago
 #   MP_PUBLIC_KEY     — public key para el Wallet Brick
 #   MP_BRIDGE_SECRET  — secreto compartido opcional
 #   CRM_WEBHOOK_URL   — URL que recibe la venta confirmada (push opcional)

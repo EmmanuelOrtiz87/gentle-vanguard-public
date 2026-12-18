@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { pathToFileURL } from 'url';
-import { runStartupCheckpoint } from '../../src/ops/checkpoint-manager.ts';
+import { runCheckpointCreation, runStartupCheckpoint } from '../../src/ops/checkpoint-manager.ts';
+import { runSync } from '../../src/core/run-command.ts';
 import type { RunOptions, RunSyncResult } from '../../src/core/run-command.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -23,8 +24,128 @@ function makeTempRoot(): string {
   return dir;
 }
 
+describe('Bounded checkpoint copying', () => {
+  it('accepts the same UTF-8 BOM manifest for retention, listing, verification and recovery', async (t) => {
+    const mod = await import(SRC);
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const source = join(root, '.session', 'state');
+    writeFileSync(source, 'original');
+    const manifest = mod.createCheckpoint(root, { checkpointId: 'ckpt-bom', prune: false });
+    writeFileSync(
+      join(root, '.session/manifests/ckpt-bom.json'),
+      '\uFEFF' + JSON.stringify(manifest),
+    );
+    assert.ok(mod.hasCheckpointManifest(root, 'ckpt-bom'));
+    assert.equal(mod.listCheckpoints(root)[0].count, 1);
+    assert.equal(mod.verifyCheckpoint(root, 'ckpt-bom').status, 'INTACT');
+    writeFileSync(source, 'new');
+    mod.restoreCheckpoint(root, 'ckpt-bom');
+    assert.equal(readFileSync(source, 'utf8'), 'original');
+  });
+
+  it('counts only coherent manifests and leaves incomplete directories untouched', async (t) => {
+    const mod = await import(SRC);
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const session = join(root, '.session');
+    writeFileSync(join(session, 'state'), 'ok');
+    for (const checkpointId of ['a', 'b', 'c', 'd'])
+      mod.createCheckpoint(root, { checkpointId, prune: false });
+    const manifest = JSON.parse(readFileSync(join(session, 'manifests/d.json'), 'utf8'));
+    const bad = {
+      '0': null,
+      e: '{',
+      f: JSON.stringify(manifest),
+      g: JSON.stringify({ ...manifest, checkpointId: 'g', count: 2 }),
+      h: JSON.stringify({ ...manifest, checkpointId: 'h', files: [null] }),
+      i: JSON.stringify({ ...manifest, checkpointId: 'i', totalSize: 99 }),
+      j: null,
+    };
+    for (const [id, content] of Object.entries(bad)) {
+      mkdirSync(join(session, 'checkpoints', id));
+      if (content) writeFileSync(join(session, 'manifests', id + '.json'), content);
+    }
+    assert.deepStrictEqual(mod.pruneCheckpoints(root, 3), ['a']);
+    for (const id of Object.keys(bad)) assert.ok(existsSync(join(session, 'checkpoints', id)));
+    for (const id of ['b', 'c', 'd']) assert.equal(mod.verifyCheckpoint(root, id).status, 'INTACT');
+  });
+
+  it('preserves binary hashes, scan order, and exclusive reservation', async (t) => {
+    const mod = await import(SRC);
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const nested = join(root, '.session', 'nested');
+    mkdirSync(nested);
+    for (let i = 0; i < 19; i++)
+      writeFileSync(join(nested, i + '.bin'), Buffer.alloc(i * 4001, 255 - i));
+    const reference = mod.createCheckpoint(root, { prune: false });
+    const result = await mod.createCheckpointAsync(root, { prune: false });
+    assert.deepStrictEqual(result.files, reference.files);
+    assert.equal(result.count, 19);
+    assert.equal(result.totalSize, reference.totalSize);
+    await assert.rejects(mod.createCheckpointAsync(root, { checkpointId: result.checkpointId }), {
+      code: 'EEXIST',
+    });
+    assert.equal(mod.verifyCheckpoint(root, result.checkpointId).status, 'INTACT');
+  });
+
+  it('never commits or prunes after a file disappears between scan and copy', async (t) => {
+    const mod = await import(SRC);
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const source = join(root, '.session', 'volatile');
+    writeFileSync(source, 'temporary');
+    const siblings = ['x', 'y', 'z'];
+    for (const name of siblings) writeFileSync(join(root, '.session', name), name.repeat(65536));
+    for (const checkpointId of ['a', 'b', 'c'])
+      mod.createCheckpoint(root, { checkpointId, prune: false });
+    await assert.rejects(
+      mod.createCheckpointAsync(root, {
+        checkpointId: 'd',
+        progress: (message: string) => {
+          if (message.includes('copy:start')) rmSync(source);
+        },
+      }),
+      { code: 'ENOENT' },
+    );
+    assert.equal(existsSync(join(root, '.session/manifests/d.json')), false);
+    for (const name of siblings)
+      assert.equal(
+        readFileSync(join(root, '.session/checkpoints/d', name), 'utf8'),
+        name.repeat(65536),
+      );
+    for (const id of ['a', 'b', 'c']) assert.equal(mod.verifyCheckpoint(root, id).status, 'INTACT');
+  });
+});
+
 describe('Startup checkpoint phase boundaries', () => {
   const success: RunSyncResult = { stdout: '{}', stderr: '', status: 0, error: null, signal: null };
+
+  it('captures a large close manifest without launching retention during creation', () => {
+    const calls: string[][] = [];
+    const result = runCheckpointCreation(ROOT, 'session-close-test', (_, args = [], options) => {
+      calls.push(args);
+      return runSync(
+        process.execPath,
+        ['-e', "process.stdout.write('x'.repeat(1238211))"],
+        options,
+      );
+    });
+    assert.deepEqual(calls, [['create', '--label', 'session-close-test', '--no-prune']]);
+    assert.equal(result.ok, true, result.diagnostic);
+    assert.equal(result.stdout.length, 1238211);
+  });
+
+  it('preserves a close checkpoint process error instead of reporting exit -1', () => {
+    const result = runCheckpointCreation(ROOT, 'session-close-test', () => ({
+      ...success,
+      error: new Error('ENOBUFS'),
+      status: null,
+    }));
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostic ?? '', /ENOBUFS/);
+  });
 
   it('runs creation before retention with separate bounded native invocations', () => {
     const calls: Array<{ script: string; args: string[]; options: RunOptions }> = [];
@@ -48,7 +169,7 @@ describe('Startup checkpoint phase boundaries', () => {
     for (const call of calls) {
       assert.equal(call.script, join(ROOT, 'src/ops/checkpoint-manager.ts'));
       assert.equal(call.options.cwd, ROOT);
-      assert.equal(call.options.timeout, 30_000);
+      assert.equal(call.options.timeout, call.args[0] === 'create' ? 90_000 : 30_000);
       assert.equal(call.options.maxBuffer, 16 * 1024 * 1024);
     }
   });

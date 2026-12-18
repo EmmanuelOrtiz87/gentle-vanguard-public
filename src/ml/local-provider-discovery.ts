@@ -47,7 +47,10 @@ export async function discoverLocalModels(
   const out: LocalModelRef[] = [];
   for (const ep of endpoints) {
     try {
-      const res = await fetchImpl(ep.url, { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+      const res = await fetchImpl(ep.url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+      });
       if (!res.ok) continue;
       const body = (await res.json()) as {
         models?: Array<{ name?: string }>;

@@ -14,6 +14,7 @@ import {
 import { join, resolve } from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import { runSync, run, runNpxTsx, runNpxTsxSync, type RunOptions } from './run-command.js';
+import { bindModelSession } from '../ml/model-session-state.js';
 import { getPipelineTimeouts } from './timeout-config.js';
 import { parseStepArgs } from './step-args.js';
 import { log as createLogger } from '../utils/logger.js';
@@ -771,6 +772,8 @@ async function main() {
     );
   }
 
+  // Vincular al árbol antes de generar los identificadores del ciclo de vida.
+  bindModelSession();
   // Iniciar sesión explícitamente (funciona en TODAS las herramientas, no depende del plugin automático)
   const sessionId = `session-${sessionStartTime.replace(/[:.]/g, '-').slice(0, 19)}`;
   // Propagate the canonical session identity to every child step and token

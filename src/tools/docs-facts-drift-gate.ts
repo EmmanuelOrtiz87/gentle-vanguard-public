@@ -41,6 +41,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, type Dirent } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readJsonOrThrow } from '../core/json-io.js';
 import { collectStackFacts } from '../ops/stack-facts.js';
 import { measureFacts as measureDeckFacts } from './decks-facts-drift-gate.js';
 
@@ -65,7 +66,22 @@ export interface DocsFacts {
   apps: { total: number; native: number; client: number };
   mcpServers: number;
   watchtowerComponents: number;
-  academy: { courses: number; ebooks: number; toolkits: number; products: number };
+  academy: {
+    courses: number;
+    ebooks: number;
+    toolkits: number;
+    products: number;
+    agencyToolkits?: number;
+  };
+}
+
+function agencyToolkitCount(root: string): number | undefined {
+  const path = join(root, 'apps/academy-web/data/store/pricing.json');
+  if (!existsSync(path)) return undefined;
+  const store = readJsonOrThrow<{ products?: Record<string, { description?: string }> }>(path);
+  const description = store.products?.['pack-agencia']?.description;
+  const count = description?.match(/^Los (\d+) toolkits de roles creativos\b/i)?.[1];
+  return count && Number(count) > 0 ? Number(count) : undefined;
 }
 
 /** Cuentos del registro de apps (fuente unica: config/apps.registry.json). */
@@ -127,6 +143,7 @@ export function measureDocsFacts(root: string): DocsFacts {
       courses: deck.academy.courses,
       ebooks: deck.academy.ebooks,
       toolkits: deck.academy.toolkits,
+      agencyToolkits: agencyToolkitCount(root),
       products: deck.academy.products,
     },
   };
@@ -617,7 +634,16 @@ export function checkDocsFacts(
 
         // 3. Ambiguidad: sin calificador, no se evalua.
         const qualifierText = spec.lineQualifier ? line : context;
-        if (!spec.qualifier.test(qualifierText)) {
+        // Only the lead count under the named bundle heading belongs to this offer.
+        // The same HTML line may also contain a separate catalog total.
+        const agencyPack =
+          spec.fact === 'academy-toolkits' &&
+          file.path === 'apps/academy-landing/index.html' &&
+          /<h3>Pack Agencia Creativa<\/h3>\s*<p>Los\s+$/i.test(
+            text.slice(Math.max(0, match.index - 100), match.index),
+          ) &&
+          /^\s+de roles creativos\b/i.test(text.slice(re.lastIndex, re.lastIndex + 40));
+        if (!agencyPack && !spec.qualifier.test(qualifierText)) {
           ambiguous += 1;
           if (match.index === re.lastIndex) re.lastIndex += 1;
           continue;
@@ -634,7 +660,9 @@ export function checkDocsFacts(
         }
 
         evaluated += 1;
-        if (!acceptable.includes(String(claimed))) {
+        const count = facts.academy.agencyToolkits;
+        const expected = agencyPack ? (count === undefined ? [] : [String(count)]) : acceptable;
+        if (!expected.includes(String(claimed))) {
           findings.push({
             rule: 'facts/drift',
             severity: 'error',
@@ -644,10 +672,10 @@ export function checkDocsFacts(
             fact: spec.fact,
             message:
               `la documentacion afirma "${claimText}" pero el repo mide ` +
-              `${spec.label}: ${acceptable.join(' / ')}`,
-            fix:
-              `actualizar la cifra a ${acceptable[0]}` +
-              ` (o regenerar los hechos: npm run stack:facts)`,
+              `${agencyPack ? 'toolkits del Pack Agencia Creativa' : spec.label}: ${expected.join(' / ') || 'sin referencia'}`,
+            fix: agencyPack
+              ? 'verificar pack-agencia en pricing.json y regenerar la página de Academy'
+              : `actualizar la cifra a ${expected[0]} (o regenerar los hechos: npm run stack:facts)`,
           });
         }
         if (match.index === re.lastIndex) re.lastIndex += 1;

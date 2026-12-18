@@ -1,3 +1,4 @@
+import { LOCAL_EDITORIAL_MODEL, localEditorialOnly } from './editorial-local.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -154,6 +155,11 @@ async function run() {
   const temperature = Number(values.temperature ?? process.env.AGENT_TEMPERATURE ?? 0.4);
   const prompt = [
     ...instructions.map(({ text }) => text),
+    ...(operation === 'rewrite'
+      ? [
+          'Mantén literalmente fechas, identificadores, importes con su moneda y marcadores entre dobles corchetes. Conserva el estado de cada hecho. Reescribe solo el texto fuente.',
+        ]
+      : []),
     'Trabaja solo con el texto dado. Devuelve JSON con status ("draft" o "blocked"), text y limitations (lista de cadenas).',
     'Coteja cifras, negaciones y atribuciones. No deduzcas causas. Usa blocked si falta material o necesitas abrir o generar un archivo binario.',
     'En limitations describe únicamente carencias de las fuentes o límites editoriales del resultado. El registro del entorno y de la ejecución se genera por separado.',
@@ -171,10 +177,12 @@ async function run() {
   // declara como fallback explícito (nunca como default implícito: un Ollama
   // apagado no es un fallback, es un fallo que se disfraza de ruta).
   const defaultModel = registryModel('default');
-  const models = buildEditorialModelChain(preferred, [
-    ...(defaultModel ? [defaultModel] : []),
-    ...registryFallbacks(),
-  ]);
+  const models = localEditorialOnly()
+    ? [LOCAL_EDITORIAL_MODEL]
+    : buildEditorialModelChain(preferred, [
+        ...(defaultModel ? [defaultModel] : []),
+        ...registryFallbacks(),
+      ]);
   const failures: { model: string; reason: string; detail?: string }[] = [];
   let completion: { model: string; output: ReturnType<typeof parseDraft> } | undefined;
   let generationTimeoutMs = 0;
@@ -185,7 +193,27 @@ async function run() {
     // 14B local). Cada candidato recibe su propio presupuesto.
     generationTimeoutMs = editorialTimeoutMs(operation, model);
     try {
-      raw = await complete(model, effort, temperature, prompt, input, 'json', generationTimeoutMs);
+      const constrained = model === LOCAL_EDITORIAL_MODEL && operation === 'rewrite';
+      raw = await complete(
+        model,
+        effort,
+        constrained ? 0 : temperature,
+        prompt,
+        input,
+        constrained
+          ? {
+              type: 'object',
+              properties: {
+                status: { type: 'string', enum: ['draft', 'blocked'] },
+                text: { type: 'string' },
+                limitations: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['status', 'text', 'limitations'],
+              additionalProperties: false,
+            }
+          : 'json',
+        generationTimeoutMs,
+      );
     } catch (error) {
       const reason =
         error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'provider-error';

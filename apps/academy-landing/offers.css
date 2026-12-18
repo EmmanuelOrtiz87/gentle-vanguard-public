@@ -40,7 +40,7 @@
 .catalog-pages { display:flex; align-items:center; justify-content:center; gap:4px; }
 .catalog-page { min-width:44px; height:44px; border:1px solid var(--gv-border); border-radius:var(--gv-radius-sm); color:var(--gv-text-secondary); background:transparent; font:600 14px var(--gv-font-body); cursor:pointer; }
 .catalog-page:hover { border-color:var(--gv-cyan); color:var(--gv-text); }
-.catalog-page[aria-current="page"] { background:var(--gv-cyan); color:#090c11; border-color:var(--gv-cyan); }
+.catalog-page[aria-current="page"] { background:var(--gv-gradient); color:var(--gv-primary-ink); border-color:transparent; }
 .catalog-pages>span { color:var(--gv-text-secondary); }
 .catalog-navigation button:disabled { opacity:.45; cursor:default; transform:none; }
 @media(max-width:1199px) { .academy-plans .pricing { grid-template-columns:repeat(3,minmax(0,1fr)); } .guided-offer { grid-template-columns:1fr; gap:24px; } }

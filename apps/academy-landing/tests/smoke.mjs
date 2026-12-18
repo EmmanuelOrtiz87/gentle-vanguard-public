@@ -67,6 +67,21 @@ test('academy-landing: server real sirve index, catalogo y estilos canon', async
     assert.match(html, /<title>GentleVanguard Academy/);
     assert.match(html, /academy\.css/);
 
+    // Cada objetivo debe apuntar a tres productos diferentes y publicados.
+    const goals = html.match(/<select id="learning-goal"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+    assert.ok(goals, 'Falta el selector de objetivos');
+    const featured = html.match(/id="sec-destacados">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(featured);
+    const products = Array.from(featured.matchAll(/data-slug="([^"]+)"/g), m => m[1]);
+    const routes = Array.from(goals.matchAll(/value="([^"]+)"/g), m => m[1].split(' '));
+    assert.ok(routes.length);
+    for (const route of routes) {
+      assert.equal(route.length, 3);
+      assert.equal(new Set(route).size, 3);
+      for (const slug of route) assert.equal(products.filter(p => p === slug).length, 1, slug);
+    }
+    assert.equal((await fetch(new URL('media/cordillera.svg', base))).status, 200);
+
     // 3. Insumos reales: catalog.json (datos del catálogo) y estilos canon.
     const catalog = await fetch(new URL('catalog.json', base));
     assert.equal(catalog.status, 200, 'catalog.json no se sirve');

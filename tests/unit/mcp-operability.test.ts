@@ -17,15 +17,62 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import {
   classify,
   decideStatus,
   expandArgs,
   isEmptyPayload,
+  probeIntent,
 } from '../../src/tools/mcp-operability.js';
 import { checkDemandMap, loadDemandMap } from '../../src/tools/mcp-suggest.js';
 
 describe('probe de operabilidad MCP', () => {
+  it('conectar y listar la herramienta no acredita que pueda ejecutar la sonda', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'gv-mcp-probe-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const server = 'fixture-offline';
+    const tool = 'read_sample';
+    mkdirSync(join(root, 'config'));
+    writeFileSync(
+      join(root, 'config', 'mcp-registry.json'),
+      JSON.stringify({ servers: [{ name: server, command: 'unused-offline-fixture' }] }),
+    );
+    const events: string[] = [];
+    t.mock.method(Client.prototype, 'connect', async () => {
+      events.push('connect');
+    });
+    t.mock.method(Client.prototype, 'listTools', async () => {
+      events.push('list');
+      return { tools: [{ name: tool, inputSchema: { type: 'object' } }] };
+    });
+    t.mock.method(Client.prototype, 'callTool', async ({ name }: { name: string }) => {
+      events.push(name);
+      return { isError: true, content: [{ type: 'text', text: 'sample rejected' }] };
+    });
+    const outcome = await probeIntent(
+      {
+        id: 'sample',
+        task: 'sample',
+        keywords: [],
+        server,
+        tools: [tool],
+        preloaded: false,
+        probe: { tool },
+      },
+      root,
+    );
+    assert.deepEqual(events, ['connect', 'list', tool, 'connect', 'list', tool]);
+    assert.equal(outcome.status, 'roto');
+    assert.equal(outcome.attempts, 2);
+    assert.deepEqual(outcome.sources, ['direct', 'direct']);
+    assert.equal(outcome.evidence, '');
+    assert.match(outcome.error ?? '', /sample rejected/);
+  });
+
   it('una cuota mensual agotada no es operable aunque falte isError', () => {
     const message =
       'Monthly quota exceeded. Create a free API key at https://context7.com/dashboard for more requests.';

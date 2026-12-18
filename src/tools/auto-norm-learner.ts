@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { runSync } from '../core/run-command.js';
+import { writeGeneratedText } from '../core/generated-text.js';
 
 interface Norm {
   id: string;
@@ -679,7 +680,11 @@ function savePromotionQueue(norms: Norm[]): void {
     );
   }
   if (!activeFirst.length) lines.push(`_Ninguna recurrence ≥ ${ENTRADA_MIN} pendiente._`);
-  writeFileSync(PROMOTION_QUEUE_PATH, `${lines.join('\n')}\n`, 'utf-8');
+  writeGeneratedText(
+    PROMOTION_QUEUE_PATH,
+    `${lines.join('\n')}\n`,
+    /^Auto-mantenido por auto-norm-learner\.ts — generado: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/m,
+  );
 }
 
 /**
@@ -802,7 +807,11 @@ function saveMarkdownReport(content: string): void {
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
-    writeFileSync(LEARNED_NORMS_PATH, content);
+    writeGeneratedText(
+      LEARNED_NORMS_PATH,
+      content,
+      /^Auto-maintained by auto-norm-learner\.ts — last run: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/m,
+    );
   } catch (e) {
     console.error('[AUTO-NORM] Failed to save markdown:', e);
   }

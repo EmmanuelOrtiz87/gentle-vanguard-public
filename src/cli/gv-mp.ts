@@ -8,7 +8,7 @@
  *   gv mp run                  corre `mp:activate` con output paso a paso
  *   gv mp webhook-url          imprime la URL exacta del webhook
  *   gv mp status               estado del worker + webhook URL
- *   gv mp test-webhook         firma + POST de prueba contra el webhook
+ *   gv mp test-webhook         prueba local de la firma entrante de Mercado Pago
  *   gv mp rotate-secret        genera WEBHOOK_SIGNING_SECRET + indica dónde pegarlo
  *
  * PRINCIPIO: cero "andá a X". Si algo falla, te imprime el output raw + fix exacto.
@@ -297,52 +297,15 @@ async function cmdRotateSecret(): Promise<void> {
   process.stdout.write(c(C.dim, 'Mismo valor en ambos lados. Rotación zero-downtime:\n'));
   process.stdout.write(c(C.dim, '  1) Cambiá receptor (B) primero\n'));
   process.stdout.write(c(C.dim, '  2) Después emisor (A)\n'));
-  process.stdout.write(c(C.dim, '  3) Verificá con: ') + c(C.bold, 'gv mp test-webhook\n\n'));
+  process.stdout.write(c(C.dim, '  3) Verificá la recepción en el CRM. La firma entrante de Mercado Pago es independiente.\n\n'));
 }
 
 async function cmdTestWebhook(): Promise<void> {
-  const st = detectWranglerState();
-  if (!st.workerUrl) {
-    process.stdout.write('Worker no deployado. Corré `gv mp run` primero.\n');
-    process.exit(2);
-  }
-  const secret = process.env.WEBHOOK_SIGNING_SECRET;
-  if (!secret) {
-    process.stdout.write('Falta WEBHOOK_SIGNING_SECRET. Corré `gv mp rotate-secret` y pegá el valor en worker + CRM.\n');
-    process.exit(2);
-  }
-  const { StandardWebhooks } = await import('../webhooks/standard-webhooks.js');
-  const sw = new StandardWebhooks(secret);
-  const id = `test_${Date.now()}`;
-  const ts = Math.floor(Date.now() / 1000);
-  const payload = {
-    event: 'mp_sale', ts: new Date(ts * 1000).toISOString(),
-    paymentId: 'TEST-PAYMENT', status: 'approved', statusDetail: 'accredited',
-    amount: 42.0, currency: 'USD', externalReference: 'gv-test-ref',
-    payerEmail: 'test@example.com', paymentMethod: 'visa',
-    dateApproved: new Date(ts * 1000).toISOString(),
-  };
-  const body = JSON.stringify(payload);
-  const sig = sw.sign(id, ts, body);
-  const url = `${st.workerUrl}/api/mp/webhook`;
-  process.stdout.write(`POST ${url}\n  webhook-id: ${id}\n  webhook-signature: ${sig.slice(0, 30)}...\n\n`);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'webhook-id': id, 'webhook-timestamp': ts.toString(),
-        'webhook-signature': sig,
-      },
-      body,
-    });
-    const text = await res.text();
-    process.stdout.write(`HTTP ${res.status}\n${text}\n`);
-    process.exit(res.ok ? 0 : 1);
-  } catch (err) {
-    process.stdout.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-    process.exit(2);
-  }
+  // Never post synthetic sales or CRM signatures to a deployed payment receiver.
+  const result = runSync(process.execPath, [
+    '--import', 'tsx', '--test', 'src/mp-bridge/payment-signature.test.ts',
+  ], { cwd: ROOT, stdio: 'inherit' });
+  process.exit(result.status ?? 1);
 }
 
 async function main(): Promise<void> {
@@ -367,7 +330,7 @@ async function main(): Promise<void> {
       process.stdout.write('  webhook-url        Solo la URL del webhook (para pipe)\n');
       process.stdout.write('  health             GET /api/mp/health del worker\n');
       process.stdout.write('  rotate-secret      Genera WEBHOOK_SIGNING_SECRET nuevo\n');
-      process.stdout.write('  test-webhook       POST firmado de prueba contra /api/mp/webhook\n\n');
+      process.stdout.write('  test-webhook       Prueba local de la firma de Mercado Pago, sin red\n\n');
       process.stdout.write('Flujo TÍPICO (1ª vez):\n\n');
       process.stdout.write('  1) npx wrangler login                       ' + c(C.dim, '(browser, 1 vez)\n'));
       process.stdout.write('  2) gv mp open                                ' + c(C.dim, '(abre MP credentials + webhooks)\n'));
@@ -375,7 +338,7 @@ async function main(): Promise<void> {
       process.stdout.write('  4) gv mp status                              ' + c(C.dim, '(URL del webhook para MP)\n'));
       process.stdout.write('  5) Pegar URL en MP Panel (browser abierto)  ' + c(C.dim, '(1 click)\n'));
       process.stdout.write('  6) gv mp rotate-secret                       ' + c(C.dim, '(secret para firmar)\n'));
-      process.stdout.write('  7) gv mp test-webhook                        ' + c(C.dim, '(E2E)\n\n'));
+      process.stdout.write('  7) gv mp test-webhook                        ' + c(C.dim, '(local, sin cobros)\n\n'));
   }
 }
 

@@ -9,7 +9,7 @@ describe('MCP Skill Server', () => {
   const client = new Client({ name: 'gv-fixture', version: '1' }, { capabilities: {} });
   const name = 'fixture-guide';
   const content =
-    '---\nname: declared-guide\ndescription: >-\n  Fixture only para preparar\n  una reunión mensual de operación.\ntriggers: [abc]\naliases: [monthly routine, context budget]\nmetadata:\n  source: fixture-origin\n---\n## Usage\nExample only';
+    '---\nname: declared-guide\ndescription: >-\n  Fixture only para preparar\n  una reunión mensual de operación.\ntriggers: [abc, organizar talleres abiertos, where is storage mounted, revisar entregas locales]\naliases: [monthly routine, context budget]\nmetadata:\n  source: fixture-origin\n---\n## Usage\nExample only';
   let root: string;
 
   beforeAll(async () => {
@@ -18,12 +18,16 @@ describe('MCP Skill Server', () => {
     mkdirSync(browser, { recursive: true });
     writeFileSync(
       join(browser, 'SKILL.md'),
-      '---\nname: sample-cli\ndescription: Automate browser tasks. Review code quality. Track token costs. Debug errors.\ntriggers:\n  - qrx\n  - revisar entregas\n  - abc\n---\n## Usage',
+      '---\nname: sample-cli\ndescription: Automate browser tasks. Review code quality. Track token costs. Debug errors.\ntriggers:\n  - check before uploading\n  - buscar antes de cerrar\n  - where is storage located\n  - qrx\n  - revisar entregas\n  - abc\n---\n## Usage',
     );
     const guide = join(root, 'skills', name);
     mkdirSync(join(guide, 'references'), { recursive: true });
     writeFileSync(join(guide, 'SKILL.md'), content);
     writeFileSync(join(guide, 'references', 'detail.md'), 'quartz-fixture code quality review');
+    writeFileSync(
+      join(guide, 'references', 'caso.md'),
+      '# Los paquetes llegan mojados\n\nInspeccionar el embalaje y los precintos.',
+    );
     mkdirSync(join(root, 'skills', 'other'));
     writeFileSync(join(root, 'skills', 'other', 'SKILL.md'), '# Missing metadata');
     mkdirSync(join(root, 'config'));
@@ -169,6 +173,47 @@ describe('MCP Skill Server', () => {
   it('searches reference text and reports an empty result', async () => {
     expect(await tool('search_skills', { query: 'quartz-fixture' })).toContain(name);
     expect(await tool('search_skills', { query: 'no-such-word' })).toContain('No skills found');
+  });
+
+  it('finds example situations without replacing the guide or matching one incidental word', async () => {
+    for (const query of ['Los paquetes llegan mojados', 'recibimos paquetes con precintos rotos']) {
+      expect(await tool('search_skills', { query })).toContain('**fixture-guide**');
+    }
+    expect(await tool('get_skill', { name })).toContain('quartz-fixture');
+    expect(await tool('get_skill', { name })).not.toContain('mojados');
+    expect(await tool('search_skills', { query: 'paquetes con planeta rojo' })).toContain(
+      'No skills found',
+    );
+    expect(await tool('list_skills', { search: 'paquetes mojados' })).not.toContain(name);
+  });
+
+  it('suggests a uniquely started trigger, including an omitted linking verb', async () => {
+    for (const query of ['orientación para organizar talleres', 'ayuda sobre where storage']) {
+      expect(await tool('search_skills', { query })).toContain('**fixture-guide**');
+    }
+    for (const query of [
+      'ayuda sobre where storage astronomy',
+      'ayuda sobre where stor',
+      'busco guía para organizar',
+    ]) {
+      expect(await tool('search_skills', { query })).toContain('No skills found');
+    }
+    const complete = await tool('search_skills', { query: 'necesito revisar entregas' });
+    expect(complete.match(/^- \*\*(.+?)\*\*/m)?.[1]).toBe('sample-cli');
+  });
+
+  it('only completes distinctive prefixes and keeps stronger evidence first', async () => {
+    const start = 'usuario necesita indicaciones adicionales sobre';
+    expect(await tool('search_skills', { query: start + ' buscar antes' })).toContain(
+      '**sample-cli**',
+    );
+    expect(await tool('search_skills', { query: start + ' where storage' })).toContain(
+      'No skills found',
+    );
+    const strong = await tool('search_skills', {
+      query: 'preparar reunion mensual operacion buscar antes',
+    });
+    expect(strong.match(/^- \*\*(.+?)\*\*/m)?.[1]).toBe('fixture-guide');
   });
 
   it('distinguishes a document without frontmatter', async () => {

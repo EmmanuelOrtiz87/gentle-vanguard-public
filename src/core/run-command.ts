@@ -33,6 +33,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
+import { modelSessionScope } from '../ml/model-session-state.js';
 
 const TSX_LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
@@ -320,6 +321,9 @@ export function runNpxTsx(
   scriptArgs: string[] = [],
   options: RunOptions = {},
 ): ChildProcess {
+  // Un puente stdio sin identidad debe vincularse antes de crear al primer
+  // hijo. Si lo hace el hijo, el siguiente comando recibe otra selección.
+  modelSessionScope();
   return run(process.execPath, ['--import', TSX_LOADER, script, ...scriptArgs], options);
 }
 
@@ -331,5 +335,6 @@ export function runNpxTsxSync(
   scriptArgs: string[] = [],
   options: RunOptions = {},
 ): RunSyncResult {
+  modelSessionScope();
   return runSync(process.execPath, ['--import', TSX_LOADER, script, ...scriptArgs], options);
 }

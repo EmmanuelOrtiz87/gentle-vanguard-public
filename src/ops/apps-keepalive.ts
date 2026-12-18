@@ -21,6 +21,7 @@ import { readFileSync, appendFileSync, existsSync } from 'fs';
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { pausedUntil } from './apps-maintenance.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)), '..');
 const LOG = join(ROOT, '.runtime', 'apps-keepalive.log');
@@ -131,6 +132,10 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if (pausedUntil(ROOT)) {
+    log('[SKIP] Mantenimiento activo');
+    return 0;
+  }
   const port = ccPort();
 
   // CC vivo? Si no, revivirlo (daemon persistente) y salir — las apps se
@@ -171,6 +176,7 @@ async function main(): Promise<number> {
   }
 
   for (const app of toStart) {
+    if (pausedUntil(ROOT) || existsSync(CLOSING_MARKER)) return 0;
     try {
       const start = await fetch(`http://127.0.0.1:${port}/api/apps/${app.id}/start`, {
         method: 'POST',

@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { astraDesktopCli } from '../../src/agents/editorial-provider.js';
-import { codexAdvice } from '../../src/orchestration/recommend-agent.js';
+import { codexAdvice, nativeTaskAdvice } from '../../src/orchestration/recommend-agent.js';
 import { editorialCodexOptions } from '../../src/orchestration/route-and-delegate.js';
 
 const astra = 'gpt-6.3-astra';
+
+test('native advice stays on the identified host and never executes a probe', () => {
+  const a = { ANTIGRAVITY_SESSION_ID: 'a' };
+  const b = { CODEX_THREAD_ID: 'b' };
+  assert.equal(nativeTaskAdvice('security', 'fixture', a)?.mode, 'planning');
+  assert.equal(nativeTaskAdvice('general', 'fixture', a)?.mode, 'direct');
+  assert.equal(nativeTaskAdvice('security', 'fixture', b)?.effort, 'high');
+  assert.equal(nativeTaskAdvice('security', 'fixture', { ...a, ...b }), undefined);
+  assert.equal(
+    nativeTaskAdvice('security', 'fixture', { ...a, GV_DELEGATION_PROBE: '1' }),
+    undefined,
+  );
+  assert.equal(nativeTaskAdvice('security', 'e2e-agent', b), undefined);
+});
 
 test('only explicit Codex editorial work uses the project profile and respects overrides', () => {
   const rec = { domain: 'editorial', recommended: 'editorial-agent' };
@@ -14,6 +28,15 @@ test('only explicit Codex editorial work uses the project profile and respects o
   for (const key of ['ORCHESTRATOR_MODEL', 'AGENT_MODEL', 'FORCE_MODEL', 'SESSION_MODEL'])
     assert.deepEqual(editorialCodexOptions(true, rec, { [key]: 'explicit' }), {});
   assert.deepEqual(editorialCodexOptions(true, rec, {}), { model: astra, codexEffort: 'medium' });
+  assert.deepEqual(editorialCodexOptions(true, rec, {}, true), {
+    model: astra,
+    codexEffort: 'high',
+  });
+  assert.deepEqual(editorialCodexOptions(true, rec, { GV_EDITORIAL_LOCAL_ONLY: '1' }, true), {});
+  assert.deepEqual(
+    editorialCodexOptions(true, rec, { ORCHESTRATOR_REASONING_EFFORT: 'medium' }, true),
+    { model: astra, codexEffort: 'medium' },
+  );
   assert.deepEqual(editorialCodexOptions(true, rec, { ORCHESTRATOR_REASONING_EFFORT: 'high' }), {
     model: astra,
     codexEffort: 'high',

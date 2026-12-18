@@ -29,6 +29,7 @@ import { enforceChatLevel, ChatLevel } from '../orchestration/chat-level-enforce
 
 // Proactive Intelligence integration
 import { recall, formatRecall } from '../knowledge/engram-recall.js';
+import { longChatReminder } from '../session/session-reminders.js';
 
 interface ProactiveSuggestion {
   id: string;
@@ -248,6 +249,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // al agente. Sin esto, Engram es un cementero (128 escrituras / 7 búsquedas):
   // el conocimiento se acumulaba sin recuperarse nunca.
   const recalled = recall(input, { workspaceRoot });
+  const sessionReminder = longChatReminder(workspaceRoot, true);
 
   const durationMs = Date.now() - startTime;
 
@@ -260,6 +262,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         compressed: output.length < input.length,
         chatLevelApplied,
         budgetOptimized: budgetCheck.shouldOptimize,
+        sessionReminder,
         proactiveSuggestions: proactiveSuggestions?.suggestions ?? 0,
         proactiveConfidence: proactiveSuggestions?.confidence ?? 0,
         engramRecall: {
@@ -287,6 +290,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // Lecciones previas relevantes (Engram): el agente no depende de acordarse
     // de buscar; el hook le devuelve lo que ya se aprendió.
     for (const line of formatRecall(recalled)) console.error(line);
+    if (sessionReminder) console.error('[SESSION-REMINDER] ' + sessionReminder);
     console.log(output);
   }
 }

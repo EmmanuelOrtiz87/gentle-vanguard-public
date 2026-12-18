@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import {
   auditCodexTokenSafety,
+  antigravityEffectiveness,
+  antigravityObservation,
+  copilotEffectiveness,
+  kimiEffectiveness,
   codexConfigParity,
   repoTrustedInHostConfig,
   auditKimiTokenSafety,
@@ -210,6 +214,65 @@ function withSqlite(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test('Antigravity decodifica la URI local del hilo principal y descarta subagentes', () => {
+  withSqlite(
+    'CREATE TABLE conversation_summaries (workspace_uris TEXT, nesting_depth INTEGER, last_modified_time TEXT)',
+    (db) => {
+      const insert = db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)');
+      insert.run('["file:///c%3A/Mi%20repo"]', 0, '2026-10-02 10:30:00.1234567+00:00');
+      insert.run('["file:///c:/otro"]', 0, '2026-10-01');
+      insert.run('["file:///c:/otro"]', 1, '2026-10-03');
+    },
+    (path) => {
+      const report = antigravityEffectiveness('C:/Mi repo', path);
+      assert.equal(
+        antigravityObservation('C:/Mi repo', path).lastModified,
+        '2026-10-02T10:30:00.123Z',
+      );
+      assert.equal(report.status, 'applied');
+      assert.match(report.detail, /2026-10-02/);
+    },
+  );
+});
+
+test('Antigravity no sustituye evidencia ambigua, remota o inválida por otra anterior', () => {
+  for (const value of [
+    'bad',
+    '["file:///a","file:///b"]',
+    '["https://example.org"]',
+    '["file:///bad%"]',
+  ]) {
+    withSqlite(
+      'CREATE TABLE conversation_summaries (workspace_uris TEXT, nesting_depth INTEGER, last_modified_time TEXT)',
+      (db) => {
+        const insert = db.prepare('INSERT INTO conversation_summaries VALUES (?, 0, ?)');
+        insert.run('["file:///a"]', '1');
+        insert.run(value, '2');
+      },
+      (path) => assert.equal(antigravityEffectiveness('/a', path).status, 'unknown'),
+    );
+  }
+});
+
+test('Copilot informa la última carpeta aunque haya otra anterior dentro del proyecto', () => {
+  withSqlite(
+    'CREATE TABLE sessions (cwd TEXT, updated_at TEXT)',
+    (db) => db.exec("INSERT INTO sessions VALUES ('C:/otro','2'), ('C:/repo','1')"),
+    (path) => {
+      assert.equal(copilotEffectiveness('C:/repo', path).status, 'not-applied');
+      assert.equal(antigravityEffectiveness('C:/repo', path).status, 'unknown');
+    },
+  );
+});
+
+test('Kimi admite índices grandes y evita atribuir una escritura incompleta', () => {
+  withFixture('session_index.jsonl', '{}\n'.repeat(25000) + '{"workDir":"C:/repo"}\r\n', (path) => {
+    assert.equal(kimiEffectiveness('C:/repo', path).status, 'applied');
+    writeFileSync(path, '{"workDir":"C:/repo"}\n{');
+    assert.equal(kimiEffectiveness('C:/repo', path).status, 'unknown');
+  });
+});
 
 test('opencode effectiveness: aplica solo si la última sesión es del repo', () => {
   withSqlite(

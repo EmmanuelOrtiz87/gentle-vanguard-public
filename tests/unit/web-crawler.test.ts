@@ -219,9 +219,41 @@ describe('WebCrawlerClient', () => {
     assert.ok(results[0].markdown?.includes('Example Post 1'));
   });
 
+  it('respects explicit site constraints on provider results and ignores quoted literals', async () => {
+    const client = makeClient();
+    assert.deepEqual(await client.search('site:example.org example'), []);
+    assert.equal((await client.search('example SITE:Example.COM')).length, 2);
+    assert.equal((await client.search('example "site:example.org"')).length, 2);
+    assert.equal((await client.search('example -site:example.org')).length, 2);
+  });
+
+  it('checks legacy cache entries by hostname, including subdomains and excluding lookalikes', async () => {
+    const client = makeClient();
+    const urls = [
+      'https://docs.example.com/a',
+      'https://example.com.evil.invalid',
+      'https://notexample.com',
+      'https://example.com@other.invalid',
+      'broken',
+      'https://test.org/b',
+    ];
+    Object.assign(client, { cacheGet: () => urls.map((url) => ({ url })) });
+    const hits = await client.search('topic site:example.com OR site:test.org');
+    assert.deepEqual(
+      hits.map((hit) => hit.url),
+      [urls[0], urls[5]],
+    );
+  });
+
   it('fallback search parses DuckDuckGo HTML results (redirect decode)', async () => {
     // Local mock that serves DDG-style HTML so no network is needed.
     const ddgServer = createServer((_req, res) => {
+      if (_req.url?.startsWith('/bing')) {
+        res.end(
+          '<rss><item><title>wrong</title><link>https://other.test</link></item><item><title>right</title><link>https://docs.target.test/article</link></item></rss>',
+        );
+        return;
+      }
       res.setHeader('Content-Type', 'text/html');
       res.end(
         '<html><body>' +
@@ -252,6 +284,11 @@ describe('WebCrawlerClient', () => {
       assert.equal(results[0].url, 'https://example.com/retention-playbook');
       assert.ok(results[0].title.includes('Retention'));
       assert.ok(results[0].description?.includes('loyal'));
+      const scoped = await client.search('site:target.test retention', 2);
+      assert.deepEqual(
+        scoped.map((hit) => hit.url),
+        ['https://docs.target.test/article'],
+      );
     } finally {
       ddgServer.close();
     }

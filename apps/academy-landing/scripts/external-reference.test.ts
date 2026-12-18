@@ -64,7 +64,7 @@ async function makeLanding(): Promise<{ api: LandingApi; lastBody: () => Record<
       return {
         ok: true,
         status: 200,
-        json: async () => ({ catalogRevision: '440e334308fb1ba8' }),
+        json: async () => ({ catalogRevision: /status\.catalogRevision !== "([0-9a-f]+)"/.exec(HTML)?.[1] }),
       };
     }
     captured = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
