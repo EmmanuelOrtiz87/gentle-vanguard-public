@@ -29,7 +29,7 @@ Before the content, here is the order in which it is worth walking through durin
 
 **Preguntas esperadas:** · **Expected questions:**
 - **P:** Is this a product you sell or an internal development?
-  **R:** It is our own stack: the repository open right here. The 28 applications under `apps/` are our own internal developments, not client cases.
+  **R:** It is our own stack: the repository open right here. The 29 applications under `apps/` are our own internal developments, not client cases.
 - **P:** How is this different from the tooling I already use?
   **R:** The stack does not replace your editor or your terminal: it wraps them with memory across sessions, gates that run by themselves and traces. If all you need is to edit one file, you do not need this; if you need the work to end up recorded and validated, you do.
 
@@ -67,7 +67,7 @@ Let us start with the map: eight folders, one responsibility each.
 **Layout:** layers · **Time:** 1:25
 
 **Qué decir:** · **What to say:**
-> The separation between folders is not cosmetic: it is what makes the validations automatic, because every boundary has an owner and a criterion. `src/` is the stack, `apps/` are our own 28 applications that run on top of it and act as a test bench for the architecture under real conditions, `tests/` is the safety net and `config/` is the single source of everything that can be changed. If one folder starts doing another one's job, automatic validation loses a stable path to reference.
+> The separation between folders is not cosmetic: it is what makes the validations automatic, because every boundary has an owner and a criterion. `src/` is the stack, `apps/` are our own 29 applications that run on top of it and act as a test bench for the architecture under real conditions, `tests/` is the safety net and `config/` is the single source of everything that can be changed. If one folder starts doing another one's job, automatic validation loses a stable path to reference.
 
 **Transicion:** · **Transition:**
 With the map in place, let us see what happens inside a session from the moment you write the request.

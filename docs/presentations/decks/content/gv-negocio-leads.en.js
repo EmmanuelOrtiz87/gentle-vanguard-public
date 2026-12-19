@@ -113,7 +113,7 @@ export default {
       cols: 4,
       items: [
         {
-          value: '28',
+          value: '29',
           label: 'Own apps',
           sub: 'Systems we developed and that run today',
           accent: '06b6d4',

@@ -69,7 +69,7 @@ export default {
         },
         {
           label: 'apps/',
-          body: '28 of our own applications running on the stack, validating the architecture in production.',
+          body: '29 of our own applications running on the stack, validating the architecture in production.',
           accent: '8b5cf6',
         },
         {

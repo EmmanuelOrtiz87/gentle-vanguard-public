@@ -1,22 +1,22 @@
 {
   "version": "2.3.0",
   "enabled": true,
-  "description": "Model Router: per-agent model/temperature binding. 2026-11-27 v2 (corrección por evidencia del owner): los créditos free de OpenCode FUNCIONAN por la ruta de consumo real (cliente con OAuth — sesión real medida 34.8k tokens a costo 0); el FreeUsageLimitError que vio el probe HTTP era la cuota de la API raw (keys oc_sk_*), separada de la del cliente. defaults/agentBindings vuelven al preferredModel canon (big-pickle), fallback al free MiMo, local solo último recurso. El probe ahora verifica la ruta cliente antes de descalificar (client-path verification).",
-  "lastModified": "2026-11-27T20:30:00-03:00",
-  "modifiedBy": "zcode-sweep-20261127",
+  "description": "Model Router: selección de sesión por capacidad, contexto y costo. Las asignaciones explícitas de agentes se conservan.",
+  "lastModified": "2026-12-18T16:28:38.546Z",
+  "modifiedBy": "codex",
   "defaults": {
-    "model": "opencode-zen-C/big-pickle",
+    "model": "opencode-zen-C/nemotron-3.5-lightning-free",
     "provider": "opencode",
     "temperature": 0.3,
     "hallucinationGuard": "medium",
-    "notes": "Base model for agents without specific override: el preferredModel canon (model-preference.json) vía cliente OpenCode (créditos free activos, medido 2026-11-27). Todos los agentes heredan dinámicamente el modelo de la sesión del orquestador (el canon operativo de pins es opencode.json). El substrate de suscripción (gpt-5.6-luna vía codex) entra solo si el enforcer mide que ningún free sirve; el local es el último recurso."
+    "notes": "Base gratuita para agentes sin asignación explícita. La suscripción nativa se resuelve dentro de su cliente."
   },
   "fallback": {
-    "model": "opencode-zen-C/mimo-v2.6-flash-free",
-    "description": "Free MiMo vía cliente OpenCode (créditos free activos); el substrate de suscripción y el local quedan después según cadena del enforcer.",
+    "model": "opencode-zen-C/big-pickle",
+    "description": "Big Pickle como segunda opción gratuita cuando cumple los requisitos de la tarea.",
     "quotaExhaustedBehavior": "auto-switch",
     "notifyOnSwitch": true,
-    "notificationMessage": "[FALLBACK] Modelo preferido no disponible. Cambiado a opencode-zen-C/mimo-v2.6-flash-free (free).",
+    "notificationMessage": "[FALLBACK] Modelo preferido no disponible. Cambiado a opencode-zen-C/big-pickle (free).",
     "resetOnRenewal": true
   },
   "agentBindings": {
@@ -290,7 +290,7 @@
     "chain": ["opencode", "lm-studio"],
     "autoCheck": "on-route",
     "cacheMinutes": 5,
-    "fallbackModel": "opencode-zen-C/mimo-v2.6-flash-free",
+    "fallbackModel": "opencode-zen-C/big-pickle",
     "fallbackConfigRef": "config/model-fallback.json",
     "stateFile": ".runtime/model-fallback-state.json",
     "agentFallbackEnabled": true,

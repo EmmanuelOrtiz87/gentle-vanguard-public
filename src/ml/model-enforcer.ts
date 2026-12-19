@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * Model Enforcer - Garantiza uso del modelo gratuito disponible
+ * Model Enforcer - Selección por capacidades, costo y contexto de sesión
  *
  * Cuando se detecta que un modelo tiene cuota agotada o no está disponible,
  * elige una alternativa con herramientas para esta sesión.
@@ -8,7 +8,16 @@
  * Uso: npx tsx src/ml/model-enforcer.ts [--check] [--apply]
  */
 
-import { modelStatePath, readSelection, saveSelection } from './model-session-state.js';
+import {
+  modelSessionScope,
+  modelStatePath,
+  readSelection,
+  saveSelection,
+} from './model-session-state.js';
+import { parseTomlScalars } from '../tokens/token-safety.js';
+import { EXTERNAL_SUBSTRATE_PROVIDERS } from './external-substrates.js';
+import { modelCostClass } from './model-cost.js';
+import { automaticBudget } from './model-adaptation.js';
 import { readFileSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +41,7 @@ interface ModelPreference {
   preferredModel?: string;
   preferredProvider?: string;
   fallbackModel?: string;
-  /** Substrate cloud de suscripción: se usa cuando ningún modelo gratuito sirve. */
+  /** Suscripción del cliente nativo, sin redirigirla a otro proveedor. */
   substrateModel?: string;
 }
 
@@ -55,33 +64,30 @@ function getPreferredModel(): { model: string; provider: string } {
   return { model: FREE_MODEL, provider: FREE_PROVIDER };
 }
 
-/**
- * Resolve the model to enforce. The emergency fallback used to be a hardcoded
- * constant that was NEVER validated against the healthy list: when the preferred
- * model was down, the enforcer happily enforced the very model it had just
- * classified as unhealthy. Order of resolution, every candidate validated:
- *   1. preferred model        — unless there is current negative evidence
- *   2. configured fallback    — unless there is current negative evidence
- *   3. first healthy cloud model with "tools" (local only as last resort)
- * A model with a failed inference or an unreachable provider is never enforced.
- *
- * Adicion (2026-11-06): la evidencia de INFERENCIA REAL manda sobre la
- * alcanzabilidad. Un modelo con inferencia probada y FALLIDA (cuota, sin
- * suscripcion, presupuesto excedido) queda DESCALIFICADO aunque el registry
- * lo declare disponible: "alcanzable" no es "responde". Y si ningun modelo
- * esta calificado, NO se cambia el routing (no hay un routing mejor: cambiarlo
- * solo genera churn) — el FAIL queda reportado por el watchtower.
- */
-/** Proveedores locales: existen en la máquina del owner y pueden estar apagados. */
-const LOCAL_PROVIDERS = new Set(['ollama', 'lm-studio', 'lm-studio2']);
+interface Requirements {
+  reliability?: ReturnType<typeof automaticBudget>['reliability'];
+  capabilities?: string[];
+  inputTokens?: number;
+  outputTokens?: number;
+  host?: string;
+  nativeModel?: string;
+}
 
-/** ¿El candidato corre en la máquina local? (prefijo del id o provider del registry) */
-function isLocalModel(registry: ModelRegistry, modelId: string): boolean {
-  const provider = registry.models[modelId]?.provider ?? modelId.split('/')[0];
+function fits(entry: ModelEntry, needs: Requirements) {
+  if (needs.capabilities?.some((cap) => !entry.capabilities?.includes(cap))) return false;
+  const input = needs.inputTokens ?? 0;
+  const output = needs.outputTokens ?? 0;
+  if (![input, output, input + output].every((n) => Number.isSafeInteger(n) && n >= 0))
+    return false;
+  if (input + output === 0) return true;
+  // maxTokens is ambiguous in older entries (MiMo stores its output limit there).
+  const window = entry.contextWindow;
   return (
-    LOCAL_PROVIDERS.has(provider) ||
-    modelId.startsWith('ollama/') ||
-    modelId.startsWith('lm-studio')
+    typeof window === 'number' &&
+    Number.isSafeInteger(window) &&
+    input + output <= window &&
+    input <= (entry.inputLimit ?? window) &&
+    output <= (entry.outputLimit ?? window)
   );
 }
 
@@ -95,112 +101,76 @@ export function resolveTargetModel(
   },
   preferred: { model: string; provider: string },
   registry: ModelRegistry,
+  needs: Requirements = {},
 ): { target: { model: string; provider: string } | null; reason: string } {
-  // La flota de agentes del stack USA HERRAMIENTAS: imponer un modelo sin la
-  // capability "tools" deja a los agentes sin poder leer archivos ni ejecutar
-  // nada (medido 2026-11-18: el enforcer Swanson al fleet a
-  // ollama/qwen2.5-coder:14b, que solo declara "code", y el guard
-  // opencode-agent-model-guard quedo en rojo). Un modelo solo sirve para
-  // routing de agentes si declara la capacidad que los agentes necesitan.
   const excluded = new Set([...(status.unreachable ?? []), ...(status.disqualified ?? [])]);
-  const usable = (model: string) => !excluded.has(model) && declaresTools(registry, model);
-
-  // El modelo PREFERIDO (model-preference.json) es la ruta declarada: solo una
-  // evidencia negativa VIGENTE (inferencia fallida, cuota o proveedor medido
-  // inalcanzable) lo saca. Exigir `healthy` lo degradaba por su `health.status`
-  // estático en `unknown` y el barrido terminaba en Ollama (drift medido
-  // 2026-11-26: primario del orquestador reescrito a local en cada arranque).
-  // `unreachable` es distinto de `unhealthy`: este ultimo tambien lista
-  // modelos pagos o de estado estatico desconocido, que no son evidencia
-  // negativa vigente.
-  if (usable(preferred.model)) {
-    const qualified = status.qualified.includes(preferred.model);
-    return {
-      target: preferred,
-      reason: qualified
-        ? 'Preferred model available (calificado por inferencia real)'
-        : 'Preferred model kept: sin evidencia negativa vigente',
-    };
+  const { fallbackModel, substrateModel } = readPreference();
+  const candidates = [];
+  for (const [id, entry] of Object.entries(registry.models)) {
+    if (excluded.has(id) || !declaresTools(registry, id) || !fits(entry, needs)) continue;
+    const provider = entry.provider ?? id.split('/')[0];
+    const native = EXTERNAL_SUBSTRATE_PROVIDERS.has(provider);
+    if (native && (provider !== needs.host || id !== needs.nativeModel)) continue;
+    const qualified = status.qualified.includes(id);
+    const kind = modelCostClass(id, entry);
+    const local = kind === 'local';
+    const subscription = kind === 'subscription';
+    const paid = kind === 'metered';
+    const price =
+      paid && !entry.costPer1kTokens
+        ? Infinity
+        : (entry.costPer1kTokens?.input ?? 0) * (needs.inputTokens ?? 1) +
+          (entry.costPer1kTokens?.output ?? 0) * (needs.outputTokens ?? 1);
+    const preferredId = id === preferred.model;
+    const fallback = id === fallbackModel && entry.tier === 'free';
+    const healthy = status.healthy.includes(id) || qualified;
+    if (local && !healthy) continue;
+    if (kind === 'free' && !preferredId && !fallback && !healthy) continue;
+    if (paid && needs.host && !qualified && !preferredId) continue;
+    // A catalog listing alone does not demonstrate access to a paid plan.
+    const activePlan = subscription && (native || qualified);
+    if (needs.host && subscription && !activePlan && !preferredId && id !== substrateModel)
+      continue;
+    const priority = local ? 4 : paid ? 3 : activePlan ? 0 : subscription ? 2 : 1;
+    const preference = native ? 0 : preferredId ? 1 : fallback ? 2 : 3;
+    const penalty = needs.reliability?.find((row) => row.model === id)?.penalty ?? 0;
+    candidates.push({ id, provider, priority, preference, qualified, price, penalty });
   }
-
-  const configuredFallback = readPreference().fallbackModel;
-  if (configuredFallback && usable(configuredFallback)) {
+  candidates.sort(
+    (a, b) =>
+      a.priority - b.priority ||
+      Number(b.qualified) - Number(a.qualified) ||
+      a.price - b.price ||
+      a.penalty - b.penalty ||
+      a.preference - b.preference,
+  );
+  const best = candidates[0];
+  if (!best)
     return {
-      target: {
-        model: configuredFallback,
-        provider: registry.models[configuredFallback]?.provider ?? configuredFallback.split('/')[0],
-      },
-      reason: 'Fallback: preferred model unavailable, configured fallback healthy',
+      target: null,
+      reason: 'Sin modelo compatible con herramientas, contexto y disponibilidad',
     };
-  }
-
-  // Canon 2026-11-26: el local es el caso EXCEPCIONAL, nunca la ruta. Antes el
-  // primer candidato calificado podía ser Ollama (una inferencia local no
-  // distingue "el servicio está prendido" de "es la ruta correcta") y el
-  // enforcer escribía ollama como primario del orquestador en cada arranque.
-  // Los barridos automáticos priorizan la nube; el local solo entra si no queda
-  // ningún candidato nube sano (Ollama ni siquiera está siempre activo).
-  const candidates = status.healthy.filter(usable);
-  const cloudCandidates = candidates.filter((model) => !isLocalModel(registry, model));
-
-  const firstQualified =
-    cloudCandidates.find((model) => status.qualified.includes(model)) ?? cloudCandidates[0];
-  if (firstQualified) {
-    return {
-      target: {
-        model: firstQualified,
-        provider: registry.models[firstQualified]?.provider ?? firstQualified.split('/')[0],
-      },
-      reason: status.qualified.includes(firstQualified)
-        ? 'Fallback: first model qualified by real inference (with tools)'
-        : 'Fallback: preferred and configured fallback unavailable, first healthy cloud model with tools',
-    };
-  }
-
-  // Ningún free cloud utilizable: la siguiente ruta es el substrate cloud de
-  // suscripción declarado (el que sostiene al orquestador), NUNCA el local.
-  // El local es el último recurso: puede ni estar activo (canon 2026-11-26).
-  const isPaidCloud = (id: string) => {
-    const entry = registry.models[id];
-    if (!entry || isLocalModel(registry, id) || !usable(id)) return false;
-    const cost = (entry.costPer1kTokens?.input ?? 0) + (entry.costPer1kTokens?.output ?? 0);
-    return entry.tier === 'subscription' || cost > 0;
+  const route = [
+    'suscripción',
+    'gratuito',
+    'suscripción de respaldo',
+    'pago por uso',
+    'local de último recurso',
+  ][best.priority];
+  return {
+    target: { model: best.id, provider: best.provider },
+    reason: `${route} · ${best.qualified ? 'evidencia vigente' : 'sin confirmación vigente'}`,
   };
-  const substrate = readPreference().substrateModel;
-  const paidPick =
-    (substrate && isPaidCloud(substrate) ? substrate : undefined) ??
-    Object.keys(registry.models).find(isPaidCloud);
-  if (paidPick) {
-    return {
-      target: {
-        model: paidPick,
-        provider: registry.models[paidPick]?.provider ?? paidPick.split('/')[0],
-      },
-      reason: 'Fallback: sin modelos gratuitos utilizables, substrate cloud de suscripción',
-    };
-  }
-
-  // Último recurso: un modelo local sano con tools (el owner puede tenerlo
-  // prendido; si no, no hay routing mejor y el FAIL lo reporta el watchtower).
-  const firstLocal = candidates[0];
-  if (firstLocal) {
-    return {
-      target: {
-        model: firstLocal,
-        provider: registry.models[firstLocal]?.provider ?? firstLocal.split('/')[0],
-      },
-      reason:
-        'Fallback: sin modelos nube utilizables, último recurso local calificado (with tools)',
-    };
-  }
-
-  return { target: null, reason: 'No healthy model with the "tools" capability available' };
 }
 
 interface ModelEntry {
   provider: string;
   health: { status: string };
   tier?: string;
+  contextWindow?: number;
+  inputLimit?: number;
+  outputLimit?: number;
+  requiresLocal?: boolean;
   costPer1kTokens?: { input: number; output: number };
   capabilities?: string[];
   fallbackChain?: string[];
@@ -292,16 +262,14 @@ function evidenceFor(
   return undefined;
 }
 
-function checkModelHealth(): {
+function checkModelHealth(registry: ModelRegistry): {
   healthy: string[];
   unhealthy: string[];
-  free: string[];
   evidenceAgeHours: number | null;
   qualified: string[];
   disqualified: string[];
   unreachable: string[];
 } {
-  const registry: ModelRegistry = JSON.parse(readFileSync(REGISTRY_PATH, 'utf-8'));
   const evidence = loadProviderEvidence();
   const cutoff = Date.now() - EVIDENCE_TTL_MS;
 
@@ -314,7 +282,6 @@ function checkModelHealth(): {
 
   const healthy: string[] = [];
   const unhealthy: string[] = [];
-  const free: string[] = [];
   const qualified: string[] = [];
   const disqualified: string[] = [];
   const unreachable: string[] = [];
@@ -322,8 +289,6 @@ function checkModelHealth(): {
 
   for (const [id, model] of Object.entries(registry.models)) {
     const isHealthy = model.health.status === 'available';
-    const cost = model.costPer1kTokens;
-    const isFree = !cost || (cost.input === 0 && cost.output === 0);
 
     // La INFERENCIA REAL manda sobre la alcanzabilidad del catalogo.
     // Antes el orden era el inverso: una evidencia de proveedor vieja (por
@@ -333,7 +298,6 @@ function checkModelHealth(): {
     const verdict = inferenceVerdictFor(inference, id, now);
     if (verdict === 'FAIL') {
       disqualified.push(id);
-      if (isFree) free.push(id);
       unhealthy.push(id);
       continue;
     }
@@ -344,12 +308,7 @@ function checkModelHealth(): {
       // "unknown" y el stack se quedaria sin modelo mientras la cuota remota
       // esta agotada.
       qualified.push(id);
-      if (isFree) {
-        free.push(id);
-        healthy.push(id);
-      } else {
-        unhealthy.push(id);
-      }
+      healthy.push(id);
       continue;
     }
 
@@ -359,32 +318,95 @@ function checkModelHealth(): {
     if (providerEvidence) {
       const ageHours = (Date.now() - Date.parse(providerEvidence.checkedAt)) / 3_600_000;
       if (evidenceAgeHours === null || ageHours < evidenceAgeHours) evidenceAgeHours = ageHours;
-      const fresh = Date.parse(providerEvidence.checkedAt) > cutoff;
+      const fresh = Date.parse(providerEvidence.checkedAt) > cutoff && ageHours >= 0;
       if (fresh && !providerEvidence.reachable) {
-        if (isFree) free.push(id);
         unhealthy.push(id);
         unreachable.push(id);
         continue;
       }
     }
 
-    if (isFree) free.push(id);
-    if (isHealthy && isFree) {
+    if (isHealthy) {
       healthy.push(id);
     } else {
       unhealthy.push(id);
     }
   }
 
-  return { healthy, unhealthy, free, evidenceAgeHours, qualified, disqualified, unreachable };
+  return { healthy, unhealthy, evidenceAgeHours, qualified, disqualified, unreachable };
 }
 
-function enforceFreeModel(): void {
-  log('=== INICIANDO ENFORCEMENT DE MODELO GRATUITO ===');
+function sessionRequirements(args: string[]): Requirements {
+  const host = modelSessionScope({ ...process.env }).kind;
+  const needs: Requirements = { host, capabilities: [] };
+  if (host === 'codex') {
+    const path = join(ROOT, '.codex', 'config.toml');
+    if (existsSync(path)) {
+      const profile = parseTomlScalars(readFileSync(path, 'utf8'));
+      if (typeof profile.model === 'string') needs.nativeModel = 'codex/' + profile.model;
+    }
+  }
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i];
+    const value = args[i + 1];
+    if (key === '--capability' && value && /^[a-z][a-z0-9-]*$/.test(value)) {
+      needs.capabilities?.push(value);
+    } else if (
+      (key === '--input-tokens' || key === '--output-tokens') &&
+      value &&
+      /^\d+$/.test(value) &&
+      Number.isSafeInteger(Number(value))
+    ) {
+      needs[key === '--input-tokens' ? 'inputTokens' : 'outputTokens'] = Number(value);
+    } else throw new Error('Requisito de selección inválido: ' + key);
+  }
+  return needs;
+}
 
-  // 1. Verificar estado actual
-  const status = checkModelHealth();
-  log(`Modelos saludables y gratuitos: ${status.healthy.join(', ')}`);
+function evaluate(needs: Requirements, prompt = '') {
+  const registry: ModelRegistry = JSON.parse(readFileSync(REGISTRY_PATH, 'utf-8'));
+  const preferred = getPreferredModel();
+  const status = checkModelHealth(registry);
+  const { reliability, ...estimate } = automaticBudget(ROOT, prompt);
+  needs.reliability = reliability.filter((row) => Object.hasOwn(registry.models, row.model));
+  needs.inputTokens ??= estimate.inputTokens;
+  needs.outputTokens ??= estimate.outputTokens;
+  const { target, reason } = resolveTargetModel(status, preferred, registry, needs);
+  return { registry, preferred, status, target, reason, needs, estimate };
+}
+
+/** Read-only advice for an already sanitized task. Never changes a running host. */
+export function recommendTask(prompt: string) {
+  const { target, reason, needs, estimate } = evaluate(sessionRequirements([]), prompt);
+  return { target, reason, needs, estimate };
+}
+
+function enforceModel(needs: Requirements, preview: boolean): void {
+  const { registry, preferred, status, target, reason, estimate } = evaluate(needs);
+  if (preview) {
+    console.log(
+      JSON.stringify(
+        {
+          target,
+          reason,
+          needs,
+          estimate,
+          qualified: status.qualified,
+          disqualified: status.disqualified,
+          unreachable: status.unreachable,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  log('=== SELECCIÓN DE MODELO PARA LA SESIÓN ===');
+  log(
+    `Contexto (${estimate.source}) · entrada ${needs.inputTokens} · salida ${needs.outputTokens} · historial degradado ${estimate.degraded}`,
+  );
+
+  log(`Modelos disponibles según registro o evidencia: ${status.healthy.join(', ')}`);
   log(`Modelos con problemas: ${status.unhealthy.join(', ')}`);
   log(
     `Calificados por inferencia real: ${status.qualified.join(', ') || 'ninguno'}` +
@@ -400,11 +422,7 @@ function enforceFreeModel(): void {
     );
   }
 
-  const preferred = getPreferredModel();
-  // El registry se lee ANTES de resolver el objetivo: la seleccion depende de
-  // las capacidades declaradas, no solo de la salud.
-  const registry: ModelRegistry = JSON.parse(readFileSync(REGISTRY_PATH, 'utf-8'));
-  const { target, reason } = resolveTargetModel(status, preferred, registry);
+  log(reason);
 
   // Sin ningun modelo disponible NO hay un routing mejor que el actual:
   // cambiarlo solo genera churn y deja el stack peor. El FAIL queda
@@ -420,9 +438,6 @@ function enforceFreeModel(): void {
   }
 
   log(`Modelo preferido: ${preferred.model}; seleccionado: ${target.model}`);
-  if (target.model === preferred.model && !status.healthy.includes(target.model)) {
-    log(`WARN: ${target.model} no figura como saludable — no hay modelo healthy disponible`);
-  }
 
   // La disponibilidad temporal no cambia la política versionada.
   const previous = readSelection(ACTIVE_MODEL_PATH);
@@ -438,7 +453,7 @@ function enforceFreeModel(): void {
   log('✅ Modelo activo guardado');
   try {
     const sessionPath = writeSessionConfig(ROOT);
-    log(`OpenCode session model aligned to ${target.model}: ${sessionPath}`);
+    log(`Configuración de sesión de OpenCode preparada en ${sessionPath}`);
   } catch (error) {
     log(
       `WARN: could not prepare OpenCode session: ${error instanceof Error ? error.message : String(error)}`,
@@ -467,7 +482,7 @@ function checkCurrentStatus(): void {
   for (const [id, model] of Object.entries(registry.models)) {
     const isHealthy = model.health.status === 'available';
     const cost = model.costPer1kTokens;
-    const isFree = !cost || (cost.input === 0 && cost.output === 0);
+    const isFree = model.tier === 'free' && cost?.input === 0 && cost.output === 0;
     const icon = isHealthy && isFree ? '✅' : '⚠️';
     const verdict = inferenceVerdictFor(inference, id, now);
     const inferenceLabel =
@@ -511,19 +526,18 @@ function main(): void {
     case '--check':
       checkCurrentStatus();
       break;
+    case '--recommend':
     case '--apply':
-      enforceFreeModel();
-      break;
     case '--force':
-      console.log('Forzando reasignación inmediata...');
-      enforceFreeModel();
+      enforceModel(sessionRequirements(args.slice(1)), command === '--recommend');
       break;
     default:
       console.log(`
-Model Enforcer v1.0
+Selector de modelos
 
 Uso:
-  npx tsx src/ml/model-enforcer.ts --check    # Verificar estado actual
+  node --import tsx src/ml/model-enforcer.ts --recommend [--capability reasoning] [--input-tokens N] [--output-tokens N]
+  node --import tsx src/ml/model-enforcer.ts --check    # Verificar estado actual
   npx tsx src/ml/model-enforcer.ts --apply     # Aplicar enforcement
   npx tsx src/ml/model-enforcer.ts --force     # Forzar reasignación
 

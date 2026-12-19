@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.9.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.10.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -13,7 +13,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.9.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.10.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -48,27 +48,25 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.9.0
+## Inventario y novedades de la versión 4.10.0
 
-Inventario de referencia del lanzamiento del 16 de diciembre de 2026. El número de comandos
-corresponde al archivo `package.json` del tag `v4.9.0` del proyecto de origen.
+Inventario de referencia del lanzamiento del 18 de diciembre de 2026. El número de comandos
+corresponde al archivo `package.json` del tag `v4.10.0` del proyecto de origen.
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.9.0                             |
+| Versión del paquete   | 4.10.0                            |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
-| Comandos npm          | 745                               |
+| Comandos npm          | 763                               |
 
-- **Búsqueda en español.** Consulte guías y operaciones por tarea. Para ver los parámetros de una
-  operación antes de usarla, ejecute
-  `npm run mcp:call -- --server codegraph --describe codegraph_callers`.
-- **Delegación.** La vista previa permite revisar el modelo recomendado antes de enviar la tarea.
-- **Pruebas web.** El informe reúne los resultados de todos los perfiles de navegador y detecta
-  fallos aunque el proceso termine con código cero.
-- **Consumo.** El registro de sesiones de Codex descarta avisos repetidos cuando el total acumulado
-  se mantiene igual. Los datos históricos se conservan.
+- **Selección de modelos.** El enrutador considera las capacidades, el costo y el contexto
+  disponible. Si dos opciones empatan, usa evidencia local de consumo para ajustar la elección.
+- **Continuidad.** Los recordatorios tienen en cuenta la actividad de cada conversación y sugieren
+  cuándo preparar un resumen para continuar en otra sesión.
+- **Verificación.** Las sondas automáticas se limitan a modelos locales. Los informes diferencian la
+  configuración declarada de las observaciones de uso.
 
 ---
 
@@ -126,8 +124,8 @@ Linux.
 
 ### Instalador para Windows
 
-Descargue **Gentle-Vanguard-Setup-4.9.0.exe** y su archivo de comprobación `.sha256` desde el
-[Release oficial v4.9.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.9.0).
+Descargue **Gentle-Vanguard-Setup-4.10.0.exe** y su archivo de comprobación `.sha256` desde el
+[Release oficial v4.10.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.10.0).
 
 El instalador es un preparador de entorno (bootstrapper) de código abierto; no incluye binarios
 firmados comercialmente, por lo que Windows SmartScreen puede solicitar confirmación al ejecutar.
@@ -135,7 +133,7 @@ firmados comercialmente, por lo que Windows SmartScreen puede solicitar confirma
 Para verificar la integridad del archivo antes de instalar:
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.9.0.exe -Algorithm SHA256
+Get-FileHash .\Gentle-Vanguard-Setup-4.10.0.exe -Algorithm SHA256
 # Suma esperada: 024c6767882f578b9bad767a5eed6d9fbfbc75d42611ae41e29d8648ff9d2fb7
 ```
 

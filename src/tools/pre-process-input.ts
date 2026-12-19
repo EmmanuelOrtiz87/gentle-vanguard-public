@@ -30,6 +30,7 @@ import { enforceChatLevel, ChatLevel } from '../orchestration/chat-level-enforce
 // Proactive Intelligence integration
 import { recall, formatRecall } from '../knowledge/engram-recall.js';
 import { longChatReminder } from '../session/session-reminders.js';
+import { recommendTask } from '../ml/model-enforcer.js';
 
 interface ProactiveSuggestion {
   id: string;
@@ -251,12 +252,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const recalled = recall(input, { workspaceRoot });
   const sessionReminder = longChatReminder(workspaceRoot, true);
 
+  let modelRecommendation = null;
+  if (
+    json &&
+    resolve(workspaceRoot) === process.cwd() &&
+    existsSync(resolve(workspaceRoot, 'config/model-health-registry.json'))
+  ) {
+    try {
+      modelRecommendation = recommendTask(output);
+    } catch {
+      console.warn('[selector] No se pudo estimar el contexto de la tarea');
+    }
+  }
   const durationMs = Date.now() - startTime;
 
   if (json) {
     console.log(
       JSON.stringify({
         status: 'ok',
+        modelRecommendation,
         originalLength: input.length,
         outputLength: output.length,
         compressed: output.length < input.length,

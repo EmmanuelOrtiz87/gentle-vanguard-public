@@ -1,7 +1,7 @@
 # Presentations
 
-Material de presentación del stack GentleVanguard. Versión vigente: package.json (4.9.0 al
-2026-12-17). Versiones antiguas quedan fuera de la documentación viva.
+Material de presentación del stack GentleVanguard. Versión vigente: package.json (4.10.0 al
+2026-12-18). Versiones antiguas quedan fuera de la documentación viva.
 
 > **Nota de alcance**: este material es la documentación de presentación del stack. La ruta canónica
 > de instalación y uso vive en [`GETTING-STARTED.md`](../../GETTING-STARTED.md),

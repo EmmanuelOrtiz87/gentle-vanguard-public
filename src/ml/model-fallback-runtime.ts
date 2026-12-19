@@ -16,6 +16,7 @@ import { modelStatePath, saveSelection, observeSelection } from './model-session
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
+import { fallbackRank } from './model-cost.js';
 
 const ROOT = process.cwd();
 const HEALTH_REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
@@ -79,31 +80,17 @@ function getNextAvailableModel(currentModel: string): string | null {
 
   const fallbackChain = registry.models[currentModel].fallbackChain || [];
 
-  // Canon 2026-11-26: los barridos automáticos priorizan la nube; un local
-  // (Ollama/LM Studio) ni siquiera está siempre activo, así que solo entra si
-  // no queda ningún candidato nube con salud declarada (caso excepcional).
-  const isLocal = (model: string) => {
-    const provider = registry.models[model]?.provider ?? model.split('/')[0];
-    return (
-      ['ollama', 'lm-studio', 'lm-studio2'].includes(provider) ||
-      model.startsWith('ollama/') ||
-      model.startsWith('lm-studio')
-    );
-  };
-  const available = fallbackChain.filter(
-    (model) =>
-      registry.models[model]?.capabilities?.includes('tools') &&
-      registry.models[model].health.status === 'available',
+  const ids = new Set([...fallbackChain, registry.routingRules.subagents.default]);
+  const available = [...ids].filter(
+    (id) =>
+      id !== currentModel &&
+      registry.models[id]?.capabilities?.includes('tools') &&
+      registry.models[id].health?.status === 'available',
   );
-  const cloud = available.filter((model) => !isLocal(model));
-  if (cloud.length) return cloud[0];
-  if (available.length) return available[0];
-
-  // Si no hay en la cadena específica, usar fallback universal
-  const fallback = registry.routingRules.subagents.default;
-  return fallback !== currentModel && registry.models[fallback]?.capabilities?.includes('tools')
-    ? fallback
-    : null;
+  available.sort(
+    (a, b) => fallbackRank(a, registry.models[a]) - fallbackRank(b, registry.models[b]),
+  );
+  return available[0] ?? null;
 }
 
 /**

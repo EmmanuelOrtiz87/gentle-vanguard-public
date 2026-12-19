@@ -130,11 +130,20 @@ test('Kimi PASS con el contrato completo de identificación', () => {
 
 test('Kimi WARN si falta el perfil, el runtime o el mcp.json no declara servers', () => {
   const sinPerfil = fixture({ kimiProfile: false });
-  assert.equal(statusFor(auditTools(sinPerfil.root, sinPerfil.home, sinPerfil.appData), 'Kimi'), 'WARN');
+  assert.equal(
+    statusFor(auditTools(sinPerfil.root, sinPerfil.home, sinPerfil.appData), 'Kimi'),
+    'WARN',
+  );
   const sinRuntime = fixture({ kimiMcp: null });
-  assert.equal(statusFor(auditTools(sinRuntime.root, sinRuntime.home, sinRuntime.appData), 'Kimi'), 'WARN');
+  assert.equal(
+    statusFor(auditTools(sinRuntime.root, sinRuntime.home, sinRuntime.appData), 'Kimi'),
+    'WARN',
+  );
   const sinServers = fixture({ kimiMcp: '{"other":1}' });
-  assert.equal(statusFor(auditTools(sinServers.root, sinServers.home, sinServers.appData), 'Kimi'), 'WARN');
+  assert.equal(
+    statusFor(auditTools(sinServers.root, sinServers.home, sinServers.appData), 'Kimi'),
+    'WARN',
+  );
 });
 
 test('Qoder runtime bridge alone does not qualify persistent IDE MCP configuration', () => {
@@ -152,13 +161,25 @@ test('Qoder runtime bridge alone does not qualify persistent IDE MCP configurati
   const sinBridge = fixture({ qoderBridge: null });
   mkdirSync(join(sinBridge.home, '.qoder'), { recursive: true });
   addCriticalProjectSkills(sinBridge.root);
-  const bridgeInactivo = auditTools(
-    sinBridge.root,
-    sinBridge.home,
-    sinBridge.appData,
-  ).find((row) => row.tool === 'Qoder');
+  const bridgeInactivo = auditTools(sinBridge.root, sinBridge.home, sinBridge.appData).find(
+    (row) => row.tool === 'Qoder',
+  );
   assert.equal(bridgeInactivo?.status, 'WARN');
   assert.match(bridgeInactivo?.detail ?? '', /runtime bridge not active/i);
+});
+
+test('la auditoría separa destinos y vuelve a leer el canon en cada ejecución', () => {
+  const { root, home, appData } = fixture({});
+  addCriticalProjectSkills(root);
+  const skill = CRITICAL_SKILLS.find((s) => s.root !== 'opencode')!;
+  const assets = () =>
+    auditTools(root, home, appData)
+      .filter((row) => ['Kimi', 'Qoder'].includes(row.tool))
+      .map((row) => row.assets);
+  writeFileSync(join(root, '.qoder', 'skills', skill.dir, 'SKILL.md'), 'actualizado');
+  assert.deepEqual(assets(), ['fresh', 'stale']);
+  writeFileSync(join(root, 'skills', skill.dir, 'SKILL.md'), 'actualizado');
+  assert.deepEqual(assets(), ['stale', 'fresh']);
 });
 
 test('Qoder PASS requires the persistent Engram MCP server in IDE settings', () => {
@@ -167,8 +188,9 @@ test('Qoder PASS requires the persistent Engram MCP server in IDE settings', () 
   });
   addCriticalProjectSkills(configured.root);
 
-  const qoder = auditTools(configured.root, configured.home, configured.appData)
-    .find((row) => row.tool === 'Qoder');
+  const qoder = auditTools(configured.root, configured.home, configured.appData).find(
+    (row) => row.tool === 'Qoder',
+  );
   assert.equal(qoder?.status, 'PASS');
   assert.equal(qoder?.engram, 'mcp');
 });
@@ -179,8 +201,9 @@ test('Qoder IDE configuration does not depend on an external product CLI', () =>
   const originalPath = process.env.PATH;
   process.env.PATH = fakeEngramCommandPath();
   try {
-    const qoder = auditTools(fixtureState.root, fixtureState.home, fixtureState.appData)
-      .find((row) => row.tool === 'Qoder');
+    const qoder = auditTools(fixtureState.root, fixtureState.home, fixtureState.appData).find(
+      (row) => row.tool === 'Qoder',
+    );
     assert.equal(qoder?.status, 'WARN');
     assert.equal(qoder?.engram, 'unverified');
   } finally {

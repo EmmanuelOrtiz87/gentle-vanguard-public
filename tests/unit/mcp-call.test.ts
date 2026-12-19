@@ -16,6 +16,7 @@ import {
   policyRefusal,
   inspectCatalog,
   callServer,
+  canonicalToolArgs,
   listedNames,
   readCanonServers,
   readRegistryServers,
@@ -23,6 +24,55 @@ import {
   resolveServer,
 } from '../../src/tools/mcp-call.js';
 import { extractInvocations } from '../../src/tools/mcp-invocation-detector.js';
+
+it('normaliza solo los alias observados de CodeGraph sin pisar valores explícitos', () => {
+  const input = Object.freeze({ query: 'auditTools', limit: 3 });
+  assert.deepEqual(canonicalToolArgs('codegraph', 'codegraph_context', input), {
+    task: 'auditTools',
+    limit: 3,
+  });
+  assert.deepEqual(canonicalToolArgs('codegraph', 'codegraph_callers', { name: 'auditTools' }), {
+    symbol: 'auditTools',
+  });
+  for (const args of [
+    { task: 'original', query: 'otro' },
+    { task: '', query: 'otro' },
+    { query: ' ' },
+    { query: 1 },
+  ]) {
+    assert.equal(canonicalToolArgs('codegraph', 'codegraph_context', args), args);
+  }
+  assert.equal(canonicalToolArgs('codegraph', 'codegraph_search', input), input);
+  assert.equal(canonicalToolArgs('otro', 'codegraph_context', input), input);
+});
+
+it('clasifica errores sin registrar el contenido del servidor', () => {
+  const root = tempRoot();
+  try {
+    const log = join(root, 'calls.jsonl');
+    for (const [message, kind] of [
+      ['Error: task must be a non-empty string', 'invalid-task'],
+      ['Error: symbol must be a non-empty string', 'invalid-symbol'],
+      ['otro', 'tool-error'],
+    ]) {
+      recordCall(
+        {
+          server: 'codegraph',
+          tool: 'mcp__codegraph__codegraph_context',
+          ok: false,
+          isError: true,
+          content: [{ text: message + ' privado' }],
+        },
+        log,
+      );
+      const raw = readFileSync(log, 'utf8').trim();
+      assert.doesNotMatch(raw, /privado/);
+      assert.equal(JSON.parse(raw.split('\n').at(-1)!).failureKind, kind);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it('termina la enumeración paginada y rechaza un cursor estancado sin informar ausencias falsas', async () => {
   const names = await listedNames(async (cursor) =>

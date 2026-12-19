@@ -7,6 +7,7 @@
  */
 
 import { modelStatePath, saveSelection } from './model-session-state.js';
+import { fallbackRank } from './model-cost.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { resolve } from 'node:path';
@@ -29,7 +30,7 @@ interface ModelHealth {
 
 interface ModelEntry {
   provider: string;
-  tier: 'free' | 'balanced' | 'premium' | 'local';
+  tier: 'free' | 'subscription' | 'balanced' | 'premium' | 'local';
   costPer1kTokens: { input: number; output: number };
   health: ModelHealth;
   fallbackChain: string[];
@@ -178,27 +179,23 @@ export function getFallbackModel(
     isHealthCacheFresh(entry.health) &&
     (!currentEntry.capabilities?.includes('tools') || entry.capabilities?.includes('tools'));
 
-  // Try fallback chain first
-  for (const fallbackId of currentEntry.fallbackChain) {
-    const fallbackEntry = registry.models[fallbackId];
-    if (usable(fallbackEntry)) {
-      return { model: fallbackId, entry: fallbackEntry };
+  // A local entry in the primary chain must not hide a compatible cloud strategy.
+  const ids = new Set([
+    ...currentEntry.fallbackChain,
+    ...(registry.fallbackStrategies?.[strategy] ?? []),
+  ]);
+  let best: { model: string; entry: ModelEntry } | undefined;
+  let bestRank = Infinity;
+  for (const model of ids) {
+    const entry = registry.models[model];
+    if (model === currentModel || !usable(entry)) continue;
+    const rank = fallbackRank(model, entry);
+    if (rank < bestRank) {
+      bestRank = rank;
+      best = { model, entry };
     }
   }
-
-  // Try strategy-based fallback
-  const strategyChain = registry.fallbackStrategies?.[
-    strategy as keyof typeof registry.fallbackStrategies
-  ] as string[] | undefined;
-  if (strategyChain) {
-    for (const modelId of strategyChain) {
-      if (modelId === currentModel) continue;
-      const entry = registry.models[modelId];
-      if (usable(entry)) {
-        return { model: modelId, entry };
-      }
-    }
-  }
+  if (best) return best;
 
   return null;
 }

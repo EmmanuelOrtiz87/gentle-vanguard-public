@@ -50,10 +50,28 @@ void test('lecturas pasivas separan ámbitos y valores sin copiar IDs, modelos n
   longChatReminder(root, false, a, Date.now() + 91 * 60_000);
   const readback = () => selectorContinuity(root).find((r) => r.host === 'codex')!;
   assert.equal(readback().remainingForTwo, 0);
-  assert.deepEqual(readback().continuity, { started: 1, suggested: 1 });
+  assert.deepEqual(readback().continuity, {
+    started: 1,
+    suggested: 1,
+    maxPrompts: 0,
+    reachedPromptLimit: 0,
+    suggestedBeforeLimit: 1,
+  });
+  for (let turn = 1; turn < 20; turn++) assert.equal(longChatReminder(root, true, b), undefined);
+  assert.equal(readback().continuity.maxPrompts, 19);
+  assert.equal(readback().continuity.reachedPromptLimit, 0);
+  assert.ok(longChatReminder(root, true, b));
+  assert.deepEqual(readback().continuity, {
+    started: 2,
+    suggested: 2,
+    maxPrompts: 20,
+    reachedPromptLimit: 1,
+    suggestedBeforeLimit: 1,
+  });
   const changed = { ...state, model: 'otro' };
   saveSelection(second, changed);
   assert.equal(readback().remainingForTwo, 1);
+  assert.equal(readback().continuity.maxPrompts, 0);
   assert.equal(report().matchingScopes, 1);
   observeSelection(second, changed, b);
   assert.equal(report().distinctSelections, 2);

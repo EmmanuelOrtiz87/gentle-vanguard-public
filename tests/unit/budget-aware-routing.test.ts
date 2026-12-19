@@ -11,6 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -47,7 +48,8 @@ function readLastDecisions(n: number): Array<Record<string, unknown>> {
   return lines.slice(-n).map((l) => JSON.parse(l));
 }
 
-const MODEL = 'opencode-zen-C/big-pickle';
+// Un origen de prueba único evita coincidir con el fallback o con decisiones de otra ejecución.
+const MODEL = `test/requested-${randomUUID()}`;
 // El modelo de downgrade se lee de la config viva del router: el catálogo de
 // modelos libres cambia (opencode-zen-C/mimo-v2.6-flash-free -> opencode-zen-C/ling-3.1-flash-free -> ...) y el
 // contrato es "downgrade al fallback configurado", no un nombre fijo.

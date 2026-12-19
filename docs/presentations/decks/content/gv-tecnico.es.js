@@ -72,7 +72,7 @@ export default {
         },
         {
           label: 'apps/',
-          body: '28 aplicaciones propias que operan sobre el stack y validan la arquitectura en producción.',
+          body: '29 aplicaciones propias que operan sobre el stack y validan la arquitectura en producción.',
           accent: '8b5cf6',
         },
         {

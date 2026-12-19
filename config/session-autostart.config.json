@@ -131,7 +131,7 @@
         "required": true,
         "critical": true,
         "phase": 0,
-        "description": "Enforce free model (opencode-zen-C/mimo-v2.6-flash-free) when credits exhausted. Corre DESPUES de model-inference-probe (fase 0, orden del array) para decidir con inferencia real: un modelo con inferencia probada y fallida queda descalificado; si ninguno califica el routing NO se modifica."
+        "description": "Selecciona por capacidad y contexto estimado con historial local. Prioriza suscripciones activas y gratuitos, deja los locales al final y excluye fallos de inferencia vigentes. Sin candidato compatible conserva la selección anterior."
       },
       {
         "id": "model-health-probe",

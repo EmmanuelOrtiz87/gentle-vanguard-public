@@ -151,11 +151,23 @@ export function selectorReadbacks(root: string) {
   }));
 }
 
+export const continuityPromptLimit = 20;
+
+function emptyContinuity() {
+  return {
+    started: 0,
+    suggested: 0,
+    maxPrompts: 0,
+    reachedPromptLimit: 0,
+    suggestedBeforeLimit: 0,
+  };
+}
+
 /** Count continuity markers only where the selector receipt still matches this scope. */
 export function selectorContinuity(root: string) {
   const dir = join(root, '.runtime', 'model-sessions');
   const groups = new Map<string, string[]>(hosts.map(([host]) => [host, []]));
-  const markers = new Map<string, { started: number; suggested: number }>();
+  const markers = new Map<string, ReturnType<typeof emptyContinuity>>();
   if (existsSync(dir)) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
@@ -174,9 +186,23 @@ export function selectorContinuity(root: string) {
       groups.get(receipt.host)?.push(fingerprint(current));
       const continuity = join(folder, 'continuity');
       if (!existsSync(join(continuity, 'started'))) continue;
-      const counts = markers.get(receipt.host) ?? { started: 0, suggested: 0 };
+      const counts = markers.get(receipt.host) ?? emptyContinuity();
+      const slots = new Set(
+        readdirSync(continuity, { withFileTypes: true })
+          .filter((slot) => slot.isFile())
+          .map((slot) => slot.name),
+      );
+      let prompts = 0;
+      for (let i = 1; i <= continuityPromptLimit; i++) {
+        if (slots.has(String(i))) prompts++;
+      }
       counts.started++;
-      if (existsSync(join(continuity, 'suggested'))) counts.suggested++;
+      counts.maxPrompts = Math.max(counts.maxPrompts, prompts);
+      if (prompts === continuityPromptLimit) counts.reachedPromptLimit++;
+      if (slots.has('suggested')) {
+        counts.suggested++;
+        if (prompts < continuityPromptLimit) counts.suggestedBeforeLimit++;
+      }
       markers.set(receipt.host, counts);
     }
   }
@@ -185,7 +211,7 @@ export function selectorContinuity(root: string) {
     matchingScopes: reads.length,
     distinctSelections: new Set(reads).size,
     remainingForTwo: Math.max(0, 2 - reads.length),
-    continuity: markers.get(host) ?? { started: 0, suggested: 0 },
+    continuity: markers.get(host) ?? emptyContinuity(),
   }));
 }
 

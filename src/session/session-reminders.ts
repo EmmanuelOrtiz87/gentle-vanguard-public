@@ -1,5 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
-import { modelSessionScope, modelStatePath } from '../ml/model-session-state.js';
+import {
+  continuityPromptLimit,
+  modelSessionScope,
+  modelStatePath,
+} from '../ml/model-session-state.js';
 import { dirname, join, resolve } from 'node:path';
 
 /** Elapsed time and processed prompts are signals, never a token estimate. */
@@ -22,12 +26,12 @@ export function longChatReminder(
     if (elapsed < 90 * 60_000) {
       if (!prompt) return;
       // Exclusive slots keep concurrent turns independent without storing text or IDs.
-      for (let turn = 1; turn <= 20; turn++) {
+      for (let turn = 1; turn <= continuityPromptLimit; turn++) {
         const slot = join(dir, String(turn));
         if (existsSync(slot)) continue;
         try {
           writeFileSync(slot, '', { flag: 'wx' });
-          if (turn < 20) return;
+          if (turn < continuityPromptLimit) return;
           break;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

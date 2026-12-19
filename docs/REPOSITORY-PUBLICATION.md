@@ -319,3 +319,24 @@ with both blob hashes.
 - This also covers the "Nothing to commit — up to date" path: the branch only certifies if the
   destination remote already serves that content, closing the silent gap where a different
   destination lagged and nobody noticed.
+
+## Distribución privada de apps nativas
+
+El stack conserva la fuente de Music y Agenda y los cambios propios de Deck. Los tres repos privados
+son hermanos del stack y conservan historiales independientes. Kairós se mantiene en Sandbox. Nunca
+agregues el stack como remoto a los repos que compartís.
+
+1. Antes de editar, traé los cambios de cada repo privado con avance rápido. Si alguien modificó una
+   copia, incorporá los cambios a la fuente nativa y revisá las diferencias antes de continuar.
+2. Prepará los cambios nativos en Git. Ejecutá `npm run apps:private` para comparar el índice contra
+   las tres copias. Para una sola app usá por ejemplo `npm run apps:private -- gv-music`.
+3. Revisá el diff y ejecutá `npm run apps:private -- --apply gv-music` para crear el commit local de
+   la app. Se rechazan bajas, ramas inesperadas y cambios independientes. Tras clonar, ejecutá el
+   mismo comando con las fuentes iguales para registrar la primera referencia local.
+4. Comprobá `npm ci` y `npm run release:check` en Music. Para Agenda usá `npm ci`, Chromium de
+   Playwright y `npm test`. Si cambian dependencias, actualizá el lock de la copia y verificá de
+   nuevo. Para Deck seguí `personal/HOST.md`. El archivo `format-baseline.json` identifica el
+   formato inicial del stack y permite recuperar los bytes de la versión 1.4.0 en archivos intactos.
+5. Repetí la comparación. Revisá los cambios salientes y la visibilidad privada del destino antes
+   del push manual a cada repo. El comando no publica ni concede permisos. Compartí únicamente el
+   proyecto que corresponda, sin credenciales ni perfiles.

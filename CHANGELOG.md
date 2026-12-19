@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.10.0] - 2026-12-18
+
+- **Selección de modelos.** El enrutador considera las capacidades, el costo y el contexto
+  disponible. Si dos opciones empatan, usa evidencia local de consumo para ajustar la elección.
+- **Continuidad.** Los recordatorios tienen en cuenta la actividad de cada conversación y sugieren
+  cuándo preparar un resumen para continuar en otra sesión.
+- **Verificación.** Las sondas automáticas se limitan a modelos locales. Los informes diferencian la
+  configuración declarada de las observaciones de uso.
+
+El instalador de Windows incluye el código de distribución y su archivo de verificación SHA-256 se
+publica junto al ejecutable. Las aplicaciones privadas se distribuyen por separado.
+
 ## [4.9.0] - 2026-12-16
 
 ### Herramientas y búsqueda

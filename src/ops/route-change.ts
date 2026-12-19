@@ -148,6 +148,9 @@ function main(): number {
     console.log(`     ... +${files.length - 5} mas`);
   }
   console.log(`   → ${result.suggestion}`);
+  if (files.some(file => /^(apps\/gv-(music|agenda|deck)\/|packages\/gv-design-system\/)/.test(file))) {
+    console.log('   → Verificá las copias privadas con npm run apps:private antes de compartir.');
+  }
   if (result.warning) {
     console.log('');
     console.log(`   ⚠️  ${result.warning}`);

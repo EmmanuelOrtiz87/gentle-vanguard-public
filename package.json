@@ -1,6 +1,6 @@
 {
   "type": "module",
-  "version": "4.9.0",
+  "version": "4.10.0",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "pnpm": ">=11.0.0",
@@ -42,6 +42,7 @@
     "apps:pidfiles": "node --import tsx src/ops/pidfile-reaper.ts",
     "apps:pidfiles:apply": "node --import tsx src/ops/pidfile-reaper.ts --apply",
     "apps:registry": "node --import tsx src/ops/app-registry.ts",
+    "apps:private": "node --import tsx src/ops/private-apps.ts",
     "apps:registry:check": "node --import tsx src/ops/app-registry-coverage.ts",
     "apps:smoke:coverage": "node --import tsx src/ops/apps-smoke-coverage.ts",
     "archify:api": "node apps/archify/server/api-client.mjs",
@@ -412,6 +413,7 @@
     "metrics:verify": "npx tsx src/cli/gv.ts metrics",
     "model:capability": "npx tsx scripts/utilities/MODEL-ROUTER/model-switch.ts capability",
     "model:bridge": "node --import tsx src/integrations/model-chat-bridge.ts",
+    "model:recommend": "node --import tsx src/ml/model-enforcer.ts --recommend",
     "model:current": "npx tsx scripts/utilities/MODEL-ROUTER/model-switch.ts current",
     "model:fallback": "npx tsx src/ml/model-fallback-orchestrator.ts",
     "model:fallback:reset": "npx tsx src/ml/model-fallback-orchestrator.ts reset",

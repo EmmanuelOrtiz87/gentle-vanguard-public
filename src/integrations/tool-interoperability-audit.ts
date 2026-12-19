@@ -128,6 +128,14 @@ function sha256(path: string): string | null {
 }
 
 export function compareSkillTrees(source: string, target: string): SkillTreeComparison {
+  return compareTrees(source, target, sha256);
+}
+
+function compareTrees(
+  source: string,
+  target: string,
+  sourceDigest: typeof sha256,
+): SkillTreeComparison {
   if (!existsSync(source) || !existsSync(target)) {
     return { fresh: false, differences: ['source or target directory is missing'] };
   }
@@ -140,7 +148,7 @@ export function compareSkillTrees(source: string, target: string): SkillTreeComp
   for (const file of sourceFiles) {
     if (!targetSet.has(file)) differences.push(`missing:${file}`);
     else {
-      const sourceHash = sha256(join(source, file));
+      const sourceHash = sourceDigest(join(source, file));
       const targetHash = sha256(join(target, file));
       if (sourceHash === null || targetHash === null) differences.push(`unreadable:${file}`);
       else if (sourceHash !== targetHash) {
@@ -204,22 +212,34 @@ function codexTokenProblemsFor(root: string): string[] {
   return codexTokenSafetyProblems(parseTomlScalars(readFileSync(configPath, 'utf8')));
 }
 
-function criticalSkillsFresh(
-  root: string,
-  targetRoot: string,
-  toleratedUnexpected = new Set<string>(),
-): boolean {
-  return CRITICAL_SKILLS.every((skill) => {
-    const sourceRoot =
-      skill.root === 'opencode' ? join(root, '.opencode', 'skills') : join(root, 'skills');
-    const comparison = compareSkillTrees(join(sourceRoot, skill.dir), join(targetRoot, skill.dir));
-    return (
-      comparison.differences.every((difference) => {
-        if (!difference.startsWith('unexpected:')) return false;
-        return toleratedUnexpected.has(`${skill.dir}/${difference.slice('unexpected:'.length)}`);
-      }) || comparison.fresh
-    );
-  });
+function createSkillCheck(root: string) {
+  // One source snapshot per audit. Each destination is always read separately.
+  const digests = new Map<string, string>();
+  function sourceDigest(path: string) {
+    const digest = digests.get(path) ?? sha256(path);
+    if (digest !== null) digests.set(path, digest);
+    return digest;
+  }
+  return function criticalSkillsFresh(
+    targetRoot: string,
+    toleratedUnexpected = new Set<string>(),
+  ): boolean {
+    return CRITICAL_SKILLS.every((skill) => {
+      const sourceRoot =
+        skill.root === 'opencode' ? join(root, '.opencode', 'skills') : join(root, 'skills');
+      const comparison = compareTrees(
+        join(sourceRoot, skill.dir),
+        join(targetRoot, skill.dir),
+        sourceDigest,
+      );
+      return (
+        comparison.differences.every((difference) => {
+          if (!difference.startsWith('unexpected:')) return false;
+          return toleratedUnexpected.has(`${skill.dir}/${difference.slice('unexpected:'.length)}`);
+        }) || comparison.fresh
+      );
+    });
+  };
 }
 
 function countFiles(dir: string, fileName: string): number {
@@ -360,20 +380,19 @@ export function auditTools(
   const qoderSkills = countFiles(join(root, '.qoder', 'skills'), 'SKILL.md');
   const zcodeAgents = countMarkdown(join(home, '.zcode', 'agents'));
   const hookSafe = zcodeHooksSafe(join(home, '.zcode', 'cli', 'config.json'));
-  const zcodeAssetsFresh = criticalSkillsFresh(root, join(home, '.zcode', 'skills'));
+  const criticalSkillsFresh = createSkillCheck(root);
+  const zcodeAssetsFresh = criticalSkillsFresh(join(home, '.zcode', 'skills'));
   const codexAssetsFresh = criticalSkillsFresh(
-    root,
     join(home, '.codex', 'skills'),
     new Set([...CODEX_MANAGED_IMPECCABLE_EXTRAS].map((file) => `impeccable/${file}`)),
   );
   const minimaxAssetsFresh = criticalSkillsFresh(
-    root,
     join(home, '.minimax', 'agents', 'mavis', 'skills'),
   );
-  const copilotAssetsFresh = criticalSkillsFresh(root, join(root, '.github', 'skills'));
-  const antigravityAssetsFresh = criticalSkillsFresh(root, join(root, '.antigravity', 'skills'));
-  const kimiAssetsFresh = criticalSkillsFresh(root, join(root, '.kimi-code', 'skills'));
-  const qoderAssetsFresh = criticalSkillsFresh(root, join(root, '.qoder', 'skills'));
+  const copilotAssetsFresh = criticalSkillsFresh(join(root, '.github', 'skills'));
+  const antigravityAssetsFresh = criticalSkillsFresh(join(root, '.antigravity', 'skills'));
+  const kimiAssetsFresh = criticalSkillsFresh(join(root, '.kimi-code', 'skills'));
+  const qoderAssetsFresh = criticalSkillsFresh(join(root, '.qoder', 'skills'));
 
   const openCodeProfile = existsSync(join(root, 'config', 'tool-opencode.json'));
   const openCodeHostConfig = existsSync(join(root, '.opencode'));
@@ -386,7 +405,7 @@ export function auditTools(
     ['mcp'],
   ]);
   const openCodeSkills = countFiles(join(root, '.opencode', 'skills'), 'SKILL.md');
-  const openCodeAssetsFresh = criticalSkillsFresh(root, join(root, '.opencode', 'skills'));
+  const openCodeAssetsFresh = criticalSkillsFresh(join(root, '.opencode', 'skills'));
   const openCodeProblems = [
     !openCodeProfile && 'perfil ausente',
     !openCodeHostConfig && 'directorio .opencode ausente',

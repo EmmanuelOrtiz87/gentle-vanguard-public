@@ -324,6 +324,20 @@ export interface CallOutcome {
   cacheAgeMs?: number;
 }
 
+// Only fixed labels may enter the usage log. Tool messages can contain user code.
+function codegraphFailure(entry: Record<string, unknown>) {
+  if (entry.server !== 'codegraph' || entry.ok !== false) return undefined;
+  if (!entry.isError) return 'bridge-error';
+  if (Array.isArray(entry.content)) {
+    for (const part of entry.content) {
+      if (typeof part?.text !== 'string') continue;
+      if (/^(?:Error: )?task must be a non-empty string/.test(part.text)) return 'invalid-task';
+      if (/^(?:Error: )?symbol must be a non-empty string/.test(part.text)) return 'invalid-symbol';
+    }
+  }
+  return 'tool-error';
+}
+
 /** Registra la invocacion en el log que lee la auditoria de uso. */
 export function recordCall(entry: Record<string, unknown>, logPath = CALL_LOG): void {
   try {
@@ -341,12 +355,31 @@ export function recordCall(entry: Record<string, unknown>, logPath = CALL_LOG): 
       ms: entry.ms,
       fromCache: typeof entry.fromCache === 'boolean' ? entry.fromCache : undefined,
       isError: entry.isError,
+      failureKind: codegraphFailure(entry),
       ok: entry.ok,
     };
     appendFileSync(logPath, `${JSON.stringify(envelope)}\n`, 'utf-8');
   } catch {
     /* perder un registro de uso no puede romper la llamada */
   }
+}
+
+/** Accept only the two observed aliases. Never replace an explicit canonical argument. */
+export function canonicalToolArgs(
+  server: string,
+  tool: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (server !== 'codegraph' || !args || typeof args !== 'object') return args;
+  if (tool === 'codegraph_context' && !Object.hasOwn(args, 'task')) {
+    const { query, ...rest } = args;
+    if (typeof query === 'string' && query.trim()) return { ...rest, task: query };
+  }
+  if (tool === 'codegraph_callers' && !Object.hasOwn(args, 'symbol')) {
+    const { name, ...rest } = args;
+    if (typeof name === 'string' && name.trim()) return { ...rest, symbol: name };
+  }
+  return args;
 }
 
 /** Conecta al server y ejecuta tools/list (y opcionalmente tools/call). */
@@ -376,8 +409,9 @@ export async function callServer(
   // LECTURA declarada en la política no re-ejecuta el server — su resultado
   // vuelve a entrar al contexto del agente y re-pagarlo es tokens + latencia.
   // Deny-by-default: sin entrada en config/mcp-cache-policy.json, cero cache.
+  const args = canonicalToolArgs(spec.name, options.tool ?? '', options.args ?? {});
   if (options.tool) {
-    const cached = lookupCached<CallOutcome>(spec.name, options.tool, options.args ?? {}, ROOT);
+    const cached = lookupCached<CallOutcome>(spec.name, options.tool, args, ROOT);
     if (cached) {
       recordCacheEvent('hit', spec.name, options.tool, cached.outcome.ms ?? 0, ROOT);
       return { ...cached.outcome, fromCache: true, cacheAgeMs: cached.ageMs, ms: 0 };
@@ -421,7 +455,7 @@ export async function callServer(
     await client.listTools();
     const result = (await client.callTool({
       name: options.tool,
-      arguments: options.args ?? {},
+      arguments: args,
     })) as { isError?: boolean; content?: unknown };
     const outcome: CallOutcome = {
       server: spec.name,
@@ -433,7 +467,7 @@ export async function callServer(
     };
     // Solo resultados OK y tools en la política quedan cacheados (los errores
     // nunca: un fallo transitorio cacheado mentiría durante todo el TTL).
-    storeCached(spec.name, options.tool ?? '', options.args ?? {}, outcome, ROOT);
+    storeCached(spec.name, options.tool ?? '', args, outcome, ROOT);
     return outcome;
   } catch (err) {
     return {
@@ -544,6 +578,7 @@ async function main(): Promise<void> {
       ms: outcome.ms,
       fromCache: outcome.fromCache === true,
       isError: outcome.isError ?? false,
+      content: outcome.content,
       ok: outcome.ok,
     });
   }
