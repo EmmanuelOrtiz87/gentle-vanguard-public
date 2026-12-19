@@ -18,6 +18,13 @@
 
 ---
 
+## Cuándo usar GentleVanguard
+
+Si retomás un proyecto después de varios días, podés recuperar las decisiones del equipo y comprobar
+qué pruebas corresponden al cambio. GentleVanguard reúne esas tareas en un entorno local para
+trabajar con asistentes de programación. Empezá por la [instalación](#inicio-rápido) y seguí una
+[demostración](demos/README.md) con un proyecto de prueba.
+
 ## El problema que resuelve
 
 El desarrollo con asistentes de código presenta fricciones comunes al escalar en proyectos reales:
@@ -124,18 +131,21 @@ Linux.
 
 ### Instalador para Windows
 
-Descargue **Gentle-Vanguard-Setup-4.10.0.exe** y su archivo de comprobación `.sha256` desde el
-[Release oficial v4.10.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.10.0).
+Descargá **Gentle-Vanguard-Setup-4.10.0.exe** y su archivo de comprobación `.sha256` desde la
+[versión oficial v4.10.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.10.0).
 
-El instalador es un preparador de entorno (bootstrapper) de código abierto; no incluye binarios
-firmados comercialmente, por lo que Windows SmartScreen puede solicitar confirmación al ejecutar.
-
-Para verificar la integridad del archivo antes de instalar:
+El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
+Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
+versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
 Get-FileHash .\Gentle-Vanguard-Setup-4.10.0.exe -Algorithm SHA256
-# Suma esperada: 024c6767882f578b9bad767a5eed6d9fbfbc75d42611ae41e29d8648ff9d2fb7
+Get-Content .\Gentle-Vanguard-Setup-4.10.0.exe.sha256
 ```
+
+Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la
+instalación. Si coinciden, verificaste la integridad de la descarga. La identidad del editor
+requiere una firma digital válida.
 
 ### Instalación desde el código fuente
 
@@ -219,5 +229,5 @@ despliegue web independiente.
 
 ## Licencia
 
-Distribuido bajo licencia MIT © 2026 Emmanuel Ortiz. Consulte el archivo [LICENSE](LICENSE) para más
+Distribuido bajo licencia MIT © 2026 Emmanuel Ortiz. Consultá el archivo [LICENSE](LICENSE) para más
 información.
