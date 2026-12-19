@@ -8,10 +8,11 @@ const root = process.cwd();
 const apply = process.argv.includes('--apply');
 const base = 'f2b90f7c26c62bf5c339161f16a4e097f13683fe';
 const deckRelease = 'f194b7c7bf91c64eb0154e27f4e71b4aa559239d';
-const options = { windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
+const maxBuffer = 64 * 1024 * 1024;
 function git(cwd: string, args: string[], input?: string, index?: string) {
   return execFileSync('git', args, {
-    ...options,
+    windowsHide: true,
+    maxBuffer,
     cwd,
     input,
     encoding: 'utf8',
@@ -146,16 +147,27 @@ for (const name of ['Music', 'Agenda', 'Deck']) {
     const index = join(temp, 'index');
     const idx = (args: string[], input?: string) => git(dest, args, input, index);
     idx(['read-tree', deck ? base : '--empty']);
+    if (deck) {
+      const patch = 'apps/gv-deck/upstream-tests.patch';
+      if (git(root, ['diff', '--name-only', '--', patch])) throw Error('Prepará ' + patch);
+      idx(['apply', '--cached', '-'], git(root, ['show', ':' + patch]) + '\n');
+    }
     if (originals.length)
       idx(['restore', '--staged', '--source=' + deckRelease, '--', ...originals]);
     if (!deck) idx(['restore', '--staged', '--source=HEAD', '--', 'package-lock.json']);
     for (const [file, content] of generated)
       files.set(file, '100644 ' + git(dest, ['hash-object', '-w', '--stdin'], content));
     const pack = execFileSync('git', ['pack-objects', '--stdout'], {
-      ...options,
+      windowsHide: true,
+      maxBuffer,
       input: [...blobs].join('\n') + '\n',
     });
-    execFileSync('git', ['unpack-objects', '-q'], { ...options, cwd: dest, input: pack });
+    execFileSync('git', ['unpack-objects', '-q'], {
+      windowsHide: true,
+      maxBuffer,
+      cwd: dest,
+      input: pack,
+    });
     idx(
       ['update-index', '--index-info'],
       [...files].map(([file, meta]) => meta + '\t' + file + '\n').join(''),
