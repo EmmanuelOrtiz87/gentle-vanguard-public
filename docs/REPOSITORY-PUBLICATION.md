@@ -14,6 +14,8 @@ The public repository is the product surface for users. The private repository i
 workspace. Keeping both public creates duplicated sources of truth and increases the chance that
 operational details are published accidentally.
 
+![Pipeline de publicación y repositorios derivados de GentleVanguard](assets/diagrams/gv-publication-pipeline.png)
+
 ## Publication rules
 
 1. Keep the development repository private after confirming that no public workflow depends on its
@@ -328,34 +330,41 @@ with both blob hashes.
 
 ## Distribución privada de apps nativas
 
-El stack conserva la fuente de Music y Agenda y los cambios propios de Deck. Los tres repos privados
-son hermanos del stack y conservan historiales independientes. Kairós se mantiene en Sandbox. Nunca
-agregues el stack como remoto a los repos que compartís.
+El stack conserva la fuente de cinco productos con repositorio privado independiente: **GV Music**,
+**GV Agenda**, **GV Deck**, **GV Voice Studio** y **GV Connect**. Los cinco repositorios privados
+son hermanos del stack y conservan historiales independientes. Kairós y los proyectos de clientes se
+mantienen en Sandbox. Nunca agregues el stack como remoto a los repos que compartís.
 
 1. Antes de editar, traé los cambios de cada repo privado con avance rápido. Si alguien modificó una
    copia, incorporá los cambios a la fuente nativa y revisá las diferencias antes de continuar.
-2. Prepará los cambios nativos en Git. Ejecutá `npm run apps:private` para comparar el índice contra
-   las tres copias. Para una sola app usá por ejemplo `npm run apps:private -- gv-music`.
-3. Revisá el diff y ejecutá `npm run apps:private -- --apply gv-music` para crear el commit local de
-   la app. Se rechazan bajas, ramas inesperadas y cambios independientes. Tras clonar, ejecutá el
-   mismo comando con las fuentes iguales para registrar la primera referencia local.
-4. Comprobá `npm ci` y `npm run release:check` en Music. Para Agenda usá `npm ci`, Chromium de
-   Playwright y `npm test`. Si cambian dependencias, actualizá el lock de la copia y verificá de
-   nuevo. Para Deck seguí `personal/HOST.md`. El archivo `format-baseline.json` identifica el
-   formato inicial del stack y permite recuperar los bytes de la versión 1.4.0 en archivos intactos.
-5. Repetí la comparación. Revisá los cambios salientes y la visibilidad privada del destino antes
+2. Para **Music, Agenda, Deck y Voice Studio**, prepará los cambios nativos en Git y ejecutá
+   `npm run apps:private` para comparar el índice contra las copias hermanas (o filtrá una sola app,
+   por ejemplo `npm run apps:private -- gv-voice-studio`).
+3. Revisá el diff y ejecutá `npm run apps:private -- --apply <app>` para crear el commit local de la
+   app. Se rechazan bajas, ramas inesperadas y cambios independientes. Tras clonar, ejecutá el mismo
+   comando con las fuentes iguales para registrar la primera referencia local.
+4. Para **GV Connect**, la entrega autónoma y el árbol del repositorio hermano `GV-Connect` se
+   generan desde `apps/vanguard-connect/scripts/package-installer.ts --repository` (allowlist sin
+   `.env`, perfiles ni laboratorio) y se validan con `npm test` (`scripts/standalone.test.mjs`)
+   dentro del paquete exportado.
+5. Comprobá las pruebas independientes antes de publicar: `npm ci` y `npm run release:check` en
+   Music; `npm ci`, Chromium de Playwright y `npm test` en Agenda; `npm ci`, `npm run typecheck`,
+   `npm test` y `npm run build` en Voice Studio; `npm test` en Connect; y `personal/HOST.md` en Deck
+   (`format-baseline.json` conserva los bytes base de los archivos intactos).
+6. Repetí la comparación. Revisá los cambios salientes y la visibilidad privada del destino antes
    del push manual a cada repo. El comando no publica ni concede permisos. Compartí únicamente el
    proyecto que corresponda, sin credenciales ni perfiles.
 
-### Sincronización automática de las tres apps
+### Sincronización automática de las apps privadas
 
 En la copia principal del titular, los hooks post-commit y post-merge de Lefthook ejecutan
-`src/ops/private-apps-sync.ts` al confirmar en main o develop. El origen es el stack privado. El
-punto de control de cada aplicación vive en `refs/gv-sync/gv-*`. Las copias independientes deben
-estar limpias en main, con develop integrada. El flujo revisa la identidad privada en GitHub, los
-destinos de lectura y escritura, los cambios independientes y las posibles credenciales. Publica
-main y develop de cada app en una operación Git atómica, sin forzar. Las etiquetas y los
-instaladores se publican por versión. Kairós y los proyectos de clientes quedan aparte.
+`src/ops/private-apps-sync.ts` al confirmar en `main` o `develop` para Music, Agenda, Deck y Voice
+Studio. El origen es el stack privado y el punto de control de cada aplicación vive en
+`refs/gv-sync/gv-*`. Las copias independientes deben estar limpias en `main`, con `develop`
+integrada. El flujo revisa la identidad privada en GitHub, los destinos de lectura y escritura, los
+cambios independientes y las posibles credenciales, y publica `main` y `develop` de cada app en una
+operación Git atómica, sin forzar. GV Connect usa su propio empaquetador por versión
+(`package-installer.ts`), mientras Kairós y los proyectos de clientes quedan aparte en Sandbox.
 
 Si aparece «Pendiente», el commit del stack se conserva. Revisá las diferencias con
 `npm run apps:private`, conciliá los cambios del repo hermano y usá `npm run apps:sync`. La

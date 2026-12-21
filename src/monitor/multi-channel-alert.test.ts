@@ -209,14 +209,25 @@ describe('mcas: el emisor externo entrega de verdad', () => {
     // Regresion 2026-11-24: sendToDashboard ignoraba el override y los probes
     // de contrato quedaban en `.session/alerts/realtime.json`, el store real.
     await sendAlert(
-      { severity: 'info', category: 'contract-test', message: 'MCAS dashboard redirect probe' },
+      {
+        severity: 'info',
+        category: 'contract-test',
+        message: 'MCAS dashboard redirect probe',
+        sessionId: 'thread-test',
+      },
       buildConfig({}),
     );
     const redirected = join(stateDir, 'realtime.json');
     assert.ok(existsSync(redirected), 'el store redirigido deberia existir');
-    const stored = JSON.parse(readFileSync(redirected, 'utf-8')) as Array<{ message?: string }>;
+    const stored = JSON.parse(readFileSync(redirected, 'utf-8')) as Array<{
+      message?: string;
+      sessionId?: string;
+    }>;
     assert.ok(
-      stored.some((entry) => entry.message === 'MCAS dashboard redirect probe'),
+      stored.some(
+        (entry) =>
+          entry.message === 'MCAS dashboard redirect probe' && entry.sessionId === 'thread-test',
+      ),
       'la alerta deberia quedar en el store temporal, no en el del dashboard',
     );
   });

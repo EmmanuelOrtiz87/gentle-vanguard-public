@@ -182,6 +182,124 @@ test('sales/pending sin SALES_KV devuelve 500', async () => {
   assert.equal(res.status, 500);
 });
 
+test('Academy local conserva la compra al reintentar y bloquea descargas tras el reembolso', async (t) => {
+  const { store, kv } = fakeKV();
+  let reads = 0;
+  const lab = {
+    ...env,
+    SALES_KV: kv,
+    SALES_POLL_SECRET: testSecret,
+    READER: {
+      async fetch(request: Request) {
+        assert.equal(new URL(request.url).pathname, '/ebook-micro-50-prompts-emprendedores.bin');
+        reads++;
+        return new Response('contenido de ensayo');
+      },
+    },
+  };
+  const payment = {
+    id: 781,
+    external_reference: '',
+    status: 'pending',
+    currency_id: 'ARS',
+    transaction_amount: confirmed.quote.ars,
+    transaction_amount_refunded: 0,
+  };
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input) === rateUrl) return bcra();
+      const path = new URL(String(input)).pathname;
+      if (path === '/checkout/preferences') {
+        payment.external_reference = JSON.parse(String(init?.body)).external_reference;
+        return Response.json({ id: 'lab', init_point: 'https://test.invalid/checkout' });
+      }
+      assert.equal(path, '/v1/payments/781');
+      return Response.json(payment);
+    },
+  );
+  const checkout = await worker.fetch(
+    new Request('https://test.invalid/api/mp/preference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bridge-secret': env.MP_BRIDGE_SECRET },
+      body: JSON.stringify({
+        tier: 'ebook-micro',
+        slug: '50-prompts-emprendedores',
+        unitPrice: confirmed.quote.usd,
+        ...confirmed,
+      }),
+    }),
+    lab,
+  );
+  assert.equal(checkout.status, 200);
+  const { externalReference: ref, deliveryProof: proof } = await checkout.json();
+  assert.equal(ref, payment.external_reference);
+  const notify = () => worker.fetch(paymentNotice(payment.id), lab);
+  const download = () =>
+    worker.fetch(
+      new Request('https://test.invalid/api/mp/download', {
+        method: 'POST',
+        body: JSON.stringify({ ref, proof }),
+      }),
+      lab,
+    );
+  assert.equal((await notify()).status, 200);
+  assert.equal((await download()).status, 409);
+  assert.equal(store.size, 1);
+  payment.status = 'approved';
+  const quote = store.get('fx:' + ref);
+  assert.ok(quote);
+  store.delete('fx:' + ref);
+  assert.equal((await notify()).status, 503);
+  assert.equal(store.size, 0);
+  await kv.put('fx:' + ref, quote);
+  const retries = await Promise.all([notify(), notify()]);
+  assert.deepEqual(
+    retries.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(store.size, 4);
+  for (const key of ['sale:781:', 'consumer:portal:781:']) {
+    assert.equal(JSON.parse(store.get(key + ref) ?? '{}').verifiedQuote.ars, confirmed.quote.ars);
+  }
+  assert.equal(await (await download()).text(), 'contenido de ensayo');
+  payment.status = 'refunded';
+  payment.transaction_amount_refunded = confirmed.quote.ars;
+  assert.equal((await notify()).status, 200);
+  assert.equal((await notify()).status, 200);
+  const pending = await worker.fetch(
+    new Request('https://test.invalid/api/mp/sales/pending?consumer=portal', {
+      headers: { 'x-poll-secret': testSecret },
+    }),
+    lab,
+  );
+  const { sales } = (await pending.json()) as { sales: { status: string; paymentId: string }[] };
+  assert.deepEqual(sales.map((s) => s.status).sort(), ['approved', 'refunded']);
+  assert.ok(sales.every((s) => s.paymentId === '781'));
+  assert.equal([...store.keys()].filter((k) => k.startsWith('sale:')).length, 1);
+  assert.equal((await download()).status, 409);
+  assert.equal(reads, 1);
+});
+
+test('una devolución parcial o ambigua no emite una revocación total', async (t) => {
+  const { store, kv } = fakeKV();
+  const payment = {
+    id: 782,
+    status: 'refunded',
+    transaction_amount: 100,
+    transaction_amount_refunded: 20,
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payment));
+  const send = () => worker.fetch(paymentNotice(782), { ...env, SALES_KV: kv });
+  assert.notEqual((await send()).status, 200);
+  assert.equal(store.size, 0);
+  payment.transaction_amount_refunded = 100;
+  assert.equal((await worker.fetch(paymentNotice(782), env)).status, 503);
+  assert.equal((await send()).status, 200);
+  assert.equal(store.size, 1);
+});
+
 test('cola: webhook aprobado encola → pending lista → ack borra', async () => {
   const { store, kv } = fakeKV();
   const envKv = { ...env, SALES_KV: kv, SALES_POLL_SECRET: 'poll-secret' };
@@ -341,6 +459,49 @@ test('cola: el ack de un consumidor NO puede borrar claves de otro', async () =>
   assert.equal(own.status, 200);
   assert.equal(store.size, 1);
   assert.ok([...store.keys()].includes('sale:1:ref-crm'), 'la cola del CRM queda intacta');
+});
+
+test('disputas verificadas quedan separadas de las ventas y sin datos personales', async (t) => {
+  const { kv, store } = fakeKV();
+  const lab = { ...env, SALES_KV: kv, SALES_POLL_SECRET: testSecret };
+  const payment = {
+    id: 880,
+    status: 'in_mediation',
+    transaction_amount: 100,
+    currency_id: 'ARS',
+    transaction_amount_refunded: 0,
+    payer: { email: 'private@example.invalid' },
+    external_reference: 'private',
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payment));
+  const send = () => worker.fetch(paymentNotice(880), lab);
+  const read = (secret: string) =>
+    new Request('https://test.invalid/api/mp/finance/events?paymentId=880', {
+      headers: { 'x-poll-secret': secret },
+    });
+  assert.equal((await send()).status, 200);
+  payment.status = 'charged_back';
+  assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 200);
+  assert.equal(store.size, 2);
+  assert.equal((await worker.fetch(read('wrong'), lab)).status, 401);
+  assert.equal((await worker.fetch(read(''), { ...lab, SALES_POLL_SECRET: '' })).status, 503);
+  const response = await worker.fetch(read(testSecret), lab);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const body = await response.text();
+  assert.doesNotMatch(body, /private/);
+  assert.deepEqual(
+    JSON.parse(body)
+      .events.map((e: { kind: string }) => e.kind)
+      .sort(),
+    ['charged_back', 'in_mediation'],
+  );
+  assert.ok([...store.keys()].every((key) => key.startsWith('finance:880:')));
+  payment.status = 'approved';
+  payment.transaction_amount_refunded = 25;
+  assert.equal((await send()).status, 200);
+  assert.match(await (await worker.fetch(read(testSecret), lab)).text(), /partial_refund/);
+  assert.equal((await worker.fetch(paymentNotice(880), env)).status, 503);
 });
 
 test('cola: webhook no aprobado NO encola', async () => {

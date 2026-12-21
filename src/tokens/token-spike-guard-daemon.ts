@@ -87,7 +87,7 @@ async function main(): Promise<void> {
   console.log(
     `[spike-guard-daemon] corriendo (PID ${process.pid}, pidfile ${pidFile}${attach ? ', attach' : ''})`,
   );
-  await runGuardLoop();
+  await runGuardLoop(true);
 }
 
 const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

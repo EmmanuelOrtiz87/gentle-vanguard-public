@@ -1,8 +1,8 @@
 # GentleVanguard · Stack facts de referencia
 
-Generados el 2026-12-17T16:50:24.395Z desde configuración, archivos y SQLite read-only. Fuente: [inventario JSON](../generated/stack-facts.json) y [Markdown](../generated/STACK-FACTS.md). Regenerar con npm run stack:facts y luego npm run docs:presentations:sync.
+Generados el 2026-12-21T19:09:20.666Z desde configuración, archivos y SQLite read-only. Fuente: [inventario JSON](../generated/stack-facts.json) y [Markdown](../generated/STACK-FACTS.md). Regenerar con npm run stack:facts y luego npm run docs:presentations:sync.
 
-- Versión: 4.9.0.
+- Versión: 4.10.0.
 - Skills: 263 canónicas (265 indexadas, 29 críticas).
 - Agentes OpenCode: 22.
 - Nexus: 45 tablas, 24 migraciones.

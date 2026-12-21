@@ -25,11 +25,14 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { codexNotice } from './codex-guard-hook.js';
 
 import {
   NEXUS_TOKEN_SQL,
   TOKEN_GUARD_CONFIG,
   TOKEN_THRESHOLDS,
+  codexThread,
+  activeThreads,
   collectTokenCandidates,
   getTokenSnapshot,
   parseTokenSource,
@@ -38,6 +41,68 @@ import {
 } from './token-spike-guard.js';
 
 const require_ = createRequire(import.meta.url);
+
+it('dos hilos simultáneos aíslan Nexus, caché, ventana y avisos incluso al repetir el evento', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-threads-'));
+  const runtime = join(root, '.runtime');
+  mkdirSync(runtime);
+  mkdirSync(join(root, '.session'));
+  writeFileSync(
+    join(root, '.session/token-usage.json'),
+    JSON.stringify({ totalInputTokens: 99_000_000, totalOutputTokens: 1 }),
+  );
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database(join(runtime, 'gentle-vanguard.db'));
+  t.after(() => {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  db.exec(REAL_SCHEMA);
+  const add = db.prepare(`INSERT INTO token_transactions
+    (session_id, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, model, tenant_id)
+    VALUES (?, ?, 100, 70, 50000, 'codex', ?)`);
+  add.run('uno', 999900, 'gentle-vanguard');
+  add.run('dos', 3010000, 'gentle-vanguard');
+  add.run('uno', 80000000, 'ajeno');
+  const env = { SESSION_ID: 'compartida', CODEX_THREAD_ID: 'uno', CODEX_SESSION_ID: 'dos' };
+  assert.equal(codexThread(env), 'uno');
+  const path = join(root, 'rollout-uno.jsonl');
+  writeFileSync(
+    path,
+    JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: {
+          last_token_usage: { input_tokens: 789 },
+          model_context_window: 258400,
+        },
+      },
+    }) + '\n',
+  );
+  const event = { hook_event_name: 'PostToolUse', transcript_path: path };
+  const emit = (id: string) =>
+    codexNotice({ ...event, session_id: id }, root, { SESSION_ID: 'compartida' });
+  assert.equal(await codexNotice({ ...event, session_id: 'dos' }, root, env), undefined);
+  assert.equal(await emit('../otra'), undefined);
+  const notices = (await Promise.all(['uno', 'dos', 'dos', 'uno'].map(emit))).filter(
+    (x) => x !== undefined,
+  );
+  assert.equal(notices.length, 2);
+  const first = notices.find((x) => x.systemMessage.includes('warning1M'))!;
+  assert.match(first.systemMessage, /1\.000\.000/);
+  assert.match(first.systemMessage, /50\.000/);
+  assert.match(first.systemMessage, /789 de 258\.400/);
+  assert.match(notices.find((x) => x !== first)!.systemMessage, /warning3M.*sin dato/);
+  assert.equal(await emit('uno'), undefined);
+  assert.deepEqual(activeThreads(join(runtime, 'token-threads')).sort(), ['dos', 'uno']);
+  assert.deepEqual(activeThreads(join(runtime, 'token-threads'), Date.now() + 310000), []);
+  assert.equal(await emit('sin-datos'), undefined);
+  assert.equal((await getTokenSnapshot(root, 'sin-datos')).metrics.total, 0);
+  add.run('uno', 2000000, 'gentle-vanguard');
+  assert.match((await emit('uno'))!.systemMessage, /warning3M/);
+  assert.equal(await emit('uno'), undefined);
+});
 
 const REAL_SCHEMA = `
   CREATE TABLE token_transactions (
@@ -309,7 +374,7 @@ describe('token-spike-guard: desglose por fuente (atribucion de saltos)', () => 
       '.session/token-usage.json': { totalInputTokens: 100, totalOutputTokens: 900 },
     });
     try {
-      const candidates = await collectTokenCandidates(dir);
+      const candidates = await collectTokenCandidates(dir, null);
       const bySource = Object.fromEntries(
         candidates.map((c) => [c.source, c.metrics?.total ?? null]),
       );
@@ -333,7 +398,7 @@ describe('token-spike-guard: desglose por fuente (atribucion de saltos)', () => 
       '.session/session-current.json': { totalInputTokens: 640000, totalOutputTokens: 1000 },
     });
     try {
-      const { metrics, candidates } = await getTokenSnapshot(dir);
+      const { metrics, candidates } = await getTokenSnapshot(dir, null);
       assert.equal(metrics.total, 641000, 'el maximo entre fuentes es la metrica');
       assert.ok(
         candidates.some((c) => c.source === 'session-current' && c.metrics?.total === 641000),
@@ -349,7 +414,7 @@ describe('token-spike-guard: desglose por fuente (atribucion de saltos)', () => 
     mkdirSync(join(dir, 'reports'), { recursive: true });
     writeFileSync(join(dir, 'reports/stack-live-observability-latest.json'), '{not json', 'utf-8');
     try {
-      const candidates = await collectTokenCandidates(dir);
+      const candidates = await collectTokenCandidates(dir, null);
       const observability = candidates.find((c) => c.source === 'observability');
       assert.ok(observability, 'la fuente corrupta debe listarse, no desaparecer');
       assert.equal(observability.metrics, null, 'corrupta = sin-dato, no 0 silencioso');

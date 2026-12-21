@@ -113,6 +113,7 @@
     "codegraph:status": "node --import tsx src/ops/codegraph-toggle.ts --status",
     "codegraph:usage": "node --import tsx src/tools/codegraph-usage-audit.ts",
     "codex:doctor": "node --import tsx src/tools/codex-assets-doctor.ts",
+    "connect:sync": "node --import tsx src/ops/connect-sync.ts",
     "container:db-update": "npx tsx src/security/container-scan.ts db-update",
     "container:report": "npx tsx src/security/container-scan.ts report",
     "container:scan": "npx tsx src/security/container-scan.ts scan",
@@ -238,7 +239,10 @@
     "docs:presentations:check": "node --import tsx src/tools/reconcile-presentation-content.ts --check",
     "docs:presentations:review": "node --import tsx src/tools/verify-presentation-review.ts",
     "docs:presentations:sync": "node --import tsx src/tools/reconcile-presentation-content.ts",
+    "docs:quality": "node --import tsx src/tools/docs-quality-gate.ts",
     "docs:validate-links": "node --import tsx src/tools/validate-docs-links.ts",
+    "docs:visual": "node --import tsx src/tools/doc-visual-studio.ts",
+    "docs:visual:check": "node --import tsx src/tools/doc-visual-studio.ts --check",
     "docs:audit": "node --import tsx src/tools/document-audit.ts audit",
     "docs:inventory": "node --import tsx src/tools/document-audit.ts inventory",
     "docs:duplicates": "node --import tsx src/tools/document-audit.ts duplicates",
@@ -776,7 +780,11 @@
     "publish:readback": "node --import tsx src/infrastructure/public-readback.ts",
     "academy:delivery": "node apps/academy-portal/scripts/verify-delivery-contract.mjs",
     "owasp:top10:agentic": "npx tsx src/security/owasp/owasp-agentic-top10.ts report --agentic --strict",
-    "atlassian:report": "node --import tsx src/atlassian/reports/ott-confluence/cli.ts"
+    "atlassian:report": "node --import tsx src/atlassian/reports/ott-confluence/cli.ts",
+    "mp:simulate": "node --import tsx --test src/mp-bridge/*.test.ts tests/integration/academy-refund.test.ts tests/integration/academy-finance.test.ts tests/integration/academy-crm-refund.test.ts",
+    "mp:reconcile": "node --import tsx src/commerce/academy-finance.ts",
+    "mp:refund:record": "node --import tsx src/commerce/academy-refund.ts",
+    "qa:quality": "node --import tsx tests/integration/quality-cycle.ts"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "0.8.0",

@@ -1,177 +1,145 @@
-# Gentle-Vanguard: documentación técnica
+# GentleVanguard · Documentación técnica
 
-Este documento amplía el [README principal](../../README.md). El README explica el propósito y el
-primer uso; aquí se describen los límites, los componentes y la operación del stack.
+Este manual amplía el [README principal](../../README.md) y acompaña al mapa de arquitectura
+([`ARCHITECTURE.md`](../../ARCHITECTURE.md)) y al inventario generado
+([`docs/generated/STACK-FACTS.md`](../generated/STACK-FACTS.md)). Versión vigente: `4.10.0`.
 
 ## 1. Modelo mental
 
-Gentle-Vanguard tiene cuatro responsabilidades:
+GentleVanguard cubre cuatro responsabilidades concretas sobre un entorno local-first:
 
-1. **Orquestar**: clasificar una solicitud y elegir el agente o skill correcto.
-2. **Conservar**: guardar decisiones, trazas, eventos y checkpoints.
-3. **Verificar**: ejecutar gates de tipo, lint, tests, seguridad y salud.
-4. **Aprender**: usar feedback para mejorar el routing sin modificar automáticamente código crítico.
+1. **Orquestar:** clasificar el pedido, seleccionar el perfil o modelo apropiado y derivar el
+   trabajo cuando aporta valor real.
+2. **Conservar:** persistir decisiones arquitectónicas, trazas, eventos operativos y checkpoints en
+   almacenamiento local.
+3. **Verificar:** ejecutar puertas deterministas de tipos, lint, pruebas, seguridad, documentación y
+   salud del entorno.
+4. **Aprender:** registrar consumo, resultados de routing y fricciones sin mutar código crítico por
+   cuenta propia.
 
 ```mermaid
 flowchart LR
-  R[Request] --> I[Input preprocessing]
-  I --> O[Orchestrator]
-  O --> C{Confidence}
-  C -->|low| BA[BA exploration]
-  C -->|high| A[Specialized agent]
-  BA --> A
-  A --> G[Quality gates]
-  G --> X[Receipt, trace and result]
-  X --> L[Learning and routing metrics]
+  R[Solicitud] --> I[Preprocesamiento]
+  I --> O[Orquestación]
+  O --> C{Riesgo y alcance}
+  C -->|Chico o estándar| F[ODD inline-first]
+  C -->|Multi-sesión o alto riesgo| S[Feature-doc o SDD]
+  F --> G[Quality Gates y pruebas]
+  S --> G
+  G --> X[Recibo, traza y evidencia]
+  X --> L[Métricas y memoria Engram]
 ```
 
-## 2. Capas
+## 2. Capas del sistema
 
 ```mermaid
 flowchart TB
-  L1[User tools: OpenCode, Cline, Cursor, Codex] --> L2[Orchestration and SDD]
-  L2 --> L3[Agents and skills]
-  L3 --> L4[Memory, graph and state]
-  L4 --> L5[Dashboard, audit and health]
+  L1[Herramientas IA: OpenCode, Codex, Antigravity, Copilot, ZCode, MiniMax, Kimi, Qoder] --> L2[Orquestación, ODD y SDD opt-in]
+  L2 --> L3[22 Agentes y 263 Skills canónicas]
+  L3 --> L4[Engram, Nexus SQLite, CodeGraph y Graphify]
+  L4 --> L5[Watchtower, Dashboard, Command Center y 27 Apps registradas]
 ```
 
-### Orquestación
+### Orquestación y sesión
 
-- `src/orchestrator.ts` y `src/route-and-delegate.ts` coordinan el trabajo.
-- `src/recommend-agent.ts` resuelve el dominio y el agente candidato.
-- `config/auto-delegation.json` contiene reglas de derivación.
-- `config/model-router.json` contiene perfiles, prioridades y failover.
-- `src/session-autostart.ts` inicializa la sesión y los procesos diferidos.
+- `src/session/session-autostart.ts` y `src/session/session-autostart-detached.ts`: inicializan la
+  sesión (143 pasos definidos en `config/session-autostart.config.json`, 132 habilitados, con fase 1
+  rápida y pasos lazy en segundo plano).
+- `src/orchestration/route-and-delegate.ts` y `src/orchestration/recommend-agent.ts`: clasifican
+  intenciones, resuelven rutas editoriales y delegan según contratos.
+- `config/auto-delegation.json`: reglas de derivación por dominio.
+- `config/model-router.json` y `config/model-health-registry.json`: perfiles, capacidades, costo,
+  contexto y cadenas de fallback con evidencia local.
 
-### SDD
+### Modos de ejecución (ODD y SDD opt-in)
 
-El flujo recomendado es `Explore → Design → Apply → Verify`.
+El flujo por defecto es directo (`inline-first`): explorar, implementar y verificar en el alcance
+tocado. El flujo formal por especificación (SDD) queda disponible como vía opt-in para cambios
+estructurales o multi-sesión:
 
 | Fase | Agente | Entregable |
 | --- | --- | --- |
-| Explore | `sdd-explore` | Alcance, preguntas y requisitos |
-| Design | `sdd-design` | Arquitectura, contratos y riesgos |
-| Apply | `sdd-apply` | Implementación y cambios mínimos |
-| Verify | `sdd-verify` | Tests, typecheck, lint y evidencia |
+| Explore | `sdd-explore` | Alcance, preguntas abiertas y requisitos |
+| Design | `sdd-design` | Arquitectura, contratos, riesgos y límites |
+| Apply | `sdd-apply` | Implementación acotada por slices |
+| Verify | `sdd-verify` | Pruebas, typecheck, lint y veredicto con evidencia |
 
-Los contratos se encuentran en `config/sdd-contracts.json`. Una fase no debería asumir que la
-siguiente conoce decisiones que no quedaron registradas.
+## 3. Agentes, skills y servidores MCP
 
-## 3. Agentes y skills
+- **Agentes (22):** definidos en `.opencode/agents/` y referenciados en `opencode.json`. OpenCode
+  opera en scope de sesión (`npm run opencode:session`, `NORM-OPENCODE-001`) para impedir que una
+  sesión interactiva sobrescriba el canon.
+- **Skills (263 canónicas, 265 indexadas, 29 críticas):** viven en `skills/` con frontmatter y
+  triggers verificados por `npm run gates:skills`. Las 29 críticas se sincronizan a las superficies
+  externas con `src/integrations/zcode-sync.ts`.
+- **MCP (16 servidores en `config/mcp-registry.json`):** política de carga en
+  `config/mcp-lifecycle-policy.json`. Solo tres quedan precargados (`engram`, `skill-server` y
+  `codegraph`); el resto se invoca bajo demanda por `npm run mcp:call` sin inflar el contexto. La
+  operabilidad real de cada capacidad se mide con `npm run mcp:probe`.
 
-Los agentes de negocio y plataforma están definidos en `opencode.json`. El archivo define agentes y
-servidores MCP; no es un catálogo universal de proveedores de modelos.
-
-La registry de skills vive en `skills/` y se consulta por triggers. Las skills deben ser cargadas
-solo cuando aportan capacidad real a la tarea. Para crear una skill, respetar el frontmatter, el
-contrato de activación y las pruebas correspondientes.
-
-## 4. Memoria y estado
+## 4. Memoria, grafos y estado
 
 | Componente | Ubicación | Responsabilidad |
 | --- | --- | --- |
-| Engram | MCP y almacenamiento local | Memoria semántica entre sesiones |
-| CodeGraph/Graphify | `.codegraph/`, `graphify-out/` | Navegación estructural del código |
-| Checkpoints | `.session/checkpoints/` | Recuperación antes de cambios riesgosos |
-| Snapshots | `.session/snapshots/` | Estado recuperable de mayor alcance |
-| Audit | `.session/audit/` | Registro de operaciones |
-| Event store | `.session/event-store/` | Eventos con cadena hash |
-| Nexus | `.runtime/gentle-vanguard.db` | Métricas y datos operativos |
+| Engram | MCP local y binario `engram` | Memoria persistente entre sesiones y herramientas |
+| Nexus | `.runtime/gentle-vanguard.db` | SQLite WAL (45 tablas, 24 migraciones) para métricas, eventos y trazas |
+| CodeGraph | `.codegraph/` (MCP) | Navegación interactiva de símbolos, callers y callees |
+| Graphify | `graphify-out/` | Grafo AST determinista para consultas repo-level y `graphify diff` |
+| Checkpoints y snapshots | `.session/checkpoints/`, `.session/snapshots/` | Recuperación previa a cambios destructivos o riesgosos |
+| Audit y event store | `.session/audit/`, `.session/event-store/` | Registro auditable de operaciones y eventos |
 
-```mermaid
-flowchart TD
-  S[Session] --> E[Engram]
-  S --> C[Checkpoint]
-  S --> T[Tracing]
-  S --> A[Audit pipeline]
-  E --> Q[Knowledge queries]
-  T --> N[Nexus]
-  A --> N
-  C --> R[Rollback validation]
-```
+Las bases locales, tokens, logs, `.runtime/` y `.session/` permanecen fuera de Git y fuera de toda
+distribución pública.
 
-No se deben versionar bases locales, tokens, logs ni snapshots que puedan contener contexto privado.
+## 5. Observabilidad y Dashboard
 
-## 5. Dashboard y observabilidad
+La superficie principal de observabilidad vive en `apps/web-dashboard/` (React, TypeScript y Vite):
 
-El dashboard está en `apps/web-dashboard/`:
-
-- `server/websocket-server.ts`: WebSocket y API HTTP.
-- `server/real-data.ts`: transforma trazas y estado en métricas.
-- `server/database/manager.ts`: singleton de Nexus y migraciones.
-- `src/components/`: vistas, tracing, alertas, feedback e i18n.
-
-Comandos:
+- `server/websocket-server.ts`: API HTTP y WebSocket en `127.0.0.1` (puerto dinámico persistido en
+  `.runtime/dashboard-ports.json`, por defecto `8080`).
+- `server/real-data.ts` y `server/database/manager.ts`: lectura directa de Nexus y estado de sesión
+  sin datos simulados.
+- `src/ops/dashboard-start.ts` y `src/ops/dashboard-stop.ts`: ciclo de vida con watchdog y parada
+  ordenada.
 
 ```bash
-npx tsx src/dashboard-start.ts
-npx tsx src/dashboard-stop.ts
-cd apps/web-dashboard && npm run build
+npm run dashboard:start
+npm run dashboard:stop
 ```
 
-El dashboard debe mostrar datos reales. Las pruebas no deben introducir mocks que parezcan métricas
-de producción.
+## 6. Ecosistema de aplicaciones
 
-## 6. Superficies actuales
+El registro único (`config/apps.registry.json`) declara 27 aplicaciones (21 nativas bajo Command
+Center y 6 de clientes bajo GV Sandbox), complementadas por `apps/command-center` (`:8090`) y
+`apps/corporate-web` (ciclo de vida web en `:4188`):
 
-La modularidad por dominios forma parte de la arquitectura nativa actual. No representa una versión,
-fase, producto ni tópico separado. El mapa canónico es:
-
-| Superficie | Ubicación | Función |
+| Grupo | Aplicaciones principales | Operación |
 | --- | --- | --- |
-| Academy | `apps/academy-web` | Documentación educativa |
-| Documentación formal | `docs/presentations` | Presentaciones y material formal |
-| Analytics | `apps/gv-analytics` | Analítica nativa |
-| CMS futuro | `apps/content-cms` | Gestión de contenido prevista |
-| Dashboard | `apps/web-dashboard` | Operación y observabilidad |
+| Operación y control | Command Center, Web Dashboard, GV Analytics, GV Sandbox | Bajo demanda, loopback-only |
+| Contenido, web y diseño | Content Studio (`content-cms`), Academy (`academy-web`), Web + Academy (`academy-landing` / `corporate-web`), CRM Studio, Portal de Cliente, Design Hub, Design Gallery, Prompt Studio, Archify Studio | Bajo demanda; sitios públicos exportados por `web:publish` |
+| Conocimiento y auditoría | GV Knowledge Ops, GV Service Desk, GV Censor, GV English Lab | SQLite local por app; sin dependencias cruzadas en runtime |
+| Productos con repo independiente | GV Music, GV Agenda, GV Deck, GV Voice Studio, GV Connect | Fuente en `apps/`; exportación controlada a 5 repos hermanos privados |
+| Sandbox de clientes | Phone Auth Sandbox, Genesis 3D Catalog, Agenda Kairós, Malabis Indumentaria, WhatsApp Viandas Bot, WhatsApp Lead-Capture Bot | Aisladas en `GV Sandbox` (`:4000`) |
 
-## 7. Seguridad
+El listado completo de puertos y comandos está en [`docs/OPERATIONS.md`](../OPERATIONS.md) y las
+referencias generadas por app en [`docs/operations/REFERENCIAS-DE-APPS.md`](../operations/REFERENCIAS-DE-APPS.md).
 
-- Secret scanner nativo y hooks de pre-commit.
-- Secretlint, Gitleaks y Trivy en CI.
-- SBOM CycloneDX y provenance SLSA para releases.
-- Guardrails para prompt injection y tool invocation.
-- Permisos explícitos para operaciones destructivas.
-- API keys únicamente por variables de entorno o archivos ignorados.
+## 7. Seguridad y resiliencia autónoma
 
-Para cambios de seguridad, consultar `docs/security/`, `rules/` y las skills de seguridad antes de
-implementar.
+- **Prevención de fugas:** `secretlint`, `scan:secrets:gate`, Gitleaks, SBOM CycloneDX y provenance
+  SLSA en entregas. Las credenciales viven solo en variables de entorno o archivos ignorados.
+- **Guardrail Orchestrator (`src/security/guardrail-orchestrator.ts`):** clasifica incidentes en 10
+  categorías (configuración, red, modelo, base de datos, git, seguridad, recursos, razonamiento,
+  calidad y desconocido), decide la acción correctiva y registra aprendizaje en
+  `.session/guardrails/incidents.jsonl`.
+- **Loop guard (`src/core/orchestrator-loop-guard.ts`):** detecta estrategias repetidas sin avance
+  y fuerza cambio de enfoque o escalación.
+- **Watchtower (`src/core/maintenance-watchtower.ts`):** ejecuta 38 checks registrados sobre 36
+  componentes del stack (`npm run watchtower:health`).
+- **Política de errores (`NORM-ERROR-POLICY-001`):** ratchet contra `catch` silenciosos
+  (`npm run errors:check`) y lecturas JSON estrictas mediante `src/core/json-io.ts`.
 
-## 8. Resiliencia autónoma
-
-El stack es **autónomo y resiliente**: detecta fallos, toma acciones correctivas y continúa sin
-intervención humana, aprendiendo de cada incidente. Tres piezas se complementan:
-
-- **Guardrail Orchestrator** (`src/guardrail-orchestrator.ts`): punto central donde el orquestador
-  consulta "¿qué hacer ante este fallo?". Clasifica fallos en 10 categorías (config, network, model,
-  db, git, security, resource, reasoning, quality, unknown), decide la acción (retry, correct,
-  escalate, isolate, continue, block), ejecuta delegando a los guardrails especializados y aprende
-  del resultado (`.session/guardrails/incidents.jsonl`).
-- **Anti-loop guard** (`src/anti-loop-guard.ts`): detecta bucles de razonamiento (misma estrategia
-  fallando repetidamente) y fuerza cambio de estrategia (3 fallos) o escalación (5+).
-- **Watchtower** (`src/core/maintenance-watchtower.ts`): salud y auto-healing de 96 checks / 22
-  componentes.
-
-Integración: `src/agent-delegator.ts` expone `delegateWithGuardrail()` que envuelve
-`delegateWithAntiLoop()` — si la delegación falla, clasifica el fallo, registra un incidente y
-devuelve la guía correctiva en vez de reintentar a ciegas.
-
-```bash
-npx tsx src/guardrail-orchestrator.ts decide "<error>"   # decisión ante un fallo
-npx tsx src/guardrail-orchestrator.ts stats              # aprendizaje por categoría
-```
-
-## 9. Configuración de modelos
-
-`opencode.json` selecciona los modelos de agentes mediante identificadores que el runtime de
-OpenCode conozca. Los proveedores locales opcionales se documentan en `config/cloud-agents.json` y
-las cadenas de fallback en `config/model-fallback.json`.
-
-Actualmente no existe un proveedor Dify nativo configurado. Dify no se muestra en OpenCode solo por
-agregar una entrada JSON: requiere un adaptador/proveedor compatible con la API y con tool calling.
-Las antiguas configuraciones Cline/Dify fueron retiradas para no presentarlas como capacidad activa.
-
-## 10. Operación diaria
+## 8. Operación diaria y verificación
 
 ```bash
 npm run typecheck
@@ -179,35 +147,25 @@ npm run lint
 npm test
 npm run watchtower:health
 npm run db:health
-npm run graphify -- query "where is session startup implemented?"
-npm run graphify -- update .
+npm run docs:facts:check
+npm run docs:validate-links
+npm run graphify -- diff
 ```
 
-Si el grafo está desactualizado, actualizarlo después de cambios de código. Los archivos generados
-por el autostart pueden aparecer modificados: revisar el diff y no revertirlos ciegamente.
+## 9. Publicación y distribución
 
-## 11. Publicación
+La estrategia de superficies (privado, distribución pública `gentle-vanguard-public`, marca web
+`gentlevanguard.github.io` y los 5 repositorios privados de apps independientes) está documentada en
+[`docs/REPOSITORY-PUBLICATION.md`](../REPOSITORY-PUBLICATION.md). La sincronización al repositorio
+público usa `src/infrastructure/sync-to-public.ts` con allowlist estricta y verificación post-push
+por readback (`src/infrastructure/public-readback.ts`).
 
-La estrategia de repositorios está en [`docs/REPOSITORY-PUBLICATION.md`](../REPOSITORY-PUBLICATION.md).
-La publicación usa `src/sync-to-public.ts` y una allowlist. El repositorio público debe contener
-instaladores, ejemplos y documentación, no el estado operativo de una máquina.
-
-## 12. Diagnóstico rápido
+## 10. Diagnóstico rápido
 
 | Síntoma | Comprobación |
 | --- | --- |
-| Dashboard no responde | `npm run watchtower:health` y revisar el puerto guardado |
-| MCP no inicia | Validar `opencode.json` y ejecutar el health check MCP |
-| Contexto perdido | Revisar Engram, `.session/` y el session log |
-| Modelo no disponible | Revisar `config/model-router.json` y fallback |
-| Graphify desactualizado | `npm run graphify -- update .` |
-| Cambio no publicable | Revisar allowlist y el workflow `sync-public.yml` |
-
-## Referencias
-
-- [Guía de inicio](../getting-started/README.md)
-- [Arquitectura](../architecture/README.md)
-- [Operaciones](../operations/procedures/QUICK-COMMANDS.md)
-- [Seguridad](../security/README.md)
-- [ADRs](../adr/README.md)
-- [Gobernanza](../governance/README.md)
+| Dashboard no responde | `npm run watchtower:health` y revisar `.runtime/dashboard-ports.json` |
+| Un servidor MCP falla | `npm run mcp:probe` y `npm run mcp:doctor` |
+| Cifras desactualizadas en docs | `npm run stack:facts` y `npm run docs:facts:check` |
+| Procesos huérfanos o puerto ocupado | `npm run process:hygiene` y `npm run port:trace -- <puerto>` |
+| Worktree paralelo pendiente | `npm run worktrees:check` |

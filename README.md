@@ -145,7 +145,9 @@ Get-Content .\Gentle-Vanguard-Setup-4.10.0.exe.sha256
 
 Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la
 instalación. Si coinciden, verificaste la integridad de la descarga. La identidad del editor
-requiere una firma digital válida.
+requiere una firma digital válida. Si descargás el binario directamente desde la raíz de este
+repositorio en lugar de la sección Releases, el mismo archivo figura como `Gentle-Vanguard.exe`
+junto a `Gentle-Vanguard.exe.sha256`.
 
 ### Instalación desde el código fuente
 

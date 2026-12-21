@@ -19,6 +19,7 @@ import { sendAlert } from './multi-channel-alert.js';
 type Severity = 'info' | 'warning' | 'critical' | 'emergency';
 
 export interface DispatchAlertOptions {
+  sessionId?: string;
   severity: Severity;
   category: string;
   message: string;
@@ -70,6 +71,7 @@ export function dispatchAlert(opts: DispatchAlertOptions): void {
       id: `disp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       severity: opts.severity,
       category: opts.category,
+      sessionId: opts.sessionId,
       message: opts.message,
       details: opts.details,
       recommendation: opts.recommendation,

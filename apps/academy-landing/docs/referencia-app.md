@@ -12,10 +12,11 @@ Versión declarada en package.json · 0.1.0
 
 ## Último ajuste registrado
 
+- Configuración y dependencias · 1 (`catalog.json`)
 - Documentación · 2 (`README.md`, `uso.md`)
-- Interfaz y recursos · 1 (`refinements.css`)
+- Interfaz y recursos · 1 (`index.html`)
 
-Árbol de referencia · c90755ddc6cf82d7
+Árbol de referencia · 0ed2225f3736641c
 
 ## Temas del manual
 
@@ -23,11 +24,12 @@ Versión declarada en package.json · 0.1.0
 - `Catálogo JSON (catalog.json)`
 - `Catálogo · refinamiento del 18-10-2026`
 - `Deploy a GitHub Pages`
-- `Estructura`
+- `Estructura y pruebas`
 - `Material de la charla`
 - `Regenerar`
 - `SEO`
 - `Servir y publicar (sitio unificado)`
+- `Troubleshooting`
 
 ## Comandos del proyecto
 

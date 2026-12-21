@@ -660,7 +660,7 @@ async function sendAlert(
     recommendation: payload.recommendation,
     metrics: payload.metrics,
     timestamp: new Date().toISOString(),
-    sessionId: process.env.SESSION_ID || 'unknown',
+    sessionId: payload.sessionId || process.env.SESSION_ID || 'unknown',
   };
 
   const sent: string[] = [];

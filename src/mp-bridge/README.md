@@ -161,6 +161,72 @@ Usuario → Comprar → GET /api/mp/quote → confirmación del total en ARS
   → retorno informativo a la web
 ```
 
+## Devoluciones totales del Portal
+
+El webhook firmado requiere que la consulta del pago devuelva `refunded` y que el importe
+reembolsado coincida con el total positivo. Guarda una entrada independiente por pago en
+`consumer:portal:!refund:<id>`. Una aprobación tardía no la sobrescribe. El Portal lee ambas
+entradas y conserva la baja. Un importe incoherente o la falta de almacenamiento devuelve 503.
+Si falla la escritura, el puente devuelve 500 para admitir reintentos.
+
+Actualizar el Portal antes que el puente. Comprobar la recepción de las notificaciones y la
+sincronización. Conciliar aparte devoluciones previas, parciales, contracargos y asientos del CRM.
+La baja no recupera copias descargadas ni modifica certificados.
+
+## Conciliación local de Academy
+
+`npm run mp:simulate` prueba el puente, la entrega, las devoluciones y la conciliación con datos
+ficticios. El control `checkout` del monitor incluye los recorridos de devolución y conciliación.
+
+Para conciliar, usá copias coherentes del Portal y del CRM tomadas al mismo corte y un extracto
+JSON normalizado del proveedor. Incluí todo el historial de pagos aprobados, reembolsados,
+en mediación o con contracargo de una organización. Un registro por pago en su estado vigente.
+El siguiente ejemplo usa datos ficticios.
+
+```json
+{
+  "tenant": "lab",
+  "payments": [
+    {
+      "id": "781",
+      "external_reference": "gv_order_demo",
+      "currency_id": "ARS",
+      "transaction_amount": 1500.25,
+      "transaction_amount_refunded": 0,
+      "status": "approved"
+    }
+  ]
+}
+```
+
+```bash
+npm run --silent mp:reconcile -- extracto.json portal.db crm.db
+```
+
+El comando abre las bases en modo de lectura. El código de salida 0 indica coincidencia, 2 indica
+diferencias y 1 indica que el análisis no se pudo completar. Conservá el JSON resultante en un
+espacio privado. Incluye identificadores de pago, la hora de control y los motivos por pago.
+Las notas del CRM deben conservar la línea `MP <id> ref=<referencia>`. Una nota eliminada puede
+impedir la vinculación. Las discrepancias y referencias compartidas requieren comprobación humana.
+
+Los importes de entrada admiten ARS y USD con hasta dos decimales. La salida usa centavos por
+moneda. `gross` suma operaciones aprobadas y reembolsadas antes de devoluciones. `refunds` suma
+los importes devueltos declarados. `disputed` separa mediaciones y contracargos. No inferir el
+saldo bancario de estos totales. No incluyen liquidaciones, comisiones ni retenciones.
+
+## Seguimiento de disputas
+
+Al recibir una notificación firmada de tipo `payment`, el puente consulta el pago. Registra
+`charged_back`, `in_mediation`, devoluciones parciales e importes de devolución incoherentes en
+`finance:`, fuera de las colas de ventas. La misma observación actualiza su hora de recepción.
+No decide el resultado de la disputa ni modifica saldos. Una devolución parcial conserva el
+tratamiento de la aprobación original. Una aprobación con devolución incoherente va a revisión.
+
+Consultar `GET /api/mp/finance/events?paymentId=<id>` con `x-poll-secret` en el encabezado.
+Si aparece `nextCursor`, pedir la página siguiente con `cursor`. La respuesta omite datos del
+pagador y la referencia. El registro depende de la recepción de avisos de pago. No sustituye
+los plazos del proveedor ni el seguimiento del expediente de contracargo.
+
 ## Arquitectura de cola at-least-once (polling — SIN túnel ni dominio)
 
 Adoptada 2026-09-22. El CRM local consume las ventas por **polling** del

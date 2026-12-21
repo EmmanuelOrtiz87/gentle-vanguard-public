@@ -16,7 +16,16 @@
  *   npx tsx src/tokens/token-spike-guard.ts --status    # Ver estado actual
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'fs';
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  appendFileSync,
+  readdirSync,
+  statSync,
+} from 'fs';
+import { readJsonOrNull } from '../core/json-io.js';
 import { pathToFileURL } from 'url';
 import { dispatchAlert } from '../monitor/alert-dispatcher.js';
 import { join, resolve } from 'path';
@@ -24,7 +33,20 @@ import { runNpxTsx } from '../core/run-command.js';
 
 const ROOT = resolve(process.cwd());
 const LOG_DIR = join(ROOT, '.runtime', 'token-guard-logs');
-const STATE_FILE = join(ROOT, '.runtime', 'token-guard-state.json');
+const threads = join(ROOT, '.runtime', 'token-threads');
+
+export function codexThread(env = process.env): string | null {
+  const id = (env.CODEX_THREAD_ID || env.CODEX_SESSION_ID)?.trim();
+  return id && /^[a-z0-9][a-z0-9_-]{0,127}$/i.test(id) && id !== 'unknown' ? id : null;
+}
+
+function stateFile(thread: string | null) {
+  return join(
+    ROOT,
+    '.runtime',
+    thread ? `token-guard-state-${thread}.json` : 'token-guard-state.json',
+  );
+}
 
 mkdirSync(LOG_DIR, { recursive: true });
 
@@ -110,6 +132,11 @@ export const TOKEN_THRESHOLDS = CONFIG.thresholds;
 /** Config completa expuesta (umbrales + acciones) para verificarla desde tests. */
 export const TOKEN_GUARD_CONFIG = CONFIG;
 
+export function levelFor(total: number) {
+  const levels = Object.keys(TOKEN_THRESHOLDS) as (keyof typeof TOKEN_THRESHOLDS)[];
+  return levels.reverse().find((level) => total >= TOKEN_THRESHOLDS[level]) ?? null;
+}
+
 // ─── Logger ─────────────────────────────────────────────────────────────────────
 function log(
   level: 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL',
@@ -138,15 +165,12 @@ interface GuardState {
   projectedTimeToLimit: number | null;
 }
 
-function loadState(): GuardState {
-  try {
-    if (existsSync(STATE_FILE)) {
-      return JSON.parse(readFileSync(STATE_FILE, 'utf-8'));
-    }
-  } catch {}
+function loadState(thread: string | null): GuardState {
+  const saved = readJsonOrNull<GuardState>(stateFile(thread));
+  if (saved && (!thread || saved.sessionId === thread)) return saved;
 
   return {
-    sessionId: process.env.SESSION_ID || 'unknown',
+    sessionId: thread || process.env.SESSION_ID || 'unknown',
     startTime: Date.now(),
     checkpoints: [],
     lastAlertLevel: null,
@@ -157,8 +181,8 @@ function loadState(): GuardState {
   };
 }
 
-function saveState(state: GuardState): void {
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+function saveState(state: GuardState, thread: string | null): void {
+  writeFileSync(stateFile(thread), JSON.stringify(state, null, 2), 'utf-8');
 }
 
 // ─── Token Collection ─────────────────────────────────────────────────────────────
@@ -193,7 +217,7 @@ function resolveSessionId(): string | null {
   const fromEnv = process.env.SESSION_ID?.trim();
   if (fromEnv && fromEnv !== 'unknown') return fromEnv;
 
-  const fromState = loadState().sessionId?.trim();
+  const fromState = loadState(null).sessionId?.trim();
   if (fromState && fromState !== 'unknown') return fromState;
 
   for (const source of [
@@ -213,6 +237,27 @@ function resolveSessionId(): string | null {
 /** Lectura minima de SQLite que necesita el guard (facilita el test). */
 export interface NexusReader {
   prepare: (sql: string) => { get: (...args: any[]) => unknown };
+}
+
+// Codex includes reasoning in output and cache reads in input. Neither is additive.
+export function readCodexTokens(db: NexusReader, thread: string): TokenMetrics {
+  const row = db
+    .prepare(
+      `SELECT SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+    SUM(cache_read_tokens) AS cached, SUM(reasoning_tokens) AS reasoning
+    FROM token_transactions WHERE session_id = ? AND model = 'codex'
+    AND tenant_id = 'gentle-vanguard'`,
+    )
+    .get(thread) as Record<string, number | null>;
+  const input = row.input ?? 0;
+  const output = row.output ?? 0;
+  return {
+    input,
+    output,
+    reasoning: row.reasoning ?? 0,
+    cacheRead: row.cached ?? 0,
+    total: input + output,
+  };
 }
 
 /**
@@ -321,7 +366,10 @@ export interface TokenCandidate {
  * anomalo (el flapping 320k/641k del arranque 2026-11-30 no se podia atribuir
  * a ninguna fuente porque solo se veia el maximo).
  */
-export async function collectTokenCandidates(baseDir: string = ROOT): Promise<TokenCandidate[]> {
+export async function collectTokenCandidates(
+  baseDir: string = ROOT,
+  thread = codexThread(),
+): Promise<TokenCandidate[]> {
   const sources: Array<[string, string]> = [
     ['observability', join(baseDir, 'reports', 'stack-live-observability-latest.json')],
     ['session-current', join(baseDir, '.session', 'session-current.json')],
@@ -329,7 +377,8 @@ export async function collectTokenCandidates(baseDir: string = ROOT): Promise<To
   ];
 
   const candidates: TokenCandidate[] = [];
-  for (const [source, file] of sources) {
+  // Stack snapshots are shared across tools and cannot establish a Codex thread's usage.
+  for (const [source, file] of thread ? [] : sources) {
     try {
       if (!existsSync(file)) continue;
       candidates.push({
@@ -346,19 +395,26 @@ export async function collectTokenCandidates(baseDir: string = ROOT): Promise<To
     const { default: Database } = await import('better-sqlite3');
     const db = new Database(join(baseDir, '.runtime', 'gentle-vanguard.db'), { readonly: true });
     try {
-      candidates.push({ source: 'nexus', metrics: readSessionTokens(db, resolveSessionId()) });
+      candidates.push({
+        source: 'nexus',
+        metrics: thread ? readCodexTokens(db, thread) : readSessionTokens(db, resolveSessionId()),
+      });
     } finally {
       db.close();
     }
-  } catch {}
+  } catch (error) {
+    if (thread) throw error;
+    // Legacy sessions can operate on their file snapshots without Nexus.
+  }
 
   return candidates;
 }
 
 export async function getTokenSnapshot(
   baseDir: string = ROOT,
+  thread = codexThread(),
 ): Promise<{ metrics: TokenMetrics; candidates: TokenCandidate[] }> {
-  const candidates = await collectTokenCandidates(baseDir);
+  const candidates = await collectTokenCandidates(baseDir, thread);
   return { metrics: pickMostComplete(candidates.map((c) => c.metrics)), candidates };
 }
 
@@ -451,6 +507,8 @@ interface AlertActions {
 }
 
 async function sendAlert(
+  sessionId: string,
+  thread: string | null,
   level: string,
   tokens: TokenMetrics,
   actions: AlertActions,
@@ -472,6 +530,7 @@ async function sendAlert(
   const message = `
 ╔══════════════════════════════════════════════════════════════════════════╗
 ║ ${emoji} TOKEN SPIKE GUARD ALERT: ${level.toUpperCase().padEnd(52)} ║
+║ Session: ${sessionId}
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ Tokens Used:      ${tokens.total.toLocaleString().padStart(12)} / ${(Math.max(...Object.values(CONFIG.thresholds)) || 15000000).toLocaleString().padStart(12)}  ║
 ║ Burn Rate:        ${(burnRate > 0 ? `+${burnRate.toFixed(0)}/min` : 'N/A').padStart(12)}                           ║
@@ -495,6 +554,7 @@ ${actionsToString(actions)}
           ? 'critical'
           : 'warning',
     category: 'token-spike',
+    sessionId,
     message: `Token spike ${level}: ${tokens.total.toLocaleString()} tokens en la sesión (burn ${burnRate.toFixed(0)}/min)`,
     details:
       Object.entries(actions)
@@ -502,8 +562,8 @@ ${actionsToString(actions)}
         .map(([k]) => k)
         .join(', ') || undefined,
     recommendation: 'Cerrar o compactar la sesión para liberar presupuesto de contexto.',
-    metrics: { level, total: tokens.total, burnRate, projection },
-    dedupeKey: level,
+    metrics: { sessionId, level, total: tokens.total, burnRate, projection },
+    dedupeKey: `${sessionId}:${level}`,
     dedupeTtlMs: 0,
   });
 
@@ -513,12 +573,18 @@ ${actionsToString(actions)}
       appendFileSync(join(LOG_DIR, 'alerts.log'), message, 'utf-8');
     } else if (channel === 'dashboard') {
       // Guardar para dashboard
-      const dashboardPath = join(ROOT, '.session', 'alerts', 'token-guard.json');
+      const dashboardPath = join(
+        ROOT,
+        '.session',
+        'alerts',
+        thread ? `token-guard-${thread}.json` : 'token-guard.json',
+      );
       mkdirSync(join(ROOT, '.session', 'alerts'), { recursive: true });
       writeFileSync(
         dashboardPath,
         JSON.stringify(
           {
+            sessionId,
             level,
             tokens,
             actions,
@@ -549,13 +615,9 @@ function actionsToString(actions: AlertActions): string {
 
 // ─── Main Guard Logic ─────────────────────────────────────────────────────────────
 /** Loop de monitoreo exportado (daemon GB-20261105-c). Corre hasta kill. */
-export async function runGuardLoop(): Promise<void> {
-  log('INFO', 'Token Spike Guard v2.0.0 starting...');
-
-  const state = loadState();
-  // El id de sesion real (env -> archivos de sesion). Sin esto, el estado
-  // queda en 'unknown' y el guard mide la sesion mas reciente a ciegas.
-  state.sessionId = resolveSessionId() ?? state.sessionId;
+function makeGuardTick(thread: string | null) {
+  const state = loadState(thread);
+  state.sessionId = thread ?? resolveSessionId() ?? state.sessionId;
   let lastMetrics: TokenMetrics | null = null;
   let lastTime = Date.now();
 
@@ -567,7 +629,7 @@ export async function runGuardLoop(): Promise<void> {
     if (inFlight) return;
     inFlight = true;
     try {
-      const { metrics, candidates } = await getTokenSnapshot();
+      const { metrics, candidates } = await getTokenSnapshot(ROOT, thread);
       const now = Date.now();
       const timeDelta = (now - lastTime) / 1000;
 
@@ -605,41 +667,20 @@ export async function runGuardLoop(): Promise<void> {
       }
 
       // Determinar nivel de alerta
-      let alertLevel: string | null = null;
-      let actions: AlertActions = {};
-
-      if (metrics.total >= CONFIG.thresholds.emergency120M) {
-        alertLevel = 'emergency120M';
-        actions = CONFIG.actions.emergency120M;
-      } else if (metrics.total >= CONFIG.thresholds.critical60M) {
-        alertLevel = 'critical60M';
-        actions = CONFIG.actions.critical60M;
-      } else if (metrics.total >= CONFIG.thresholds.hard8M) {
-        alertLevel = 'hard8M';
-        actions = CONFIG.actions.hard8M;
-      } else if (metrics.total >= CONFIG.thresholds.soft4M) {
-        alertLevel = 'soft4M';
-        actions = CONFIG.actions.soft4M;
-      } else if (metrics.total >= CONFIG.thresholds.warning3M) {
-        alertLevel = 'warning3M';
-        actions = CONFIG.actions.warning3M;
-      } else if (metrics.total >= CONFIG.thresholds.warning1M) {
-        alertLevel = 'warning1M';
-        actions = CONFIG.actions.warning1M;
-      } else if (metrics.total >= CONFIG.thresholds.warning500k) {
-        alertLevel = 'warning500k';
-        actions = CONFIG.actions.warning500k;
-      }
+      const alertLevel = levelFor(metrics.total);
 
       // Solo alertar si cambió el nivel (evitar spam)
       if (alertLevel && alertLevel !== state.lastAlertLevel) {
+        const actions: AlertActions = CONFIG.actions[alertLevel];
         // La transicion se registra ANTES de las acciones lentas: mientras el
         // checkpoint corre 30s no debe re-dispararse en cada tick.
         state.lastAlertLevel = alertLevel;
         state.lastAlertTime = now;
-        saveState(state);
+        saveState(state, thread);
 
         await sendAlert(
+          state.sessionId,
+          thread,
           alertLevel,
           metrics,
           actions,
@@ -662,7 +703,7 @@ export async function runGuardLoop(): Promise<void> {
         );
       }
 
-      saveState(state);
+      saveState(state, thread);
       lastMetrics = metrics;
       lastTime = now;
     } catch (err) {
@@ -672,9 +713,40 @@ export async function runGuardLoop(): Promise<void> {
     }
   };
 
-  // Ejecutar inmediatamente y luego cada 10s
-  await guardLoop();
-  setInterval(guardLoop, CONFIG.monitorInterval);
+  return guardLoop;
+}
+
+export function activeThreads(dir: string, now = Date.now()): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter(
+    (id) =>
+      codexThread({ CODEX_THREAD_ID: id }) === id &&
+      now - (statSync(join(dir, id), { throwIfNoEntry: false })?.mtimeMs ?? 0) < 300_000,
+  );
+}
+
+export async function runGuardLoop(shared = false): Promise<void> {
+  const primary = makeGuardTick(shared ? null : codexThread());
+  const monitors = new Map<string, ReturnType<typeof makeGuardTick>>();
+  const poll = async () => {
+    const tasks = [primary()];
+    if (shared) {
+      // One pidfile per workspace. The launching shell cannot own all later threads.
+      const active = new Set(activeThreads(threads));
+      for (const id of monitors.keys()) if (!active.has(id)) monitors.delete(id);
+      for (const id of active) {
+        const tick = monitors.get(id) ?? makeGuardTick(id);
+        monitors.set(id, tick);
+        tasks.push(tick());
+      }
+    }
+    await Promise.all(tasks);
+  };
+  await poll();
+  setInterval(
+    () => void poll().catch((error) => log('ERROR', String(error))),
+    CONFIG.monitorInterval,
+  );
 
   log('INFO', `Guard monitoring every ${CONFIG.monitorInterval / 1000}s. Press Ctrl+C to stop.`);
 }
@@ -690,13 +762,16 @@ async function main(): Promise<void> {
     log('INFO', 'Starting monitor mode...');
     await runGuardLoop();
   } else if (args.includes('--status')) {
-    const state = loadState();
+    const thread = codexThread();
+    const state = loadState(thread);
     const metrics = await getCurrentTokens();
 
     console.log('\n╔════════════════════════════════════════════════════════════════╗');
     console.log('║           TOKEN SPIKE GUARD STATUS v2.0.0                       ║');
     console.log('╚════════════════════════════════════════════════════════════════╝');
-    console.log(`Session ID:         ${resolveSessionId() ?? state.sessionId}`);
+    console.log(`Session ID:         ${thread ?? resolveSessionId() ?? state.sessionId}`);
+    if (thread)
+      console.log(`Entrada en caché: ${metrics.cacheRead} · Costo facturado no disponible`);
     console.log(
       `Runtime:            ${((Date.now() - state.startTime) / 1000 / 60).toFixed(1)} minutes`,
     );
@@ -737,8 +812,8 @@ async function main(): Promise<void> {
     console.log('  3M:      + Suggest new session');
     console.log('  4M:      + Create checkpoint');
     console.log('  8M:      + Warn user');
-    console.log('  12M:     + Kill switch armed');
-    console.log('  15M:     + Emergency exit');
+    console.log('  60M:     Critical');
+    console.log('  120M:    Emergency');
   }
 }
 

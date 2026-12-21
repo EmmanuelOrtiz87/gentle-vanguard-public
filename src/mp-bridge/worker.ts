@@ -39,6 +39,7 @@
 import { StandardWebhooks } from '../webhooks/standard-webhooks.js';
 import { pathToFileURL } from 'url';
 import { signedPaymentId } from './payment-signature.js';
+import { recordRisk, riskEvents } from './finance-events.js';
 import catalog from './catalog.json';
 import { download, proof } from './delivery.js';
 import { pesoQuote, sameQuote, settlement, type Quote } from './bcra.js';
@@ -576,6 +577,8 @@ async function handleWebhook(req: Request, env: Env): Promise<Response> {
   if (!payment || String(payment.id) !== paymentId) return error('No se pudo verificar el pago', 502);
 
   const status = String(payment.status || '');
+  const review = await recordRisk(env, paymentId, payment);
+  if (review) return review;
   const sale = {
     paymentId,
     status,
@@ -588,6 +591,25 @@ async function handleWebhook(req: Request, env: Env): Promise<Response> {
     dateApproved: payment.date_approved || null,
   };
 
+  if (status === 'refunded') {
+    // Solo el pago consultado al proveedor confirma la devolución. No reutilizar la
+    // clave de aprobación: una escritura tardía en KV podría revertir la baja.
+    const amount = payment.transaction_amount;
+    if (
+      typeof amount !== 'number' ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      payment.transaction_amount_refunded !== amount
+    ) {
+      return error('Importe de devolución total sin confirmar', 503);
+    }
+    if (!env.SALES_KV) return error('Cola del Portal no disponible', 503);
+    await env.SALES_KV.put(
+      'consumer:portal:!refund:' + paymentId,
+      JSON.stringify({ ...sale, queuedAt: new Date().toISOString() }),
+    );
+    return json({ ok: true, status, paymentId });
+  }
   if (status === 'approved') {
     const reference = String(sale.externalReference ?? '');
     if (/^gv_[a-z-]+_[a-z0-9-]+_\d+_ars[a-f0-9]{16}$/.test(reference)) {
@@ -680,6 +702,9 @@ export default {
       }
       if (url.pathname === '/api/mp/webhook' && req.method === 'POST') {
         return await handleWebhook(req, env);
+      }
+      if (url.pathname === '/api/mp/finance/events' && req.method === 'GET') {
+        return await riskEvents(req, env);
       }
       if (url.pathname === '/api/mp/sales/pending' && req.method === 'GET') {
         return await handleSalesPending(req, env);

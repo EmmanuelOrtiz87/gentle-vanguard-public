@@ -1,8 +1,10 @@
 # Academy Landing (pública)
 
-Landing de marketing **estática y autocontenida** para tráfico externo. Es la puerta de entrada
-comercial de Academy fuera de la app: portada de aprendizaje, catálogo paginado con portadas,
-precio y alcance por ficha, acompañamiento y contacto revisable por WhatsApp/correo.
+Landing comercial estática y autocontenida de GentleVanguard Academy (`/academy/`). Expone la
+portada de aprendizaje, el catálogo paginado con portadas, precios y alcance por ficha,
+acompañamiento y contacto revisable por WhatsApp o correo.
+
+![Portada Open Graph de GentleVanguard Academy](og-cover.png)
 
 
 Compará el precio y el alcance de un curso y prepará una consulta sobre la propuesta.
@@ -42,8 +44,8 @@ node scripts/build-landing.mjs
 ```
 
 El script lee los manifests de `data/ebooks/`, `data/toolkits/` y `data/courses/` y genera el HTML
-con el catálogo embebido + copia los covers SVG de los productos destacados a `covers/`. **Regenerar
-después de agregar productos.**
+con el catálogo embebido + copia los covers SVG de los productos destacados a `covers/`. Regenerar
+después de agregar productos y validar con `npm run academy:artifacts`.
 
 ## Captura de leads y contacto (self-contained)
 
@@ -80,22 +82,42 @@ externas (CRM, checkout, agregadores). Se regenera con el script.
 
 ## SEO
 
-La landing incluye Open Graph (og:title/description/image), Twitter Card, JSON-LD
-(EducationalOrganization), `og-cover.svg` (1200×630 con marca GV), `sitemap.xml` y `robots.txt`. La
-URL del sitemap se configura con la variable de entorno `ACADEMY_LANDING_URL` al regenerar (default:
-GitHub Pages).
+La landing incluye Open Graph (`og:title`/`og:description`/`og:image`), Twitter Card, JSON-LD
+(`EducationalOrganization`), `covers/og-cover.svg` (más `og-cover.png` y `og-cover.webp` en la raíz,
+1200×630 con marca GV), `sitemap.xml` y `robots.txt`. La URL del sitemap se configura con
+`ACADEMY_LANDING_URL` al regenerar (por defecto GitHub Pages).
 
 ## Deploy a GitHub Pages
 
 Academy se publica junto con la web corporativa mediante el proceso manual del sitio unificado. El catálogo público es una exportación estática. Los cambios del stack requieren una nueva preparación, validación y publicación.
 
-## Estructura
+## Estructura y pruebas
 
-| Archivo                                    | Qué es                                                        |
-| :----------------------------------------- | :------------------------------------------------------------ |
-| `index.html`                               | Landing generada (NO editar a mano — regenerar con el script) |
-| `covers/*.svg`                             | Portadas de los productos destacados (copiadas por el script) |
-| `../academy-web/scripts/build-landing.mjs` | Script generador (fuente de verdad del template)              |
+| Archivo | Responsabilidad |
+| --- | --- |
+| `index.html` | Landing generada (no editar a mano; regenerar desde `academy-web`) |
+| `academy.js` / `academy.css` / `experience.js` / `offers.css` | Comportamiento de portada, experiencia interactiva y bloques comerciales |
+| `catalog.js` / `catalog.css` / `catalog.json` | Catálogo paginado, filtros y export JSON machine-readable |
+| `covers/*.svg` | Portadas SVG de productos y `covers/og-cover.svg` |
+| `../academy-web/scripts/build-landing.mjs` | Script generador (fuente de verdad del template) |
+| `scripts/` | Suites y utilidades de verificación local |
+
+```bash
+cd apps/academy-landing
+npm run typecheck
+npm run test:smoke
+```
+
+Desde la raíz del stack: `npm run web:catalog:verify`, `npm run web:chrome:verify`,
+`npm run web:academy:parity` y `npm run web:gate`.
+
+## Troubleshooting
+
+| Síntoma | Solución |
+| --- | --- |
+| Producto nuevo no aparece en la landing | Regenerar con `node scripts/build-landing.mjs` desde `apps/academy-web` y repetir `npm run web:academy:parity`. |
+| Falla la venta directa en una ficha | Comprobar que clave y precio USD coincidan exactamente con `src/mp-bridge/catalog.json`. |
+| Material de charla visible antes de tiempo | Confirmar `"talkResourcesEnabled": false` en `config/academy-landing.json` y volver a preparar la publicación. |
 
 
 ## Catálogo · refinamiento del 18-10-2026
