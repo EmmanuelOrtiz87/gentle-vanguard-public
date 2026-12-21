@@ -54,6 +54,12 @@ The workflow publishes `build/`, example configuration, selected `docs/`, demos,
 license, changelog, bootstrap/setup files and `README-PUBLIC.md`. The sync script is the source of
 truth for the exact allowlist; update it when adding a new public component.
 
+The portal mail checks, product suites, sibling repository hooks and app mirrors depend on private
+applications or owner-specific repositories. The exporter and the installer exclude their modules,
+tests and npm commands. Keep the reviewed monitor catalog in `config/upstream-watch.public.json`.
+Distribution copies it to `config/upstream-watch.json`. Review the URLs, names and instructions
+before changing that catalog. Private file paths and internal notes stay in the local configuration.
+
 The source snapshot includes `packages/shared` and exactly four editorial dependencies under
 `packages/gv-shorts-core/src`: `providers/whisper-api.ts`, `providers/subtitles.ts`, `types.ts`, and
 `types/whisper-node.d.ts`. The owner approved this source closure on 2026-11-24 so that
@@ -340,3 +346,20 @@ agregues el stack como remoto a los repos que compartís.
 5. Repetí la comparación. Revisá los cambios salientes y la visibilidad privada del destino antes
    del push manual a cada repo. El comando no publica ni concede permisos. Compartí únicamente el
    proyecto que corresponda, sin credenciales ni perfiles.
+
+### Sincronización automática de las tres apps
+
+En la copia principal del titular, los hooks post-commit y post-merge de Lefthook ejecutan
+`src/ops/private-apps-sync.ts` al confirmar en main o develop. El origen es el stack privado. El
+punto de control de cada aplicación vive en `refs/gv-sync/gv-*`. Las copias independientes deben
+estar limpias en main, con develop integrada. El flujo revisa la identidad privada en GitHub, los
+destinos de lectura y escritura, los cambios independientes y las posibles credenciales. Publica
+main y develop de cada app en una operación Git atómica, sin forzar. Las etiquetas y los
+instaladores se publican por versión. Kairós y los proyectos de clientes quedan aparte.
+
+Si aparece «Pendiente», el commit del stack se conserva. Revisá las diferencias con
+`npm run apps:private`, conciliá los cambios del repo hermano y usá `npm run apps:sync`. La
+siguiente confirmación también reintenta los cambios pendientes. Para pausar, ejecutá
+`git config --local gv.autosync false`. Para reanudar, usá `git config --local gv.autosync true`. En
+un clon nuevo, verificá primero los árboles y fijá cada referencia de control al commit comprobado.
+El flujo manual anterior sigue disponible con los hooks en pausa.

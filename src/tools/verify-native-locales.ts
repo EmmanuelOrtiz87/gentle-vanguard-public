@@ -11,6 +11,7 @@ const inventory=JSON.parse(readFileSync('.runtime/qa-native-design/report.json',
 const browser=await chromium.launch();const results=[];
 try {
  for(const app of inventory.results) {
+  if(app.unavailable){results.push({app:app.app,unavailable:app.unavailable,locales:[]});continue;}
   const locales=[];
   for(const locale of ['es','en','pt']) {
    const context=await browser.newContext({reducedMotion:'reduce'});

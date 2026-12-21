@@ -1,6 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { PUBLIC_EDITORIAL_SOURCES, PUBLIC_EXCLUDED_SOURCE_PATHS } from '../installer/payload.js';
+import {
+  finalizePublicRuntime,
+  PUBLIC_EDITORIAL_SOURCES,
+  PUBLIC_EXCLUDED_SOURCE_PATHS,
+} from '../installer/payload.js';
 
 /** Owner-approved source closure for src/orchestration/editorial-audio.ts. */
 export function syncPublicEditorialSources(privateRepo: string, targetDir: string): void {
@@ -17,7 +21,8 @@ export function syncPublicEditorialSources(privateRepo: string, targetDir: strin
   }
 }
 
-export function removePrivatePublicSources(targetDir: string): void {
+export function removePrivatePublicSources(targetDir: string, privateRepo = targetDir): void {
+  finalizePublicRuntime(privateRepo, targetDir);
   for (const relativePath of PUBLIC_EXCLUDED_SOURCE_PATHS) {
     const absolutePath = join(targetDir, relativePath);
     if (existsSync(absolutePath)) rmSync(absolutePath, { recursive: true, force: true });

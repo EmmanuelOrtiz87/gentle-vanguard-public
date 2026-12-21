@@ -573,6 +573,46 @@ function classifyAppServer(cmdline: string): DaemonClass | null {
   };
 }
 
+// Voicebox is owned by a running Voice Studio API, never by its command line alone.
+// Windows venv can add a second Python process with the same backend arguments.
+function voiceboxChild(info: ProcessInfo, snap: ProcessSnapshot): DaemonClass | null {
+  if (info.name.toLowerCase() !== 'python.exe' || !info.cmdline.includes('backend.server'))
+    return null;
+  const normalize = (s: string) => s.replace(/"/g, '').replace(/\\/g, '/');
+  const runtime = normalize(join(RUNTIME_DIR, 'voicebox-runtime'));
+  const launcher = runtime + '/fast-073/env/Scripts/python.exe';
+  const liveParent = (p: ProcessInfo) =>
+    snap.repoProcesses.find(
+      (x) =>
+        x.pid === p.ppid &&
+        snap.livePids.has(x.pid) &&
+        Date.parse(x.created) <= Date.parse(p.created),
+    );
+  const parent = liveParent(info);
+  if (!parent) return null;
+  const wrapped = parent.name.toLowerCase() === 'python.exe';
+  const api = wrapped ? liveParent(parent) : parent;
+  if (
+    !api ||
+    api.name.toLowerCase() !== 'node.exe' ||
+    !normalize(api.cmdline).endsWith(
+      ' --import tsx ' + normalize(resolve(RUNTIME_DIR, '../apps/voice-studio/server/server.ts')),
+    )
+  )
+    return null;
+  const cls = classifyAppServer(api.cmdline);
+  if (cls?.id !== 'app-server:voice-studio:api') return null;
+  const args =
+    ' -E -s -m backend.server --parent-pid ' +
+    api.pid +
+    ' --host 127.0.0.1 --port 17493 --data-dir ' +
+    runtime +
+    '/data';
+  if (normalize((wrapped ? parent : info).cmdline) !== launcher + args) return null;
+  if (wrapped && !normalize(info.cmdline).endsWith('/python.exe' + args)) return null;
+  return { ...cls, id: 'app-server:voice-studio:voicebox', label: 'Voice Studio local Voicebox' };
+}
+
 /** Known PID files (used for stale-file sweeps, not only per-class). */
 const KNOWN_PID_FILES = [
   ...new Set(DAEMON_CLASSES.filter((c) => c.pidFile).map((c) => c.pidFile!)),
@@ -867,7 +907,7 @@ export function analyzeProcesses(
     if (info.pid === selfPid) continue;
     if (info.name === 'chrome.exe') continue; // handled separately below
     if (LONG_RUN_ALLOWLIST.some((re) => re.test(info.cmdline))) continue;
-    const cls = classifyDaemon(info.cmdline, info.pid, snap.pidFiles);
+    const cls = classifyDaemon(info.cmdline, info.pid, snap.pidFiles) ?? voiceboxChild(info, snap);
     if (cls) {
       const list = daemons.get(cls.id) ?? [];
       list.push(info);
@@ -1075,8 +1115,14 @@ export function guardGitRepoConfig(
   root = resolve(process.cwd()),
   log: (m: string) => void = (m) => {
     try {
-      appendFileSync(GIT_GUARD_LOG, new Date().toISOString() + ' ' + m + String.fromCharCode(10), 'utf-8');
-    } catch { /* best-effort */ }
+      appendFileSync(
+        GIT_GUARD_LOG,
+        new Date().toISOString() + ' ' + m + String.fromCharCode(10),
+        'utf-8',
+      );
+    } catch {
+      /* best-effort */
+    }
   },
 ): { flipped: boolean } {
   const isBareRepository =

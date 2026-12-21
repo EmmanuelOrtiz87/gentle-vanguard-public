@@ -5,6 +5,13 @@ comercial de Academy fuera de la app: portada de aprendizaje, catálogo paginado
 precio y alcance por ficha, acompañamiento y contacto revisable por WhatsApp/correo.
 
 
+Compará el precio y el alcance de un curso y prepará una consulta sobre la propuesta.
+
+Al revisar el sitio en tema claro y oscuro, comprobá el contraste de los botones de contacto y
+del formulario. El recorrido local de `npm run qa:native-ui` revisa ambos temas sin enviar consultas.
+
+**[Encontrar una propuesta de formación](docs/uso.md)**
+
 ## Servir y publicar (sitio unificado)
 
 Publicada en https://gentlevanguard.github.io/academy/. La raíz del host es la web corporativa.

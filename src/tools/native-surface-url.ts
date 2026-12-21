@@ -1,3 +1,14 @@
+/** Command Center and the public site have separate entry points. Deck's port is a pairing service. */
+export function nativeWebNames(apps: ReadonlyArray<{ dir: string; scope: string }>) {
+  const names = new Set(['command-center', 'corporate-web']);
+  for (const app of apps) {
+    if (app.scope !== 'native' || app.dir === 'apps/gv-deck') continue;
+    if (!/^apps\/[a-z0-9-]+$/.test(app.dir)) throw Error('Ruta nativa inválida: ' + app.dir);
+    names.add(app.dir.slice(5));
+  }
+  return [...names].sort();
+}
+
 /** The public site's lifecycle belongs to academy-landing, including its root. */
 export function surfaceUrl(
   surface: string,

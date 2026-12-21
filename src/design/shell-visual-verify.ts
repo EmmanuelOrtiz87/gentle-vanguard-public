@@ -13,6 +13,7 @@
  * Uso:      npm run shell:verify
  * Exit 0 = todas las apps homologadas · Exit 1 = algún FAIL (detalle en tabla).
  */
+import { nativeWebNames, surfaceUrl } from '../tools/native-surface-url.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
@@ -22,31 +23,14 @@ interface AppTarget {
   url: string;
   /**
    * full-contract: usa el shell GV compartido (topbar + wordmark + dropdown idioma).
-   * keys-only: topbar custom (Tailwind/propio) — solo comparte claves gv-cc-*;
-   * se verifica que carga y tiene control de idioma en algún lugar.
+   * waiver: catálogo, landing de Academy y overlay externo.
    */
-  contract: 'full' | 'keys-only' | 'waiver';
+  contract: 'full' | 'waiver';
 }
 
-interface RegistryApp {
-  id: string;
-  url: string;
-  ports: number[];
-  scope: string;
-}
-
-// Fuente de verdad de puertos: config/apps.registry.json (registro único).
-// Antes los puertos estaban hardcodeados acá y se desalinearon dos veces
-// (academy-landing :4174 vs :4188, command-center :8092 vs runtime) — el gate
-// fallaba en falso. Si una app cambia de puerto, se cambia en el registro.
-function registryUrl(id: string): string {
-  const reg = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, '../../config/apps.registry.json'), 'utf8'),
-  ) as { apps: RegistryApp[] };
-  const app = reg.apps.find((a) => a.id === id);
-  if (!app) throw new Error(`app '${id}' sin entrada en config/apps.registry.json`);
-  return app.url;
-}
+const registry = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, '../../config/apps.registry.json'), 'utf8'),
+) as { apps: Array<{ dir: string; url: string; scope: string }> };
 
 // command-center no está en el registro (es el centro mismo): resuelve su puerto
 // igual que apps/command-center/start.ts — .runtime/command-center-ports.json
@@ -54,7 +38,10 @@ function registryUrl(id: string): string {
 function commandCenterUrl(): string {
   try {
     const ports = JSON.parse(
-      readFileSync(resolve(import.meta.dirname, '../../.runtime/command-center-ports.json'), 'utf8'),
+      readFileSync(
+        resolve(import.meta.dirname, '../../.runtime/command-center-ports.json'),
+        'utf8',
+      ),
     ) as { ccPort?: number };
     if (ports.ccPort) return `http://127.0.0.1:${ports.ccPort}`;
   } catch {
@@ -63,22 +50,13 @@ function commandCenterUrl(): string {
   return 'http://127.0.0.1:8090';
 }
 
-// alexandria quedó fuera (deprecada y borrada, decisión owner 2026-11-25;
-// el gate la seguía pidiendo y fallaba en falso).
-const APPS: AppTarget[] = [
-  { name: 'academy-web', url: registryUrl('academy'), contract: 'full' },
-  // Public conversion surface: its explicit DESIGN-WAIVER permits a custom
-  // landing structure while retaining canonical tokens, fonts and brand assets.
-  { name: 'academy-landing', url: registryUrl('academy-landing'), contract: 'waiver' },
-  { name: 'content-cms', url: registryUrl('cms'), contract: 'full' },
-  { name: 'academy-crm', url: registryUrl('academy-crm'), contract: 'full' },
-  { name: 'archify', url: registryUrl('archify'), contract: 'full' },
-  { name: 'web-dashboard', url: registryUrl('dashboard'), contract: 'keys-only' },
-  { name: 'gv-analytics', url: registryUrl('analytics'), contract: 'keys-only' },
-  { name: 'prompt-studio', url: registryUrl('prompts'), contract: 'full' },
-  { name: 'design-hub', url: registryUrl('design-hub'), contract: 'full' },
-  { name: 'command-center', url: commandCenterUrl(), contract: 'full' },
-];
+const APPS: AppTarget[] = nativeWebNames(registry.apps).map((name) => ({
+  name,
+  url: name === 'command-center' ? commandCenterUrl() : surfaceUrl(name, registry.apps),
+  contract: ['academy-landing', 'design-gallery', 'vanguard-connect'].includes(name)
+    ? 'waiver'
+    : 'full',
+}));
 
 const PROBE_FULL = `(() => {
   const wm = document.querySelector('.gv-brand-wordmark, .gv-wordmark, .gv-brand .name');
@@ -91,6 +69,7 @@ const PROBE_FULL = `(() => {
   const hasSvgIcon = langBtn ? !!langBtn.querySelector('svg') : false;
   return JSON.stringify({
     topbar: !!topbar,
+    identity: wm?.textContent.trim() === 'GentleVanguard' && document.querySelector('.gv-brand-logo')?.getBoundingClientRect().width === 32,
     wordmark: wmCs ? wmCs.color : 'NO-EL',
     spanGradient: spanCs ? (spanCs.backgroundImage !== 'none' && spanCs.backgroundImage.includes('gradient')) : false,
     langFontSize: langCs ? langCs.fontSize : 'NO-BTN',
@@ -98,29 +77,17 @@ const PROBE_FULL = `(() => {
   });
 })()`;
 
-const PROBE_KEYS = `(() => {
-  // keys-only: la app comparte claves gv-cc-* pero tiene topbar propio.
-  // Verificamos: página carga + algún control de idioma/tema presente.
-  const langish = document.querySelector('[class*=lang], [aria-label*=Idioma], [aria-label*=Language], [id*=lang]');
-  const themish = document.querySelector('[class*=theme], [aria-label*=tema], [aria-label*=theme], [id*=theme]');
-  return JSON.stringify({ loaded: document.readyState === 'complete' || document.readyState === 'interactive', langish: !!langish, themish: !!themish });
-})()`;
-
 interface ProbeFull {
   topbar: boolean;
+  identity: boolean;
   wordmark: string;
   spanGradient: boolean;
   langFontSize: string;
   langIcon: boolean;
 }
-interface ProbeKeys {
-  loaded: boolean;
-  langish: boolean;
-  themish: boolean;
-}
-
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 1000 },
+  { name: 'compact', width: 320, height: 780 },
   { name: 'mobile', width: 390, height: 844 },
 ] as const;
 const AUDIT_DIR = resolve(import.meta.dirname, '../../.runtime/visual-audit');
@@ -135,7 +102,8 @@ async function verifyPage(
   try {
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(app.url, { timeout: 15_000, waitUntil: 'domcontentloaded' });
+      const response = await page.goto(app.url, { timeout: 15_000, waitUntil: 'domcontentloaded' });
+      if (!response?.ok()) throw Error('HTTP ' + response?.status());
       await page
         .waitForSelector('.gv-topbar, .gv-theme-toggle, [class*=lang], [class*=theme]', {
           timeout: 5_000,
@@ -156,16 +124,14 @@ async function verifyPage(
         fullPage: false,
       });
       if (app.contract === 'waiver') continue;
-      if (app.contract === 'keys-only') {
-        const probe = JSON.parse(await page.evaluate(PROBE_KEYS)) as ProbeKeys;
-        if (!probe.loaded) failures.push(`${viewport.name}-carga`);
-        if (!probe.langish && !probe.themish) failures.push(`${viewport.name}-control-idioma-o-tema`);
-        continue;
-      }
       const probe = JSON.parse(await page.evaluate(PROBE_FULL)) as ProbeFull;
       const checks = [
         { k: 'topbar', ok: probe.topbar },
-        { k: 'wordmark-blanco', ok: probe.wordmark.startsWith('rgb(') && !probe.wordmark.includes('rgba(0, 0, 0, 0)') },
+        { k: 'identidad', ok: probe.identity },
+        {
+          k: 'wordmark-visible',
+          ok: probe.wordmark.startsWith('rgb(') && !probe.wordmark.includes('rgba(0, 0, 0, 0)'),
+        },
         { k: 'vanguard-gradiente', ok: probe.spanGradient },
         { k: 'idioma-13px', ok: probe.langFontSize === '13px' },
         { k: 'icono-idioma', ok: probe.langIcon },
@@ -174,7 +140,7 @@ async function verifyPage(
     }
     return {
       pass: failures.length === 0,
-      detail: failures.length ? `FAIL: ${failures.join(', ')}` : 'ok (desktop + mobile)',
+      detail: failures.length ? `FAIL: ${failures.join(', ')}` : 'ok (1440, 390, 320)',
     };
   } catch (e) {
     return { pass: false, detail: `no accesible: ${String(e).slice(0, 90)}` };
@@ -192,17 +158,21 @@ async function main(): Promise<void> {
     // while the other surfaces are already ready. Keep a small bounded batch
     // so Chromium remains stable and the full audit fits CI/runner limits.
     for (let i = 0; i < APPS.length; i += 3) {
-      const batch = await Promise.all(APPS.slice(i, i + 3).map(async (app) => ({
-        name: app.name,
-        ...(await verifyPage(browser, app)),
-      })));
+      const batch = await Promise.all(
+        APPS.slice(i, i + 3).map(async (app) => ({
+          name: app.name,
+          ...(await verifyPage(browser, app)),
+        })),
+      );
       for (const r of batch) {
         results.push(r);
         console.log(`${r.pass ? '✅' : '❌'} ${r.name.padEnd(16)} ${r.detail}`);
       }
     }
     const failed = results.filter((r) => !r.pass);
-    console.log(`\n${results.length - failed.length}/${results.length} apps homologadas en vivo.`);
+    console.log(
+      `\n${results.length - failed.length}/${results.length} superficies dentro de su contrato (incluye excepciones).`,
+    );
     if (failed.length) {
       console.error('\nApps con fallos: ' + failed.map((f) => f.name).join(', '));
       process.exitCode = 1;

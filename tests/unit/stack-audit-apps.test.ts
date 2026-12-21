@@ -102,7 +102,7 @@ test('planAppAudits: el alias watch de una suite cubierta no crea una omisión',
   }
 });
 
-test('planAppAudits: descubre suites test:* seguras y explica las suites diferidas de Vanguard Connect', () => {
+test('planAppAudits: descubre suites test:* seguras y explica las suites diferidas de GV Connect', () => {
   const plans = planAppAudits(['vanguard-connect'], ['test']);
   const plan = plans[0];
   assert.deepEqual(

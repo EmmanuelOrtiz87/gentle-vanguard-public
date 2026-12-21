@@ -36,9 +36,9 @@ publica junto al ejecutable. Las aplicaciones privadas se distribuyen por separa
 - Actualización de consumidores antiguos de glob en el workspace y wpp-bot, con locks regenerados y
   compatibilidad de ExcelJS, archiver y caché comprobada. La auditoría no acepta excepciones de
   advisories.
-- Vanguard Connect privado: Chatwoot 4.20.3 / Rails 8.1.4.1, dependencias Ruby y frontend
-  corregidas, migración de esquema explícita, conservación de datos y rollback aislado verificados.
-  Imagen final sin vulnerabilidades detectadas por Trivy en la base consultada el 14/12/2026.
+- GV Connect privado: Chatwoot 4.20.3 / Rails 8.1.4.1, dependencias Ruby y frontend corregidas,
+  migración de esquema explícita, conservación de datos y rollback aislado verificados. Imagen final
+  sin vulnerabilidades detectadas por Trivy en la base consultada el 14/12/2026.
 
 ## [4.8.1] - 2026-12-14
 

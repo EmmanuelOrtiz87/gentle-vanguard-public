@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "chatwoot-published-release",
+      "label": "GV Connect · revisar esquema, extensiones y recuperación",
+      "urls": ["https://api.github.com/repos/chatwoot/chatwoot/releases/latest"],
+      "format": "github-release",
+      "review": "Comprobar las extensiones y el esquema en una réplica. Verificar sesión, mensajes, adjuntos y reversión antes de migrar el piloto."
+    },
+    {
+      "id": "voicebox-published-release",
+      "label": "GV Voice Studio · revisar API, paquetes y migraciones del motor",
+      "urls": ["https://api.github.com/repos/jamiepine/voicebox/releases/latest"],
+      "format": "github-release",
+      "review": "Probar ambos tamaños de Qwen y la transcripción en una copia. Si cambia la base de perfiles, ensayar la restauración antes de migrar."
+    },
+    {
+      "id": "macro-deck-published-release",
+      "label": "GV Deck · revisar compatibilidad de perfiles, acciones y clientes",
+      "urls": ["https://api.github.com/repos/Macro-Deck-App/Macro-Deck/releases/latest"],
+      "format": "github-release",
+      "review": "Abrir copias de perfiles y verificar las acciones y la conexión del cliente Android antes de distribuir instaladores."
+    },
+    {
+      "id": "gentle-ai",
+      "label": "Gentle-AI upstream (workflow source of truth)",
+      "urls": [
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/README.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/usage.md"
+      ]
+    },
+    {
+      "id": "gentle-ai-stable-contracts-v5.3.1",
+      "label": "Published Gentle-AI v5.3.1 contracts (provider 1.7.0; pinned; distinct from main)",
+      "urls": [
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/v5.3.1/docs/usage.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/v5.3.1/docs/review-integration.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/v5.3.1/docs/trigger-rules.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/v5.3.1/docs/agents.md"
+      ]
+    },
+    {
+      "id": "gentle-ai-main-contracts",
+      "label": "Gentle-AI main contract evolution (may be unreleased)",
+      "urls": [
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/review-integration.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/trigger-rules.md",
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/agents.md"
+      ]
+    },
+    {
+      "id": "gentle-ai-published-release",
+      "label": "Gentle AI · revisar contratos de revisión y compatibilidad con Windows",
+      "urls": ["https://api.github.com/repos/Gentleman-Programming/gentle-ai/releases/latest"],
+      "format": "github-release",
+      "review": "Contrastar los contratos publicados con la revisión fijada. Separar las novedades de la rama de desarrollo y comprobar que el proveedor siga siendo compatible."
+    },
+    {
+      "id": "codex-hooks",
+      "label": "Official Codex lifecycle hooks contract",
+      "urls": ["https://developers.openai.com/codex/hooks"]
+    },
+    {
+      "id": "mercadopago-mcp-oauth",
+      "label": "MercadoPago MCP OAuth discovery metadata",
+      "urls": ["https://mcp.mercadopago.com/.well-known/oauth-authorization-server/mcp"]
+    },
+    {
+      "id": "gentle-shell",
+      "label": "Gentle-Shell main evolution (may be unreleased)",
+      "urls": [
+        "https://raw.githubusercontent.com/Gentleman-Programming/gentle-shell/main/README.md"
+      ]
+    },
+    {
+      "id": "gentle-shell-published-release",
+      "label": "Gentle Shell · revisar integración y perfiles de sesión",
+      "urls": ["https://api.github.com/repos/Gentleman-Programming/gentle-shell/releases/latest"],
+      "format": "github-release"
+    },
+    {
+      "id": "rsc-harness",
+      "label": "RSC harness main evolution (may be unreleased; distinct from published release)",
+      "urls": ["https://raw.githubusercontent.com/ericrisco/rsc-harness/main/README.md"]
+    },
+    {
+      "id": "rsc-harness-published-release",
+      "label": "RSC · revisar diagnóstico, aislamiento y criterios de riesgo",
+      "urls": ["https://api.github.com/repos/ericrisco/rsc-harness/releases/latest"],
+      "format": "github-release",
+      "review": "Revisar los cambios de diagnóstico y aislamiento. Probar las rutas con espacios en Windows antes de adoptar cambios de ejecución."
+    },
+    {
+      "id": "engram-release",
+      "label": "Engram · comprobar memoria, herramientas MCP y continuidad de sesión",
+      "urls": ["https://api.github.com/repos/Gentleman-Programming/engram/releases/latest"],
+      "format": "github-release",
+      "review": "Comparar el binario y las herramientas MCP disponibles. Verificar búsqueda, lectura y actualización por ID antes de cambiar de perfil."
+    }
+  ]
+}

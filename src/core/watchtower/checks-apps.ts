@@ -10,6 +10,7 @@
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { runNpxTsxSync } from '../run-command.js';
+import { isOnDemand } from '../app-keepalive-policy.js';
 import { RUNTIME_DIR, ROOT, addResult, quiet } from './context.js';
 import { fileExists, readJson } from './helpers.js';
 import { log } from '../../utils/logger.js';
@@ -132,11 +133,38 @@ export async function checkAppsRegistry() {
   }
 
   if (!apps) {
+    if (isOnDemand('command-center', ROOT)) {
+      const live = await Promise.all(
+        ports.map((port) =>
+          fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) })
+            .then(() => true)
+            .catch(() => false),
+        ),
+      );
+      if (live.some(Boolean)) {
+        addResult(
+          'apps-registry',
+          'command-center API',
+          'FAIL',
+          'El panel responde pero no se pudo leer el catálogo.',
+          'inspect',
+        );
+        return;
+      }
+      addResult(
+        'apps-registry',
+        'command-center API',
+        'SKIP',
+        'Panel sin respuesta. Inicio manual con npm run cc:start.',
+        'ok',
+      );
+      return;
+    }
     addResult(
       'apps-registry',
       `command-center API (:${ports.join(', :')})`,
       'FAIL',
-      'No responde — CC es daemon persistente: npm run cc:start (PowerShell) o apps/command-center/start.sh (Git Bash)',
+      'No responde. Revisá Command Center con npm run cc:start.',
       'restart',
     );
     return;

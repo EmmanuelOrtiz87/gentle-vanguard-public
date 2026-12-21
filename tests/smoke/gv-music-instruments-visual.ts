@@ -2,8 +2,8 @@
  * gv-music-instruments-visual — validacion visual de la capa de instrumentos.
  *
  * Regresion del incidente 2026-10-29 (synth-card): una columna con contenido
- * creciente aplastaba a la copy a width 0. Este check mira, en los 3 anchos
- * canonicos (390/900/1440), que:
+ * creciente aplastaba a la copy a width 0. Este check mira, en cinco anchos
+ * (320/360/390/900/1440), que:
  *   1. no hay overflow horizontal,
  *   2. la copy del generador conserva ancho util,
  *   3. la fila de instrumentos existe con sus 6 chips y ninguno queda en 0px,
@@ -21,6 +21,8 @@ const auditDir = resolve(process.cwd(), ".runtime/visual-audit");
 mkdirSync(auditDir, { recursive: true });
 
 const VIEWPORTS = [
+  { name: "mobile-320", width: 320, height: 800 },
+  { name: "mobile-360", width: 360, height: 850 },
   { name: "mobile-390", width: 390, height: 844 },
   { name: "tablet-900", width: 900, height: 900 },
   { name: "desktop-1440", width: 1440, height: 1000 },
@@ -52,7 +54,13 @@ try {
         const copy = document.querySelector<HTMLElement>(".synth-copy");
         const row = document.querySelector<HTMLElement>(".synth-instruments");
         const chips = Array.from(document.querySelectorAll<HTMLElement>("[data-synth-instrument]"));
+        const card = document.querySelector(".synth-card")!.getBoundingClientRect();
+        const controls = Array.from(document.querySelectorAll(".synth-composer-mood-form :is(input, button)"));
         return {
+          formFits: controls.length === 2 && controls.every((control) => {
+            const rect = control.getBoundingClientRect();
+            return rect.left >= card.left - 1 && rect.right <= card.right + 1 && rect.width > 0;
+          }),
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
           copyWidth: copy?.getBoundingClientRect().width ?? 0,
@@ -65,6 +73,7 @@ try {
       if (layout.documentWidth > layout.viewportWidth + 1) {
         failures.push(`overflow (${layout.documentWidth} > ${layout.viewportWidth})`);
       }
+      if (!layout.formFits) failures.push("composer controls outside card or missing");
       if (layout.copyWidth < 120) {
         failures.push(`copy aplastada (${Math.round(layout.copyWidth)}px)`);
       }

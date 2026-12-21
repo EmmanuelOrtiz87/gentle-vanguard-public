@@ -7,7 +7,7 @@
 
 /* === Botones: píldora con gradiente y elevación (patrón corporate) === */
 .gv-btn { border-radius:var(--gv-radius-pill); font-weight:600; transition:transform var(--gv-duration-fast) var(--gv-ease-out-expo), box-shadow var(--gv-duration-fast), filter var(--gv-duration-fast), background var(--gv-duration-fast); }
-.gv-btn-primary, .gv-app-shell .gv-btn-primary { background:var(--gv-gradient); color:var(--gv-primary-ink) !important; box-shadow:var(--gv-elev-sm); }
+.gv-btn-primary, .gv-app-shell .gv-btn-primary { background:var(--gv-gradient); color:var(--gv-primary-ink); box-shadow:var(--gv-elev-sm); }
 .gv-btn-primary:hover { transform:translateY(-2px); box-shadow:var(--gv-elev-glow); }
 .gv-btn-primary:active { transform:translateY(0); }
 .gv-btn-ghost:hover { background:var(--gv-surface-raised); color:var(--gv-text); }
@@ -66,10 +66,10 @@ html:has(:focus-visible){scroll-behavior:auto}
 #academy-motion{position:absolute;right:0;bottom:8px;margin:0;background:transparent;border:0}
 #academy-motion:disabled{opacity:1}
 .academy-actions .gv-btn,.choice-card .btn-primary{min-height:48px}
-/* Keep the primary action identical in the catalog, the product dialog and checkout. */
+/* Keep foreground and background together when the shared action style takes precedence. */
 body :is(.gv-btn-primary,.btn-primary),
 body :is(.gv-btn-primary,.btn-primary):is(:hover,:active,:focus-visible){
-  background:var(--gv-gradient);color:var(--gv-primary-ink)!important;filter:none
+  background:var(--gv-gradient);color:var(--gv-primary-ink);filter:none
 }
 .catalog-intro,.catalog-shelf{max-width:1600px;margin:auto;background:var(--gv-bg-deep)}
 .catalog-intro{padding-block:42px 24px;align-items:center}

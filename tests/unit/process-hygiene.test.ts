@@ -55,6 +55,62 @@ function snap(
 
 const OPTS = { ...DEFAULT_OPTIONS };
 
+test('Voicebox stays attached only to a live Voice Studio API, including Windows venv', () => {
+  const api = proc(
+    100,
+    8,
+    'node --import tsx "' + join(REPO, 'apps/voice-studio/server/server.ts') + '"',
+    4,
+  );
+  const root = join(REPO, '.runtime/voicebox-runtime');
+  const args =
+    ' -E -s -m backend.server --parent-pid 100 --host 127.0.0.1 --port 17493 --data-dir ' +
+    join(root, 'data');
+  const launcher = proc(
+    101,
+    100,
+    join(root, 'fast-073/env/Scripts/python.exe') + args,
+    3,
+    'python.exe',
+  );
+  const worker = proc(102, 101, '"C:/Python/python.exe"' + args, 2, 'python.exe');
+  const live = [100, 101, 102];
+  const result = analyzeProcesses(snap([worker, launcher, api], live), OPTS);
+  assert.deepEqual(result.findings, []);
+  assert.ok(
+    result.keptHealthy.some(
+      (p) => p.pid === 101 && p.classId === 'app-server:voice-studio:voicebox',
+    ),
+  );
+  for (const snapshot of [
+    snap([launcher], [101]),
+    snap([api, launcher], [101]),
+    snap([api, { ...launcher, cmdline: launcher.cmdline.replace('pid 100', 'pid 999') }], live),
+    snap([api, { ...launcher, cmdline: launcher.cmdline.replace('127.0.0.1', '0.0.0.0') }], live),
+    snap([{ ...api, created: new Date().toISOString() }, launcher], live),
+  ]) {
+    assert.ok(
+      analyzeProcesses(snapshot, OPTS).findings.some(
+        (f) => f.pid === 101 && f.action === 'kill' && f.kind === 'hung-oneshot',
+      ),
+    );
+  }
+  const dup = proc(103, 100, launcher.cmdline, 1, 'python.exe');
+  const duplicates = analyzeProcesses(snap([api, launcher, dup], [...live, 103]), OPTS);
+  assert.deepEqual(
+    duplicates.findings.map((f) => [f.kind, f.action]),
+    [['duplicate-daemon', 'report']],
+  );
+});
+
+test('Connect keeps one on-demand Help server while active, without a persistent daemon registration', () => {
+  const script = join(REPO, 'apps', 'vanguard-connect', 'server', 'server.ts');
+  const help = proc(16174, 988, `node --import tsx "${script}" ${'a'.repeat(64)}`, 48);
+  const { findings, keptHealthy } = analyzeProcesses(snap([help], [help.pid]), OPTS);
+  assert.deepEqual(findings, []);
+  assert.equal(keptHealthy[0]?.classId, 'app-server:vanguard-connect:api');
+});
+
 test('Malabis operational server, demo proxy and demo upstream are kept independently', () => {
   const server = `"${join(REPO, 'apps', 'malabis-web', 'server', 'server.mjs')}"`;
   const proxy = `"${join(REPO, 'apps', 'malabis-web', 'tests', 'checkout-demo.mjs')}"`;
@@ -375,7 +431,9 @@ test('relative daemon paths are managed only by the current worktree pidfile own
   assert.ok(!repoProcesses.some((process) => process.pid === foreignPid));
   assert.ok(!findings.some((finding) => finding.pid === foreignPid));
   assert.ok(
-    keptHealthy.some((daemon) => daemon.classId === 'spike-guard-daemon' && daemon.pid === localPid),
+    keptHealthy.some(
+      (daemon) => daemon.classId === 'spike-guard-daemon' && daemon.pid === localPid,
+    ),
   );
 });
 
@@ -533,7 +591,12 @@ test('guardGitRepoConfig: repo normal no se toca', () => {
 test('servidor de app sin pidfile NO se marca como hung-oneshot', () => {
   // Medido: 11 servidores legitimos (alexandria, academy-portal, voice-studio,
   // design-gallery, ...) caian como `hung-oneshot` -> FAIL permanente del gate.
-  const api = proc(34084, 111, `"node.exe" --import tsx ${REPO}\\apps\\alexandria\\server\\index.ts`, 2.0);
+  const api = proc(
+    34084,
+    111,
+    `"node.exe" --import tsx ${REPO}\\apps\\alexandria\\server\\index.ts`,
+    2.0,
+  );
   const vite = proc(
     34748,
     112,
@@ -571,7 +634,10 @@ test('el servidor estatico se clasifica por app y puerto', () => {
   );
   const s = snap([a, b], [38764, 8212, 111]);
   const { findings, keptHealthy } = analyzeProcesses(s, OPTS);
-  assert.ok(!findings.some((f) => f.kind === 'hung-oneshot'), 'servidores estaticos no son one-shots');
+  assert.ok(
+    !findings.some((f) => f.kind === 'hung-oneshot'),
+    'servidores estaticos no son one-shots',
+  );
   assert.ok(
     keptHealthy.some((k) => k.classId === 'app-server:design-gallery:static:8097'),
     'el estatico de design-gallery se distingue por puerto',

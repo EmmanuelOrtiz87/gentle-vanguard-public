@@ -1,0 +1,675 @@
+/* GV native applications only. Leave editor canvases, commerce examples and customer brands alone. */
+:root {
+  --gv-interactions: 1;
+  --gv-action: var(--gv-purple-deep, #7c3aed);
+  --gv-focus: var(--gv-accent-text, #06b6d4);
+  --gv-control-edge: color-mix(in srgb, var(--gv-text) 46%, var(--gv-surface));
+  --gv-field-error: #ff909b;
+  --gv-hit: 40px;
+}
+:root[data-theme='light'] {
+  --gv-field-error: #ae213e;
+}
+@media (pointer: coarse), (max-width: 639px) {
+  :root {
+    --gv-hit: 44px;
+  }
+}
+
+/* A consistent keyboard target, even on custom links and listboxes. */
+html
+  body
+  :is(a, button, input, select, textarea, summary, [tabindex], [contenteditable]):focus-visible,
+html body .gv-native-language:focus-within {
+  outline: 2px solid var(--gv-focus);
+  outline-offset: 3px;
+  scroll-margin-block: 96px;
+}
+html body :is(button, [role='button'], input, textarea, select) {
+  accent-color: var(--gv-action);
+}
+html body :is(button, input, select, textarea):disabled,
+html body [role='button'][aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+html body button[aria-busy='true'] {
+  cursor: progress;
+}
+html body :is(button, a)[aria-busy='true'] {
+  opacity: 0.82;
+}
+
+html body .gv-topbar [hidden] {
+  display: none;
+}
+html[data-theme='dark'] .gv-topbar #themeToggle .theme-icon-dark,
+html[data-theme='light'] .gv-topbar #themeToggle .theme-icon-light {
+  display: none;
+}
+html[data-theme='dark'] .gv-topbar #themeToggle .theme-icon-light,
+html[data-theme='light'] .gv-topbar #themeToggle .theme-icon-dark {
+  display: inline-flex;
+}
+html body .gv-topbar :is(.btn-icon, .gv-theme-toggle):not([hidden], select) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+html body .gv-topbar .gv-brand-logo {
+  box-shadow: none;
+  background: transparent;
+}
+
+/* Keep inline controls, calendar cells and editor tools at their own density. */
+html
+  body
+  :is(
+    .gv-btn,
+    .btn,
+    .primary-button,
+    .secondary-button,
+    .button-primary,
+    .crm-btn,
+    .vs-btn,
+    .primary-action,
+    .dhk-btn
+  ):not(.btn-icon, .gv-btn-icon, .btn-sm, .small) {
+  box-sizing: border-box;
+  min-height: var(--gv-hit);
+  border-radius: var(--gv-radius-md);
+  font-family: var(--gv-font-body);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html
+  body
+  :is(
+    .gv-btn-primary,
+    .btn-primary,
+    [data-business] .btn:where(:not(.btn-ghost, .btn-active, .btn-danger)),
+    .btn.primary,
+    .primary-button,
+    .primary-action,
+    .crm-btn--primary,
+    .button-primary,
+    .vs-btn-primary,
+    .dhk-btn--primary,
+    button.primary
+  ):not(.danger, .destructive, [aria-pressed='true']) {
+  background: var(--gv-action);
+  border-color: transparent;
+  color: white;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 #ffffff29;
+}
+html
+  body
+  .gv-topbar
+  :is(.gv-icon-btn, .btn-icon, .gv-shell-menu, .gv-theme-toggle, .gv-lang-dropdown-toggle):not(
+    select
+  ) {
+  box-sizing: border-box;
+  min-width: var(--gv-hit);
+  min-height: var(--gv-hit);
+  border-radius: var(--gv-radius-md);
+  background-color: var(--gv-surface);
+  border: 1px solid var(--gv-border);
+  color: var(--gv-text);
+}
+html body .gv-topbar :is(.gv-theme-toggle, .gv-icon-btn, .btn-icon) svg {
+  width: 18px;
+  height: 18px;
+}
+html body .gv-topbar .gv-brand-logo {
+  flex-shrink: 0;
+}
+html body .gv-topbar-inner {
+  flex-wrap: wrap;
+}
+html body :is(.gv-lang-dropdown-menu, [role='menu']) :is(button, [role='menuitem']) {
+  min-height: var(--gv-hit);
+  text-align: start;
+}
+html
+  body
+  :is(
+    button[aria-pressed='true'],
+    [role='tab'][aria-selected='true'],
+    .gv-topbar button[aria-expanded='true']
+  ) {
+  box-shadow: inset 0 -2px var(--gv-focus);
+}
+@media (hover: hover) {
+  html
+    body
+    :is(
+      .gv-btn,
+      .btn,
+      .primary-button,
+      .secondary-button,
+      .gv-icon-btn,
+      .btn-icon,
+      button.primary,
+      .crm-btn,
+      .vs-btn,
+      .dhk-btn
+    ):enabled:hover {
+    box-shadow:
+      inset 0 0 0 1px var(--gv-focus),
+      inset 0 0 0 100vmax #80808014;
+  }
+}
+html
+  body
+  :is(
+    .gv-btn,
+    .btn,
+    .primary-button,
+    .secondary-button,
+    .gv-icon-btn,
+    .btn-icon,
+    button.primary,
+    .crm-btn,
+    .vs-btn,
+    .dhk-btn
+  ):enabled:active {
+  box-shadow: inset 0 0 0 100vmax #0002;
+}
+
+/* Keep icons, clear buttons and custom select arrows intact. */
+html
+  body
+  :is(form, dialog, [role='dialog'], .modal, .gv-form, .form-field, .dialog-field)
+  :is(
+    input:not([type]),
+    input[type='text'],
+    input[type='search'],
+    input[type='url'],
+    input[type='tel'],
+    input[type='password'],
+    input[type='email'],
+    input[type='number'],
+    input[type='date'],
+    input[type='time'],
+    input[type='datetime-local'],
+    select,
+    textarea
+  ):not([hidden], .sr-only) {
+  font-family: var(--gv-font-body);
+  color: var(--gv-text);
+  background-color: var(--gv-surface-raised);
+  border: 1px solid var(--gv-control-edge);
+  border-radius: var(--gv-radius-md);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--gv-hit);
+  padding-block: 8px;
+}
+html body :is(input, textarea)::placeholder {
+  color: var(--gv-text-secondary);
+  opacity: 0.84;
+}
+html body :is(form, dialog, .modal, [role='dialog']) :is(input, select, textarea):focus {
+  border-color: var(--gv-focus);
+}
+html
+  body
+  :is(form, dialog, .modal, [role='dialog'])
+  :is(input, select, textarea):is([aria-invalid='true'], :user-invalid) {
+  border-color: var(--gv-field-error);
+  box-shadow: inset 3px 0 var(--gv-field-error);
+}
+html
+  body
+  :is(
+    dialog,
+    .modal-card,
+    .action-dialog,
+    .crm-modal,
+    .ar-modal,
+    .gv-modal,
+    .censor-modal,
+    .dhk-modal,
+    .modal[role='dialog'],
+    .modal-overlay > .modal
+  ):not(:fullscreen) {
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 24px);
+  max-block-size: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+  overflow: auto;
+  background-color: var(--gv-surface);
+  color: var(--gv-text);
+  border: 1px solid var(--gv-border);
+  border-radius: var(--gv-radius-lg);
+  box-shadow: 0 18px 56px #050b1e3d;
+}
+dialog::backdrop {
+  background: rgb(5 10 22 / 0.58);
+}
+html body :is(.modal-actions, .dialog-actions, .form-actions, .modal-footer, .gv-modal-footer) {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+html body :is(.toast, .gv-toast, .ar-toast, .ps-toast, .app-toast, .sfx-toast):not(:empty) {
+  box-sizing: border-box;
+  max-width: min(480px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+  background-color: var(--gv-surface-raised);
+  color: var(--gv-text);
+  border: 1px solid var(--gv-border);
+  border-inline-start: 4px solid var(--gv-focus);
+  border-radius: var(--gv-radius-md);
+  box-shadow: 0 6px 24px #050b1e24;
+}
+html
+  body
+  :is(.toast, .gv-toast, .ar-toast, .ps-toast, .app-toast, .sfx-toast):is(
+    .error,
+    .err,
+    [data-kind='error'],
+    [data-tone='error'],
+    [role='alert']
+  ):not(:empty) {
+  border-inline-start-color: var(--gv-field-error);
+}
+html
+  body
+  :is(.toast, .gv-toast, .ar-toast, .ps-toast, .app-toast, .sfx-toast):is(
+    .success,
+    [data-kind='success'],
+    [data-tone='success']
+  ):not(:empty) {
+  border-inline-start-color: var(--gv-green);
+}
+@media (max-width: 639px) {
+  html body :is(form, dialog, [role='dialog'], .modal) :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  html body .gv-topbar .gv-topbar-inner {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  html body .gv-topbar .gv-brand {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    gap: 6px;
+  }
+  html body .gv-topbar .gv-shell-controls {
+    margin-inline-start: auto;
+    gap: 4px;
+  }
+  html body .gv-topbar .gv-shell-actions {
+    order: 2;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  html body .gv-topbar .gv-shell-menu {
+    margin-inline-start: 0;
+  }
+  html body .gv-topbar .gv-brand + .gv-shell-menu {
+    order: 1;
+  }
+  html body .gv-topbar .gv-brand-wordmark {
+    display: none;
+  }
+  html body .gv-topbar .brand-context {
+    display: inline-flex;
+  }
+  html body .gv-topbar.topbar {
+    column-gap: 6px;
+  }
+  html body .gv-topbar .gv-shell-context {
+    padding-inline-start: 6px;
+  }
+  html body .gv-topbar .gv-shell-context small {
+    font-size: 10px;
+  }
+  html body .gv-topbar .gv-shell-controls:has(.status-pill) {
+    display: contents;
+  }
+  html body .gv-topbar .gv-shell-controls > .status-pill {
+    order: 2;
+    margin: 0;
+  }
+  html body .gv-topbar .gv-shell-actions:has(.search) {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+  html body .gv-topbar .gv-shell-actions .search {
+    min-width: 0;
+    width: 100%;
+  }
+  html body .gv-topbar .gv-shell-actions .search-kbd {
+    display: none;
+  }
+  html body .gv-topbar .gv-topbar-inner:has(.gv-shell-controls) > .gv-brand {
+    margin-inline-end: auto;
+  }
+  html body .gv-topbar .gv-topbar-inner > .gv-collapsible {
+    max-height: 45dvh;
+    overflow-y: auto;
+  }
+  html body .gv-topbar .gv-shell-context {
+    min-width: 0;
+  }
+  html body .gv-topbar .gv-brand .gv-shell-context,
+  html body .gv-topbar .gv-brand .gv-shell-context small {
+    display: inline-flex;
+  }
+  html body .gv-topbar .gv-shell-context small {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html
+    body
+    :is(
+      .gv-btn,
+      .gv-icon-btn,
+      .primary-button,
+      .secondary-button,
+      .btn-icon,
+      .btn,
+      .crm-btn,
+      .vs-btn,
+      .dhk-btn
+    ) {
+    transition:
+      background-color var(--gv-duration-fast) var(--gv-ease-out),
+      box-shadow var(--gv-duration-instant) ease-out,
+      border-color var(--gv-duration-fast) ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* El límite global de duración crea transiciones implícitas de tamaño y espaciado. */
+  html,
+  html body,
+  html body *,
+  html body *::before,
+  html body *::after {
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
+  }
+
+  html
+    body
+    :is(
+      button,
+      input,
+      select,
+      textarea,
+      dialog,
+      .toast,
+      .app-toast,
+      .gv-toast,
+      .gv-modal,
+      .modal,
+      .gv-lang-dropdown-menu
+    ) {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (forced-colors: active) {
+  html body :focus-visible {
+    outline-color: Highlight;
+  }
+  html body :is(button, dialog, input, select, textarea) {
+    border-color: ButtonText;
+  }
+}
+
+/* One monochrome glyph per action. The accessible name belongs to the control. */
+:root {
+  --gv-glyph-sun: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%202v2m0%2016v2M2%2012h2m16%200h2M5%205l1.5%201.5m11%2011L19%2019M5%2019l1.5-1.5m11-11L19%205M17%2012a5%205%200%201%201-10%200%205%205%200%201%201%2010%200%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-moon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M21%2013A9%209%200%201%201%2011%203a7%207%200%200%200%2010%2010Z%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-language: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M2%205h12M8%203v2m3%200c-1%206-4%209-9%2011M5%208c1%203%203%205%206%207m1%206%205-12%205%2012m-8-4h6%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-menu: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%206h18M3%2012h18M3%2018h18%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-close: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%205l14%2014M19%205%205%2019%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-plus: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2012h16M12%204v16%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-check: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2012l6%206L21%206%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-search: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M17%2010a7%207%200%201%201-14%200%207%207%200%201%201%2014%200m-2%205%206%206%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-alert: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%203%202%2021h20L12%203ZM12%2010v4m0%203v.2%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-info: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M22%2012a10%2010%200%201%201-20%200%2010%2010%200%201%201%2020%200M12%2011v5m0-9v.2%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-back: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M21%2012H3m8-8-8%208%208%208%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-next: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2012h18m-8-8%208%208-8%208%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-music: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2017V5l12-2v12M9%2017a3%203%200%201%201-6%200%203%203%200%201%201%206%200m12-2a3%203%200%201%201-6%200%203%203%200%201%201%206%200%22%2F%3E%3C%2Fsvg%3E');
+  --gv-glyph-calendar: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.85%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205h18v16H3ZM7%203v4m10-4v4M3%2010h18M7%2014h1m4%200h1m-6%203h1%22%2F%3E%3C%2Fsvg%3E');
+}
+[data-gv-icon='sun'] {
+  --gv-glyph: var(--gv-glyph-sun);
+}
+[data-gv-icon='moon'] {
+  --gv-glyph: var(--gv-glyph-moon);
+}
+[data-gv-icon='language'] {
+  --gv-glyph: var(--gv-glyph-language);
+}
+[data-gv-icon='menu'] {
+  --gv-glyph: var(--gv-glyph-menu);
+}
+[data-gv-icon='close'] {
+  --gv-glyph: var(--gv-glyph-close);
+}
+[data-gv-icon='plus'] {
+  --gv-glyph: var(--gv-glyph-plus);
+}
+[data-gv-icon='check'] {
+  --gv-glyph: var(--gv-glyph-check);
+}
+[data-gv-icon='search'] {
+  --gv-glyph: var(--gv-glyph-search);
+}
+[data-gv-icon='alert'] {
+  --gv-glyph: var(--gv-glyph-alert);
+}
+[data-gv-icon='info'] {
+  --gv-glyph: var(--gv-glyph-info);
+}
+[data-gv-icon='back'] {
+  --gv-glyph: var(--gv-glyph-back);
+}
+[data-gv-icon='next'] {
+  --gv-glyph: var(--gv-glyph-next);
+}
+[data-gv-icon='music'] {
+  --gv-glyph: var(--gv-glyph-music);
+}
+[data-gv-icon='calendar'] {
+  --gv-glyph: var(--gv-glyph-calendar);
+}
+.gv-topbar .gv-native-language > span[aria-hidden='true'],
+.gv-glyph,
+.gv-topbar
+  button:is(
+    .gv-theme-toggle,
+    #themeToggle,
+    .theme-toggle,
+    .gv-lang-dropdown-toggle,
+    #language-toggle,
+    .gv-lang-dropdown > .gv-icon-btn,
+    .gv-shell-menu,
+    .gv-menu-button
+  )[aria-label]::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  vertical-align: middle;
+  background: currentColor;
+  /* Android WebView anterior a Chromium 120 requiere el prefijo. */
+  -webkit-mask: var(--gv-glyph) center/contain no-repeat;
+  mask: var(--gv-glyph) center/contain no-repeat;
+  pointer-events: none;
+}
+.gv-topbar button:is(.gv-theme-toggle, #themeToggle, .theme-toggle) {
+  --gv-glyph: var(--gv-glyph-sun);
+}
+html[data-theme='light'] .gv-topbar button:is(.gv-theme-toggle, #themeToggle, .theme-toggle) {
+  --gv-glyph: var(--gv-glyph-moon);
+}
+.gv-topbar
+  :is(
+    button.gv-lang-dropdown-toggle,
+    #language-toggle,
+    .gv-lang-dropdown > .gv-icon-btn,
+    .gv-native-language
+  ) {
+  --gv-glyph: var(--gv-glyph-language);
+}
+.gv-topbar button:is(.gv-shell-menu, .gv-menu-button) {
+  --gv-glyph: var(--gv-glyph-menu);
+}
+.gv-topbar button:is(.gv-shell-menu, .gv-menu-button)[aria-expanded='true'] {
+  --gv-glyph: var(--gv-glyph-close);
+}
+html
+  body
+  .gv-topbar
+  button:is(
+    .gv-theme-toggle,
+    #themeToggle,
+    .theme-toggle,
+    .gv-lang-dropdown-toggle,
+    #language-toggle,
+    .gv-lang-dropdown > .gv-icon-btn,
+    .gv-shell-menu,
+    .gv-menu-button
+  )[aria-label]
+  > :is(svg, span, i, img) {
+  display: none !important;
+}
+html
+  body
+  .gv-topbar
+  button:is(
+    .gv-theme-toggle,
+    #themeToggle,
+    .theme-toggle,
+    .gv-lang-dropdown-toggle,
+    #language-toggle,
+    .gv-lang-dropdown > .gv-icon-btn,
+    .gv-shell-menu,
+    .gv-menu-button
+  )[aria-label] {
+  font-size: 0 !important;
+}
+.gv-topbar .gv-native-language > span[aria-hidden='true'] {
+  font-size: 0 !important;
+}
+.gv-field {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  font: 500 0.9rem/1.45 var(--gv-font-body);
+}
+.gv-field :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--gv-hit);
+  padding: 0.625rem 0.75rem;
+  background: var(--gv-surface);
+  color: var(--gv-text);
+  border: 1px solid var(--gv-control-edge);
+  border-radius: var(--gv-radius-md);
+  font: inherit;
+}
+.gv-field [role='alert'] {
+  color: var(--gv-field-error);
+}
+.gv-notice:not(:empty),
+.gv-empty {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  border: 1px solid var(--gv-border);
+  border-radius: var(--gv-radius-md);
+  background: var(--gv-surface);
+  color: var(--gv-text);
+}
+.gv-notice:not(:empty) {
+  border-inline-start: 3px solid var(--gv-focus);
+}
+.gv-notice[role='alert']:not(:empty) {
+  border-inline-start-color: var(--gv-field-error);
+}
+.gv-notice .gv-glyph,
+.gv-empty .gv-glyph {
+  color: var(--gv-focus);
+}
+.gv-notice[role='alert'] .gv-glyph {
+  color: var(--gv-field-error);
+}
+.gv-dialog {
+  box-sizing: border-box;
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--gv-surface);
+  color: var(--gv-text);
+  padding: 1.25rem;
+}
+.gv-dialog h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+.gv-dialog form[method='dialog'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+@keyframes gv-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gv-notice:not(:empty),
+  .gv-dialog[open],
+  .gv-lang-dropdown-menu:not([hidden]) {
+    animation: gv-enter 150ms ease-out;
+  }
+  .gv-topbar button[aria-label]::before,
+  .gv-btn .gv-glyph {
+    transition: transform 140ms ease-out;
+  }
+  .gv-topbar button[aria-label]:enabled:active::before,
+  .gv-btn:enabled:active .gv-glyph {
+    transform: scale(0.88);
+  }
+}
+@media (forced-colors: active) {
+  .gv-glyph,
+  .gv-topbar
+    button:is(
+      .gv-theme-toggle,
+      #themeToggle,
+      .theme-toggle,
+      .gv-lang-dropdown-toggle,
+      #language-toggle,
+      .gv-lang-dropdown > .gv-icon-btn,
+      .gv-shell-menu,
+      .gv-menu-button
+    )[aria-label]::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}

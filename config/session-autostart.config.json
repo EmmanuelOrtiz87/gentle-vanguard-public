@@ -1269,12 +1269,12 @@
       },
       {
         "id": "command-center",
-        "enabled": true,
+        "enabled": false,
         "lazy": true,
         "script": "apps/command-center/start.ts",
         "args": "--no-browser",
         "required": false,
-        "description": "Command Center standalone (puerto 8090): lifecycle on-demand de las apps construidas (dashboard/analytics/cms/academy). Idempotente — si ya esta vivo no re-ejecuta; --no-browser evita poppear tab en cada sesion"
+        "description": "Inicio manual con npm run cc:start. Abrir una sesión de desarrollo no enciende el panel ni las aplicaciones."
       },
       {
         "id": "auto-update-check",

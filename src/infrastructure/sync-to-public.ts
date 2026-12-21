@@ -662,7 +662,7 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   }
 
   // Apply the repository-relative exclusions after copying both source and tests.
-  removePrivatePublicSources(targetDir);
+  removePrivatePublicSources(targetDir, privateRepo);
 
   // 10d. Public workflow only. Private CI and release workflows must not run against
   // the public distribution: their assertions include private operational assets.

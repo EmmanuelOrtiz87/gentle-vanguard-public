@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,6 +8,22 @@ import {
   selectAppsToStart,
   type KeepalivePolicy,
 } from '../../src/ops/apps-keepalive.js';
+
+test('el panel y todo el catálogo, incluidas las altas futuras, requieren inicio explícito', () => {
+  const result = loadKeepalivePolicy();
+  assert.ok(result.ok);
+  assert.equal(result.policy.default, 'on-demand');
+  assert.equal(result.policy.apps['command-center'], 'on-demand');
+  const session = JSON.parse(readFileSync('config/session-autostart.config.json', 'utf8'));
+  assert.equal(
+    session.pipeline.steps.find((s: { id: string }) => s.id === 'command-center')?.enabled,
+    false,
+  );
+  assert.deepEqual(
+    Object.entries(result.policy.apps).filter(([, policy]) => policy !== 'on-demand'),
+    [],
+  );
+});
 
 const POLICY: KeepalivePolicy = {
   default: 'on-demand',

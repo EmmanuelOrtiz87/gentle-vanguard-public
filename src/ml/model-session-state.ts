@@ -46,15 +46,16 @@ export function modelSessionScope(env: NodeJS.ProcessEnv = process.env) {
   }
   if (explicit) return { kind: 'session', id: explicit };
   const signals: { kind: (typeof hosts)[number][0]; id: string }[] = [];
-  for (const host of hosts) {
-    for (let i = 1; i < host.length; i++) {
-      const id = env[host[i]]?.trim();
+  for (const [kind, ...keys] of hosts) {
+    for (const key of keys) {
+      const id = env[key]?.trim();
       if (!id) continue;
-      signals.push({ kind: host[0], id });
+      signals.push({ kind, id });
       break;
     }
   }
-  if (signals.length === 1) return signals[0];
+  const [first] = signals;
+  if (signals.length === 1 && first) return first;
   if (signals.length > 1) {
     const active = signals.find(
       (signal) => signal.kind === env.GV_ACTIVE_TOOL?.trim().toLowerCase(),

@@ -9,7 +9,15 @@
  * `installerPolicy.neverBundlesSecrets`).
  */
 
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export interface PayloadResult {
@@ -51,6 +59,19 @@ export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   'src/atlassian-kit',
   // Academy portal/CRM and the document inventory policy are private dependencies.
   'src/commerce',
+  // Sibling checkout hooks and app mirrors are bound to private destinations.
+  'src/ops/app-reference-install.ts',
+  'src/ops/private-apps-import.ts',
+  'src/ops/private-apps-sync.ts',
+  'src/ops/private-apps.ts',
+  'src/ops/voice-private-map.ts',
+  'tests/unit/private-apps-import.test.ts',
+  'tests/unit/private-apps-sync.test.ts',
+  'src/ops/product-controls.ts',
+  'src/ops/verify-products.ts',
+  'tests/unit/product-controls.test.ts',
+  'tests/unit/operacion-apps.test.ts',
+  'tests/unit/secret-scanner-private.test.ts',
   'src/tools/document-analysis.ts',
   'src/tools/document-audit.ts',
   'src/tools/document-clients.ts',
@@ -65,6 +86,36 @@ export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   'src/rdd/rdd-core.ts',
   'src/tools/verify-native-design.ts',
 ] as const;
+
+// Apply only to disposable exports. The portal checks remain mandatory in the private tree.
+export function finalizePublicRuntime(root: string, target: string): void {
+  const pkg = join(target, 'package.json');
+  if (existsSync(pkg)) {
+    const data = JSON.parse(readFileSync(pkg, 'utf8'));
+    if (data.scripts) {
+      for (const command of [
+        'apps:docs:install',
+        'apps:import',
+        'apps:sync',
+        'apps:private',
+        'qa:monitor',
+        'qa:products',
+      ])
+        delete data.scripts[command];
+      writeFileSync(pkg, JSON.stringify(data, null, 2) + '\n');
+    }
+  }
+  // Only this curated list may leave the stack. Never fall back to the private source list.
+  const approved = join(root, 'config/upstream-watch.public.json');
+  if (existsSync(approved)) {
+    mkdirSync(join(target, 'config'), { recursive: true });
+    // A fresh public checkout must also be able to build the installer.
+    copyFileSync(approved, join(target, 'config/upstream-watch.public.json'));
+    copyFileSync(approved, join(target, 'config/upstream-watch.json'));
+  } else if (existsSync(join(root, 'config/upstream-watch.json'))) {
+    throw Error('Missing reviewed monitor configuration');
+  }
+}
 
 export const PUBLIC_EDITORIAL_SOURCES = [
   'packages/gv-shorts-core/src/providers/whisper-api.ts',
@@ -163,5 +214,6 @@ export function stagePayload(repoRoot: string, stagedDir: string): PayloadResult
     copiedEntries.push(entry.path);
   }
 
+  finalizePublicRuntime(root, target);
   return { stagedDir: target, copiedEntries, skippedSecretPaths };
 }

@@ -12,13 +12,12 @@
  * Fail-safe: sin política válida no se arranca NADA (las apps no deben
  * levantarse por sorpresa — ver el incidente "ejecuté CC y se levantó music").
  * Silent-exit si el CC no responde en este intento (el siguiente ciclo
- * reintenta; el CC en sí lo revive este script vía start.ts --no-browser).
+ * reintenta). La instalación independiente gestiona su propio arranque.
  *
  * Exit codes: 0 — ciclo completado · 1 — error inesperado.
  */
 
 import { readFileSync, appendFileSync, existsSync } from 'fs';
-import { spawn } from 'node:child_process';
 import { join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { pausedUntil } from './apps-maintenance.js';
@@ -66,15 +65,6 @@ function ccPort(): number {
     /* fallback abajo */
   }
   return 8090;
-}
-
-function startCcDetached(): void {
-  const child = spawn(
-    process.execPath,
-    ['--import', 'tsx', join(ROOT, 'apps', 'command-center', 'start.ts'), '--no-browser'],
-    { cwd: ROOT, detached: true, windowsHide: true, stdio: 'ignore' },
-  );
-  child.unref();
 }
 
 /**
@@ -138,16 +128,14 @@ async function main(): Promise<number> {
   }
   const port = ccPort();
 
-  // CC vivo? Si no, revivirlo (daemon persistente) y salir — las apps se
-  // atienden en el próximo ciclo cuando el CC ya responda.
+  // Consultar un panel apagado nunca debe abrirlo.
   try {
     const health = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(5000),
     });
     if (!health.ok) throw new Error(`status ${health.status}`);
   } catch {
-    log(`CC no responde en :${port} — reviviendo command-center`);
-    startCcDetached();
+    log(`CC no responde en :${port} — inicio manual`);
     return 0;
   }
 

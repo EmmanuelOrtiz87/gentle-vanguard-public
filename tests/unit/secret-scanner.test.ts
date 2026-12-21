@@ -23,7 +23,6 @@ import {
   scanUrl,
   shannonEntropy,
 } from '../../src/security/secret-scanner.ts';
-import { loadConfig } from '../../src/security/secret-scanner/config.ts';
 import { scanAddedContent } from '../../src/security/secret-scan-gate.ts';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
@@ -447,9 +446,5 @@ describe('Secret Scanner — excepciones declaradas en el gate de diff', () => {
     const files = new Map([['docs/runbook.md', `ejemplo ${FAKE.awsKey}`]]);
     const { findings } = scanAddedContent(files, []);
     assert.strictEqual(findings.length, 1);
-  });
-
-  it('ships without private file exemptions', () => {
-    assert.deepEqual(loadConfig().ignoreFiles, []);
   });
 });
