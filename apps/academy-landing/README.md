@@ -9,8 +9,9 @@ acompañamiento y contacto revisable por WhatsApp o correo.
 
 Compará el precio y el alcance de un curso y prepará una consulta sobre la propuesta.
 
-Al revisar el sitio en tema claro y oscuro, comprobá el contraste de los botones de contacto y
-del formulario. El recorrido local de `npm run qa:native-ui` revisa ambos temas sin enviar consultas.
+Al cambiar entre los temas claro y oscuro, comprobá el contraste de las pestañas, los filtros y
+la paginación. Con movimiento reducido, el texto y el fondo de esos controles cambian a la vez.
+El recorrido local de `npm run qa:native-ui` revisa ambos temas sin enviar consultas.
 
 **[Encontrar una propuesta de formación](docs/uso.md)**
 

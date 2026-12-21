@@ -1,6 +1,10 @@
 #!/usr/bin/env tsx
 import { assertApprovedArtifact } from '../web-presence/approval.js';
-import { isExcludedPath, PUBLIC_DOC_DIRECTORIES } from '../installer/payload.js';
+import {
+  isExcludedPath,
+  PUBLIC_DOC_DIRECTORIES,
+  PUBLIC_VISUAL_ASSETS,
+} from '../installer/payload.js';
 import {
   removePrivatePublicSources,
   syncPublicEditorialSources,
@@ -275,7 +279,11 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   rmIf(path.join(targetDir, 'docs/presentations/public-presence.html'));
   // Public architecture and publication guidance. Keep the technical reference
   // explicit so README links remain valid without exposing internal docs.
-  for (const file of ['docs/technical/STACK-DOCUMENTATION.md', 'docs/REPOSITORY-PUBLICATION.md']) {
+  for (const file of [
+    'docs/technical/STACK-DOCUMENTATION.md',
+    'docs/REPOSITORY-PUBLICATION.md',
+    ...PUBLIC_VISUAL_ASSETS,
+  ]) {
     copyIf(path.join(privateRepo, file), path.join(targetDir, file));
   }
   const refDir = path.join(targetDir, 'docs', 'reference');

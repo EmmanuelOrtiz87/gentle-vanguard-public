@@ -12,11 +12,10 @@ Versión declarada en package.json · 0.1.0
 
 ## Último ajuste registrado
 
-- Configuración y dependencias · 1 (`catalog.json`)
 - Documentación · 2 (`README.md`, `uso.md`)
-- Interfaz y recursos · 1 (`index.html`)
+- Interfaz y recursos · 1 (`refinements.css`)
 
-Árbol de referencia · 0ed2225f3736641c
+Árbol de referencia · 31fb93a23317a326
 
 ## Temas del manual
 

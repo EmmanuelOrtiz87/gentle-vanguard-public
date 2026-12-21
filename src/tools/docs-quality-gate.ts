@@ -26,7 +26,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readJsonOrThrow } from '../core/json-io.js';
-import { checkVisualFreshness } from './doc-visual-studio.js';
+import { checkRepoVisualsFreshness, checkVisualFreshness } from './doc-visual-studio.js';
 
 export type DocsQualityCheck =
   | 'package-readme'
@@ -74,20 +74,7 @@ const APP_USAGE_GUIDE_OVERRIDES: Record<string, string> = {
  * independiente final. Cada entrada se verifica igualmente contra el archivo
  * real en el monorepo.
  */
-const STANDALONE_IMAGE_REMAPS: Record<string, Record<string, string>> = {
-  'apps/voice-studio/standalone/README.md': {
-    // src/ops/voice-private-map.ts conserva esta ruta desde la raíz de GV-Voice-Studio
-    'apps/voice-studio/tests/screenshots/desktop-dark-1440.png':
-      'apps/voice-studio/tests/screenshots/desktop-dark-1440.png',
-  },
-  'apps/vanguard-connect/standalone/README.md': {
-    // apps/vanguard-connect/scripts/package-installer.ts copia tests/evidence/* -> docs/screenshots/*
-    'docs/screenshots/desktop-inbox.png':
-      'apps/vanguard-connect/tests/evidence/vanguard-connect-desktop.png',
-    'docs/screenshots/assistant-desktop.png':
-      'apps/vanguard-connect/tests/evidence/vanguard-connect-assistant-desktop.png',
-  },
-};
+const STANDALONE_IMAGE_REMAPS: Record<string, Record<string, string>> = {};
 
 const COMMON_LEAK_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: '../../rules/', pattern: /\.\.\/\.\.\/rules\// },
@@ -424,7 +411,7 @@ export function runDocsQualityGate(root: string = process.cwd()): DocsQualityRep
     }
   }
 
-  // 7. Declarative visual diagrams freshness (NORM-VISUAL-DOCS-001)
+  // 7. Declarative visual diagrams & repo covers/screenshots freshness (NORM-VISUAL-DOCS-001)
   const visualReport = checkVisualFreshness(root);
   checksRun += Math.max(visualReport.checked, 1);
   for (const vf of visualReport.findings) {
@@ -432,6 +419,16 @@ export function runDocsQualityGate(root: string = process.cwd()): DocsQualityRep
       check: 'visual-freshness',
       file: vf.file,
       message: vf.message,
+    });
+  }
+
+  const repoVisualReport = checkRepoVisualsFreshness(root);
+  checksRun += repoVisualReport.checked;
+  for (const rvf of repoVisualReport.findings) {
+    findings.push({
+      check: 'visual-freshness',
+      file: rvf.file,
+      message: rvf.message,
     });
   }
 

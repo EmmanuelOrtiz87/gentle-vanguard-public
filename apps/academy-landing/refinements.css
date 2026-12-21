@@ -43,6 +43,8 @@
 @media(prefers-reduced-motion:reduce) {
   .gv-btn-primary:hover, .academy-top-btn:hover { transform:none; }
   .text-link:hover svg { transform:none; }
+  /* El texto y el fondo del catálogo deben cambiar de tema en el mismo cuadro. */
+  html body .catalog-shelf button, html body .product-section button { transition-duration:0s !important; }
 }
 
 /* El lomo del libro dibuja el mismo relieve que la portada del estudio. */
@@ -66,9 +68,8 @@ html:has(:focus-visible){scroll-behavior:auto}
 #academy-motion{position:absolute;right:0;bottom:8px;margin:0;background:transparent;border:0}
 #academy-motion:disabled{opacity:1}
 .academy-actions .gv-btn,.choice-card .btn-primary{min-height:48px}
-/* Keep foreground and background together when the shared action style takes precedence. */
-body :is(.gv-btn-primary,.btn-primary),
-body :is(.gv-btn-primary,.btn-primary):is(:hover,:active,:focus-visible){
+/* Conservar el gradiente y su tinta en el catálogo, los diálogos y el pago. */
+body#page-top :is(.gv-btn-primary,.btn-primary){
   background:var(--gv-gradient);color:var(--gv-primary-ink);filter:none
 }
 .catalog-intro,.catalog-shelf{max-width:1600px;margin:auto;background:var(--gv-bg-deep)}

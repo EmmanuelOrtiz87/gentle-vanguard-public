@@ -12,6 +12,23 @@
 
 ## 1. Decisiones sancionadas (aplican)
 
+**DD-20261221-02 — Homologación exacta de portadas y capturas de los 8 repositorios + ícono oficial
+transparente compartido con las apps.** Por decisión del propietario, los 8 repositorios publicados
+(`gentle-vanguard`, `gentle-vanguard-public`, `GV-Music`, `GV-Agenda`, `GV-Deck`, `GV-Voice-Studio`,
+`GV-Connect` y `gentlevanguard.github.io`) comparten una **única plantilla determinista de
+carátula** (`1360×440` lógico / `2720×880` PNG @2x) con marco `20px`, cinta superior gradiente
+3-stop (`#6E4DEB -> #7B63E8 -> #06B6D4`), lockup `GentleVanguard` sin espacio (`Poppins 700`,
+`letter-spacing: 0`, divisor violeta `1px`), badge de versión, chips y emblema vectorial temático
+derecho (`viewBox 340×270`, `gradientUnits="userSpaceOnUse"`). Además, el compositor documental
+(`src/tools/doc-visual-studio.ts`) adopta el mismo activo oficial transparente de las aplicaciones
+(`assets/brand/gentle-vanguard/v2/raster/official/derived/gv-icon-official-transparent.png`, usado
+por `packages/gv-design-system/src/react/Shell.tsx`) en portadas, diagramas y marcos de capturas,
+con hash incluido en `templateHash` de `docs/assets/repo-visuals-manifest.json`. Las 11 capturas de
+los 5 repos standalone pasan por `frame-screenshot` hacia `docs/screenshots/`, los originales de
+`GV Deck` se preservan en `apps/gv-deck/raw-screenshots/` (fuera de `source/`), y `README-PUBLIC.md`
+incorpora la lámina pública sin fugas `gv-public-architecture.png`. Enforcement en
+`npm run docs:visual -- --check` y `npm run docs:quality`.
+
 **DD-20261221-01 — Canon visual y documental unificado + Pipeline Visual en 3 Capas
 (`NORM-VISUAL-DOCS-001`).** Por decisión del propietario, se consolida una única definición oficial
 del stack que cubre identidad, paleta (dark/light), tipografía self-host, formas, radios, bordes,

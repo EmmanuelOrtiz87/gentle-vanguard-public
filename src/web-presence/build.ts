@@ -66,7 +66,7 @@ export function buildPublicSite(root: string, destination: string): void {
   writeFileSync(join(target,'robots.txt'),`User-agent: *\nAllow: /\nSitemap: ${PUBLIC_SITE}sitemap.xml\n`);
   writeFileSync(join(target,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${PUBLIC_SITE}</loc></url><url><loc>${PUBLIC_SITE}academy/</loc></url></urlset>\n`);
   writeFileSync(join(target,'.nojekyll'),'');
-  writeFileSync(join(target,'README.md'),'# GentleVanguard\n\nWeb corporativa: '+PUBLIC_SITE+'\n\nAcademy: '+PUBLIC_SITE+'academy/\n\nUna publicación estática en GitHub Pages. Fuentes y generadores mantenidos en el workspace privado; este repositorio recibe sólo el export público revisado.\n');
+  writeFileSync(join(target,'README.md'),'# GentleVanguard\n\n![GentleVanguard · Sitio institucional y Academy](assets/repo-cover.png)\n\nWeb corporativa: '+PUBLIC_SITE+'\n\nAcademy: '+PUBLIC_SITE+'academy/\n\nUna publicación estática en GitHub Pages. Fuentes y generadores mantenidos en el workspace privado; este repositorio recibe sólo el export público revisado.\n');
 }
 
 export function publicFiles(destination:string):string[] {

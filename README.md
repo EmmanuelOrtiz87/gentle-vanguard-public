@@ -1,8 +1,6 @@
 # GentleVanguard
 
-<p align="center">
-  <img src="docs/brand/assets/banner-github.svg" alt="GentleVanguard" width="100%"/>
-</p>
+![GentleVanguard · Capa local-first de orquestación, memoria y verificación para equipos con IA](docs/assets/covers/gentle-vanguard-public-cover.png)
 
 <p align="center">
   <img src="https://img.shields.io/badge/Versi%C3%B3n-4.10.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
@@ -94,6 +92,8 @@ Para acceder al catálogo completo, consulte [`demos/README.md`](demos/README.md
 ---
 
 ## Cómo funciona
+
+![Arquitectura local-first de GentleVanguard v4.10.0](docs/assets/diagrams/gv-public-architecture.png)
 
 El ciclo de ejecución es directo y estructurado: entender, diseñar, construir y comprobar.
 

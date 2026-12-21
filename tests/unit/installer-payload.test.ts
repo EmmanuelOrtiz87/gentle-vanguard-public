@@ -182,7 +182,20 @@ test('staged distribution includes shared runtime and adapters but excludes priv
   const repo = makeFakeRepo();
   const stage = join(repo, '_public-stage');
   try {
+    const visuals = [
+      'docs/assets/covers/gentle-vanguard-public-cover.png',
+      'docs/assets/diagrams/gv-public-architecture.png',
+      'docs/assets/diagrams/gv-publication-pipeline.png',
+    ];
+    for (const path of visuals) {
+      mkdirSync(join(repo, path, '..'), { recursive: true });
+      writeFileSync(join(repo, path), 'PUBLIC FIXTURE');
+    }
     for (const path of [
+      'docs/assets/covers/gentle-vanguard-cover.png',
+      'docs/assets/diagrams/gv-stack-architecture.png',
+      'docs/assets/repo-visuals.json',
+      'tests/unit/repo-visuals-private.test.ts',
       'docs/clientes/proposal.md',
       'docs/sessions/local.md',
       'docs/status/private.md',
@@ -192,10 +205,15 @@ test('staged distribution includes shared runtime and adapters but excludes priv
       writeFileSync(join(repo, path), 'PRIVATE FIXTURE');
     }
     stagePayload(repo, stage);
+    for (const path of visuals) assert.ok(existsSync(join(stage, path)), path);
     assert.ok(existsSync(join(stage, 'packages/shared/src/index.ts')));
     assert.ok(existsSync(join(stage, 'adapters/index.ts')));
     assert.ok(existsSync(join(stage, 'docs/getting-started/guide.md')));
     for (const path of [
+      'docs/assets/covers/gentle-vanguard-cover.png',
+      'docs/assets/diagrams/gv-stack-architecture.png',
+      'docs/assets/repo-visuals.json',
+      'tests/unit/repo-visuals-private.test.ts',
       'docs/clientes',
       'docs/sessions',
       'docs/status',

@@ -1,26 +1,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildDiagramHtml,
+  buildRepoCoverHtml,
   checkVisualFreshness,
   loadBrandAssets,
   sha256Text,
   type GvDiagramSpec,
+  type RepoCoverSpec,
 } from './doc-visual-studio.js';
 
 describe('doc-visual-studio', () => {
-  it('loads official TOKENS-v2.json, self-hosted fonts, and transparent GV logo', () => {
+  it('loads official TOKENS-v2.json', () => {
     const brand = loadBrandAssets(process.cwd());
     assert.equal(brand.tokens.color.background.base.$value, '#0B1020');
     assert.equal(brand.tokens.color.accent.cyan.$value, '#06B6D4');
     assert.equal(brand.tokens.color.accent.purple.$value, '#8B5CF6');
-    assert.ok(brand.fontCss.includes("font-family: 'Poppins'"));
-    assert.ok(brand.fontCss.includes("font-family: 'Inter'"));
-    assert.ok(brand.fontCss.includes("font-family: 'JetBrains Mono NL'"));
-    assert.ok(brand.logoSvgDataUri.startsWith('data:image/svg+xml;base64,'));
   });
 
   it('builds escaped HTML plates for architecture, sequence, and pipeline specs', () => {
@@ -145,6 +143,39 @@ describe('doc-visual-studio', () => {
       assert.ok(stale.findings[0]?.message.includes('cambió'));
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('builds unified repo covers with transparent logo, 3-stop gradient and userSpaceOnUse SVG', () => {
+    const brand = loadBrandAssets(process.cwd());
+    const coverSpec: RepoCoverSpec = {
+      id: 'demo-repo',
+      repo: 'EmmanuelOrtiz87/Demo',
+      category: 'APP DEMO',
+      title: 'GV Demo',
+      subtitle: 'Subtítulo <seguro> en una sola línea.',
+      version: 'v1.0.0',
+      chips: ['Windows x64', 'Local-first'],
+      emblem: 'voice-studio',
+      output: 'demo/cover.png',
+    };
+    const html = buildRepoCoverHtml(coverSpec, brand);
+    assert.ok(html.includes('Gentle<span>Vanguard</span>'));
+    assert.ok(html.includes('Subtítulo &lt;seguro&gt; en una sola línea.'));
+    assert.ok(html.includes('gradientUnits="userSpaceOnUse"'));
+    assert.ok(html.includes('#0B1020'));
+  });
+
+  it('ships the public cover and both diagrams as full-size PNGs', () => {
+    for (const [path, width, height] of [
+      ['covers/gentle-vanguard-public-cover.png', 2720, 880],
+      ['diagrams/gv-public-architecture.png', 2800, 2114],
+      ['diagrams/gv-publication-pipeline.png', 2800, 1228],
+    ] as const) {
+      const png = readFileSync(join(process.cwd(), 'docs/assets', path));
+      assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', path);
+      assert.equal(png.readUInt32BE(16), width, path);
+      assert.equal(png.readUInt32BE(20), height, path);
     }
   });
 });

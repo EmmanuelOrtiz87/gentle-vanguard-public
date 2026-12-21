@@ -67,6 +67,7 @@ export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   'src/ops/voice-private-map.ts',
   'tests/unit/private-apps-import.test.ts',
   'tests/unit/private-apps-sync.test.ts',
+  'tests/unit/repo-visuals-private.test.ts',
   'src/ops/product-controls.ts',
   'src/ops/verify-products.ts',
   'tests/unit/product-controls.test.ts',
@@ -154,10 +155,24 @@ export const PUBLIC_DOC_DIRECTORIES = [
   'presentations',
   'brand',
 ];
+export const PUBLIC_VISUAL_ASSETS = [
+  'docs/assets/covers/gentle-vanguard-public-cover.png',
+  'docs/assets/diagrams/gv-public-architecture.png',
+  'docs/assets/diagrams/gv-publication-pipeline.png',
+] as const;
+
 export function isPublicDocumentation(relativePath: string): boolean {
   const path = relativePath.replaceAll('\\', '/');
   if (path === 'docs') return true;
   if (path === 'docs/presentations/public-presence.html') return false;
+  if (
+    path === 'docs/assets' ||
+    path === 'docs/assets/covers' ||
+    path === 'docs/assets/diagrams' ||
+    (PUBLIC_VISUAL_ASSETS as readonly string[]).includes(path)
+  ) {
+    return true;
+  }
   return (
     PUBLIC_DOC_DIRECTORIES.some(
       (dir) => path === `docs/${dir}` || path.startsWith(`docs/${dir}/`),
