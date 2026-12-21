@@ -1,3 +1,4 @@
+import { pendingReview } from '../ops/upstream-drift-triage.js';
 import { mkdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
 import {
   continuityPromptLimit,
@@ -59,6 +60,19 @@ export function takeSessionReminders(root: string, now = new Date()): string[] {
   const reminders: Reminder[] = JSON.parse(
     readFileSync(join(root, 'config', 'session-reminders.json'), 'utf8'),
   );
+  const pending = pendingReview(root);
+  if (pending.remind) {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(now);
+    reminders.push({
+      id: 'upstream-review',
+      from: today,
+      through: today,
+      timeZone,
+      message: pending.reason,
+      guide: 'config/upstream-watch.json',
+    });
+  }
   const delivered: string[] = [];
   for (const { id, from, through, timeZone, message, guide } of reminders) {
     if (!/^[a-z0-9-]+$/.test(id)) continue;

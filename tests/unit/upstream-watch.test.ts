@@ -42,7 +42,7 @@ describe('buildVbs (procesos-ocultos)', () => {
   it('launcher wscript siempre WINDOWSTYLE 0 y node --import tsx directo', () => {
     const vbs = buildVbs('T1', 'C:\\r\\script.ts', 'C:\\root');
     assert.ok(vbs.includes('node.exe') || vbs.includes('node'));
-    assert.ok(vbs.includes('--import tsx') && vbs.includes(', 0, False'));
+    assert.ok(vbs.includes('--import tsx') && vbs.includes('--notify') && vbs.includes(', 0, True'));
     assert.ok(!vbs.toLowerCase().includes('cmd') && !vbs.toLowerCase().includes('powershell'));
   });
 });

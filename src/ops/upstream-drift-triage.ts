@@ -12,7 +12,8 @@
  *   npx tsx src/ops/upstream-drift-triage.ts           # recordatorio
  *   npx tsx src/ops/upstream-drift-triage.ts --mark    # registra triage hecho
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readJsonOrNull } from '../core/json-io.js';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export interface TriageDecision {
@@ -24,47 +25,66 @@ const WATCH_DIR = join(resolve(process.cwd()), '.runtime', 'upstream-watch');
 const LAST_RUN = join(WATCH_DIR, 'last-run.json');
 const LAST_TRIAGE = join(WATCH_DIR, 'last-triage.json');
 
+interface WatchReport {
+  checkedAt?: string;
+  drifts?: number;
+  lastDrift?: { checkedAt: string; drifts: number };
+  failedFetches?: number;
+  failedDeliveries?: number;
+}
+
 /** Decisión pura: recordar si hay drifts de una corrida posterior al último triage. */
 export function decideReminder(
-  lastRun: { checkedAt?: string; drifts?: number } | null,
+  lastRun: WatchReport | null,
   lastTriage: { processedThrough?: string } | null,
 ): TriageDecision {
   if (!lastRun || !lastRun.checkedAt) return { remind: false, reason: 'sin corrida del watcher' };
-  if (!lastRun.drifts) return { remind: false, reason: 'sin drifts en la última corrida' };
-  const checkedAt = lastRun.checkedAt;
-  if (lastTriage?.processedThrough && lastTriage.processedThrough >= checkedAt) {
-    return { remind: false, reason: 'drifts ya procesados (triage posterior a la corrida)' };
+  const reasons: string[] = [];
+  if (lastRun.failedFetches || lastRun.failedDeliveries) {
+    reasons.push(
+      `Consulta incompleta (${lastRun.failedFetches ?? 0} fuentes fallidas, ${lastRun.failedDeliveries ?? 0} entregas pendientes). Reintentar con npm run upwatch.`,
+    );
   }
-  return {
-    remind: true,
-    reason: `${lastRun.drifts} drift(s) de ${checkedAt} sin triage — fetch + diff conceptual + decidir absorción (ver docs/reference/ABSORPTION-2026-11-16-UPSTREAM-SWEEP.md como método)`,
-  };
+  const drift = lastRun.drifts ? lastRun : lastRun.lastDrift;
+  if (
+    drift?.drifts &&
+    drift.checkedAt &&
+    (!lastTriage?.processedThrough || lastTriage.processedThrough < drift.checkedAt)
+  ) {
+    reasons.push(
+      `${drift.drifts} cambio(s) en la última alerta del ${drift.checkedAt.slice(0, 10)}. Revisá .runtime/upstream-watch/alerts.md y los tickets de Nexus antes de actualizar.`,
+    );
+  }
+  return { remind: reasons.length > 0, reason: reasons.join(' ') || 'sin revisiones pendientes' };
 }
 
-function readJson(path: string): unknown | null {
-  try {
-    return JSON.parse(readFileSync(path, 'utf-8'));
-  } catch {
-    return null;
-  }
+export function pendingReview(root: string) {
+  const dir = join(root, '.runtime', 'upstream-watch');
+  const report = readJsonOrNull<WatchReport>(join(dir, 'last-run.json'));
+  const triage = readJsonOrNull<{ processedThrough?: string }>(join(dir, 'last-triage.json'));
+  return decideReminder(report, triage);
 }
 
 function main(): number {
   const argv = process.argv.slice(2);
   if (argv.includes('--mark')) {
-    const lastRun = readJson(LAST_RUN) as { checkedAt?: string } | null;
+    const lastRun = readJsonOrNull<WatchReport>(LAST_RUN);
+    if (!lastRun?.checkedAt) {
+      console.error('[UPSTREAM-TRIAGE] No hay una corrida para marcar.');
+      return 1;
+    }
     writeFileSync(
       LAST_TRIAGE,
-      JSON.stringify({ processedThrough: lastRun?.checkedAt ?? new Date().toISOString(), markedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify(
+        { processedThrough: lastRun.checkedAt, markedAt: new Date().toISOString() },
+        null,
+        2,
+      ),
     );
     console.log('[UPSTREAM-TRIAGE] triage registrado');
     return 0;
   }
-  const lastRun = readJson(LAST_RUN) as { checkedAt?: string; drifts?: number } | null;
-  const lastTriage = existsSync(LAST_TRIAGE)
-    ? (readJson(LAST_TRIAGE) as { processedThrough?: string } | null)
-    : null;
-  const decision = decideReminder(lastRun, lastTriage);
+  const decision = pendingReview(process.cwd());
   if (decision.remind) {
     console.log(`[UPSTREAM-TRIAGE] ${decision.reason}`);
   }
@@ -75,5 +95,5 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === resolve(import.meta.filename ?? process.argv[1])
 ) {
-  main();
+  process.exitCode = main();
 }

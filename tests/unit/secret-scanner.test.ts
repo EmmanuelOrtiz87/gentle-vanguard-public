@@ -43,6 +43,38 @@ const FAKE = {
   gitlab: `glpat-${'ABCDEFGHIJKLMNOPQRST'.repeat(1)}`,
 };
 
+describe('package digests in the push gate', () => {
+  const digits = '1'.repeat(15);
+  const digest = ('fb' + digits).padEnd(64, 'a');
+  const prefix = '    --hash=sha256:';
+  const ids = (text: string) =>
+    scanText(text, { patterns: 'all' }).filter((m) => m.pattern.name === 'Facebook Client ID');
+
+  it('ignores a complete package hash, keeping other findings in the same file', () => {
+    const line = prefix + digest;
+    const input = [line + ' \\', line, 'facebook_id=' + digits, FAKE.github].join('\r\n');
+    assert.deepEqual(
+      ids(input).map((m) => m.line),
+      [3],
+    );
+    const { findings } = scanAddedContent(new Map([['deps.lock', input]]));
+    assert.ok(findings.some((f) => f.includes('deps.lock:4 ')));
+  });
+
+  it('retains detections outside exact package hashes', () => {
+    for (const text of [
+      digest,
+      prefix + digest.slice(0, 63),
+      prefix + digest + 'a',
+      prefix + digest.slice(0, 63) + 'x',
+      'fb ' + digits,
+      prefix + 'a'.repeat(62) + 'fb\n' + digits,
+    ]) {
+      assert.equal(ids(text).length, 1);
+    }
+  });
+});
+
 function runCli(...args: string[]): { status: number | null; stdout: string; stderr: string } {
   const res = spawnSync(
     process.execPath,
@@ -417,9 +449,7 @@ describe('Secret Scanner — excepciones declaradas en el gate de diff', () => {
     assert.strictEqual(findings.length, 1);
   });
 
-  it('la config declara ambos archivos con placeholders canonicos', () => {
-    const { ignoreFiles } = loadConfig();
-    assert.ok(ignoreFiles.includes('docs/guides/TROUBLESHOOTING-RUNBOOK.md'));
-    assert.ok(ignoreFiles.includes('apps/academy-web/data/shared/files.js'));
+  it('ships without private file exemptions', () => {
+    assert.deepEqual(loadConfig().ignoreFiles, []);
   });
 });

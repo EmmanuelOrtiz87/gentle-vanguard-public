@@ -125,7 +125,14 @@ export function scanText(input: string, options: ScanOptions = {}): SecretMatch[
       const line = lineFor(m.index, lineStarts);
       const lineStart = lineStarts[line - 1] ?? 0;
       const lineEnd = lineStarts[line] ?? input.length;
-      if (isFalsePositive(value, pattern.falsePositives, input.slice(lineStart, lineEnd))) continue;
+      const lineText = input.slice(lineStart, lineEnd);
+      // A pip digest can contain "fb" followed by 13+ digits. Keep scanning the
+      // file and never suppress a match crossing the end of the digest.
+      if (pattern.name === 'Facebook Client ID') {
+        const hash = /^[ \t]*--hash=sha256:[a-fA-F0-9]{64}(?=[ \t\r\n]|$)/.exec(lineText);
+        if (hash && re.lastIndex <= lineStart + hash[0].length) continue;
+      }
+      if (isFalsePositive(value, pattern.falsePositives, lineText)) continue;
 
       const key = `${line}:${value}`;
       if (seen.has(key)) continue;
