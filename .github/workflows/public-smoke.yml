@@ -58,6 +58,17 @@ jobs:
           using System;
           using System.Runtime.InteropServices;
           public class DialogView {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr win,out uint pid);
+            public static IntPtr Find(uint target) {
+              IntPtr h=IntPtr.Zero;
+              while ((h=FindWindowEx(IntPtr.Zero,h,"#32770",null))!=IntPtr.Zero) {
+                uint pid;
+                GetWindowThreadProcessId(h,out pid);
+                if(pid==target && GetDlgItem(h,1)!=IntPtr.Zero) return h;
+              }
+              return IntPtr.Zero;
+            }
             [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
             [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
             [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr a, IntPtr b);
@@ -69,8 +80,8 @@ jobs:
           foreach ($attempt in 1..45) {
             Start-Sleep 1
             $app.Refresh()
-            $win = $app.MainWindowHandle
-            if ($win -and [DialogView]::GetDlgItem($win,1) -ne 0) {break}
+            $win = [DialogView]::Find($app.Id)
+            if ($win -ne [IntPtr]::Zero) {break}
           }
           if ($win -eq 0) {throw 'No installer dialog'}
           foreach ($page in 'welcome','privacy') {
