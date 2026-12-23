@@ -37,15 +37,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          $sha = '2b5d3097a2d9bb6ba67acdb9bb02215dc330c747'
+          $sha = '50f46983c3a91fbe5f3c17209d07972e1e230407'
           do {
-            $run = gh api "repos/$env:REPO/actions/runs/51454496076" | ConvertFrom-Json
+            $run = gh api "repos/$env:REPO/actions/runs/51455673567" | ConvertFrom-Json
             if ($run.head_sha -ne $sha) { throw 'Wrong build' }
             if ($run.status -ne 'completed') { Start-Sleep 15 }
           } until ($run.status -eq 'completed')
           if ($run.conclusion -ne 'success') { throw 'Not qualified' }
-          gh run download 51454496076 -R $env:REPO -n "unsigned-installer-$sha" -D candidate
-          gh run download 51454496076 -R $env:REPO -n source-qualification -D report
+          gh run download 51455673567 -R $env:REPO -n "unsigned-installer-$sha" -D candidate
+          gh run download 51455673567 -R $env:REPO -n source-qualification -D report
           $report = Get-Content report/source-qualification.json -Raw | ConvertFrom-Json
           $hash = (Get-FileHash candidate/Gentle-Vanguard-Setup-4.11.4.exe).Hash
           if (!$report.success -or $hash -ne ($report.results | Where-Object check -eq 'sha256-checksum').detail) { throw 'Wrong digest' }
