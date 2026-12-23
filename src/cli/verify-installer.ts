@@ -254,6 +254,23 @@ function main(): void {
     }
   }
 
+  // Preserve the original 30-second result and observe any delayed cleanup separately.
+  if (report.results.some((r) => r.check === 'silent-uninstall' && r.status === 'fail')) {
+    const probe = () => ({
+      registry: registryEntryPresent(), shortcuts: existsSync(shortcuts), directory: existsSync(sandbox),
+    });
+    const atDeadline = probe();
+    const start = Date.now();
+    while (Date.now() - start < 120000 && Object.values(probe()).some(Boolean)) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    }
+    const after = probe();
+    const entries = after.directory ? readdirSync(sandbox).slice(0, 16) : [];
+    const modules = existsSync(join(sandbox, 'node_modules', '.pnpm'));
+    report.results.push({ check: 'extended-cleanup-observation',
+      status: Object.values(after).some(Boolean) ? 'fail' : 'pass',
+      detail: JSON.stringify({atDeadline, after, extraMs: Date.now() - start, entries, modules}) });
+  }
   // Preserve failures for inspection; manual deletion would mask uninstall defects.
 
   report.success = report.results.every((r) => r.status !== 'fail');
