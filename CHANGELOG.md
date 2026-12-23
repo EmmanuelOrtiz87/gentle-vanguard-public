@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.11.5] - 2026-12-23
+
+- **Asistente en español.** La bienvenida, las instrucciones y los mensajes de error usan el mismo
+  idioma que el aviso de privacidad. Los títulos se ajustan a la ventana.
+- **Privacidad antes de instalar.** El aviso se muestra en texto plano y conserva las direcciones
+  web, las rutas y las advertencias de la guía. Podés volver a leerlo antes de elegir el destino.
+
 ## [4.11.4] - 2026-12-23
 
 - **Instalación en Windows.** El asistente muestra el aviso de privacidad y rechaza carpetas
