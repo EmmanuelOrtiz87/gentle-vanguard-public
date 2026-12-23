@@ -37,17 +37,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          $sha = '50f46983c3a91fbe5f3c17209d07972e1e230407'
+          $sha = 'cb29de5ffcb348aa7bca9afa3a9de80a7bcee896'
           do {
-            $run = gh api "repos/$env:REPO/actions/runs/51455673567" | ConvertFrom-Json
+            $run = gh api "repos/$env:REPO/actions/runs/51462527214" | ConvertFrom-Json
             if ($run.head_sha -ne $sha) { throw 'Wrong build' }
             if ($run.status -ne 'completed') { Start-Sleep 15 }
           } until ($run.status -eq 'completed')
           if ($run.conclusion -ne 'success') { throw 'Not qualified' }
-          gh run download 51455673567 -R $env:REPO -n "unsigned-installer-$sha" -D candidate
-          gh run download 51455673567 -R $env:REPO -n source-qualification -D report
+          gh run download 51462527214 -R $env:REPO -n "unsigned-installer-$sha" -D candidate
+          gh run download 51462527214 -R $env:REPO -n source-qualification -D report
           $report = Get-Content report/source-qualification.json -Raw | ConvertFrom-Json
-          $hash = (Get-FileHash candidate/Gentle-Vanguard-Setup-4.11.4.exe).Hash
+          $hash = (Get-FileHash candidate/Gentle-Vanguard-Setup-4.11.5.exe).Hash
           if (!$report.success -or $hash -ne ($report.results | Where-Object check -eq 'sha256-checksum').detail) { throw 'Wrong digest' }
           $hash
       - name: Read the welcome and privacy screens without installing
@@ -76,7 +76,7 @@ jobs:
             public struct Rect { public int x,y,r,b; }
           }
           '@
-          $app = Start-Process -FilePath (Resolve-Path candidate/Gentle-Vanguard-Setup-4.11.4.exe) -WindowStyle Hidden -PassThru
+          $app = Start-Process -FilePath (Resolve-Path candidate/Gentle-Vanguard-Setup-4.11.5.exe) -WindowStyle Hidden -PassThru
           foreach ($attempt in 1..45) {
             Start-Sleep 1
             $app.Refresh()
