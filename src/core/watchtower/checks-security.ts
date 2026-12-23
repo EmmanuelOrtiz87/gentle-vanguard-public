@@ -9,6 +9,7 @@ import { addResult, quiet, ROOT, RUNTIME_DIR, SESSION_DIR } from './context.js';
 import { fileExists, readJson, payloadFileOk } from './helpers.js';
 const logger = log('CORE-WATCHTOWER-CHECKS-SECURITY');
 import { log } from '../../utils/logger.js';
+import { findUnhiddenSpawnCalls } from '../../tools/check-process-launchers.js';
 
 // ─── Component: Security ────────────────────────────────────────────────────
 
@@ -306,6 +307,63 @@ export function collectWindowsScripts(root = ROOT): string[] {
   return out;
 }
 
+/**
+ * Configs de hooks repo-locales que consumen los HOSTS (Codex, Cursor, Claude).
+ * Los comandos los ejecuta el host con su propio shell: si dependen de sintaxis
+ * POSIX sin override Windows, o resuelven a un shim .cmd/.bat, el host abre
+ * cmd.exe/powershell por evento aunque el stack no spawnee nada (medido
+ * 2026-12-22: `.codex/hooks.json` usaba `$(git rev-parse ...)` sin override).
+ */
+const HOST_HOOK_CONFIGS = ['.codex/hooks.json', '.cursor/hooks.json', '.claude/settings.json'];
+
+/** Puro: audita comandos de hooks declarados en un JSON de config de host. */
+export function auditHostHookCommands(rel: string, content: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return [];
+  }
+  const issues: string[] = [];
+  const visit = (node: unknown, event: string): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, event);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    const command = typeof obj.command === 'string' ? obj.command.trim() : '';
+    if (command) {
+      const windowsOverride =
+        (typeof obj.command_windows === 'string' && obj.command_windows.trim()) ||
+        (typeof obj.commandWindows === 'string' && obj.commandWindows.trim()) ||
+        '';
+      if (!windowsOverride && /\$\(|\$\{/.test(command)) {
+        issues.push(
+          `${rel}: hook '${event || '?'}' usa sintaxis POSIX sin override Windows (command_windows)`,
+        );
+      }
+      const effective = windowsOverride || command;
+      const first = /^["']?([^\s"'/\\]+)/.exec(effective)?.[1];
+      if (first) {
+        const shim = resolvesToShim(first);
+        if (shim) {
+          issues.push(
+            `${rel}: hook '${event || '?'}' comando '${first}' resuelve al shim ${shim} — invocar node/exe directo`,
+          );
+        }
+      }
+    }
+    for (const [key, value] of Object.entries(obj)) {
+      if (key === 'command' || key === 'command_windows' || key === 'commandWindows') continue;
+      const keepEvent = key === 'hooks' || key === 'matcher' || /^\d+$/.test(key);
+      visit(value, keepEvent ? event : key);
+    }
+  };
+  visit(parsed, '');
+  return issues;
+}
+
 export async function checkHiddenSpawns() {
   if (!quiet) console.log('  [Hidden Spawns] Checking invisible-execution invariants...');
 
@@ -320,7 +378,9 @@ export async function checkHiddenSpawns() {
   const scanDirs = [
     join(ROOT, 'src'),
     join(ROOT, 'apps', 'web-dashboard', 'server'),
-    join(ROOT, 'build'),
+    // `build/` es salida gitignored (copia stale de fuentes): auditar acá
+    // marcaba copias viejas de release-manual.ts cuando la fuente ya estaba
+    // corregida. La fuente la cubre audit:process-launchers (src/apps/scripts/tests/tools).
   ];
 
   const walk = (dir: string): string[] => {
@@ -346,7 +406,8 @@ export async function checkHiddenSpawns() {
       // orchestrator AND the split watchtower/ modules (F2.5).
       if (
         file.endsWith(join('core', 'maintenance-watchtower.ts')) ||
-        file.includes(join('core', 'watchtower'))
+        file.includes(join('core', 'watchtower')) ||
+        file.endsWith(join('core', 'run-command.ts'))
       ) {
         continue;
       }
@@ -375,14 +436,10 @@ export async function checkHiddenSpawns() {
         issues.push(`${rel}: launcher 'cmd /k' (ventana persistente)`);
       }
 
-      const execRe = /(^|[^\w.])(execSync|exec)\(/g;
-      let m: RegExpExecArray | null;
-      while ((m = execRe.exec(content)) !== null) {
-        const after = content.slice(execRe.lastIndex, execRe.lastIndex + 300);
-        if (/^\s*['"`](powershell|pwsh|npx |cmd )/.test(after) && !after.includes('windowsHide')) {
-          const line = content.slice(0, m.index).split('\n').length;
-          issues.push(`${rel}:${line} ${m[2]}() con comando shell sin windowsHide`);
-        }
+      for (const hit of findUnhiddenSpawnCalls(content)) {
+        issues.push(
+          `${rel}:${hit.line} ${hit.api}() sin windowsHide:true (${hit.reason}) — usar run-command`,
+        );
       }
     }
   }
@@ -412,6 +469,19 @@ export async function checkHiddenSpawns() {
     for (const hit of scanWindowsScript(content)) {
       issues.push(`${rel}:${hit.line} ${hit.issue}`);
     }
+  }
+
+  // 7. Hooks declarados por el repo que el host ejecuta con su shell.
+  for (const rel of HOST_HOOK_CONFIGS) {
+    const full = join(ROOT, rel);
+    if (!existsSync(full)) continue;
+    let content: string;
+    try {
+      content = readFileSync(full, 'utf8');
+    } catch {
+      continue;
+    }
+    issues.push(...auditHostHookCommands(rel, content));
   }
 
   if (issues.length === 0) {

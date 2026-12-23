@@ -13,6 +13,7 @@ const estimatorPath = resolve(
 test('JSON estimate retains its fields and marks confidence uncalibrated', () => {
   const result = spawnSync(process.execPath, ['--import', 'tsx', estimatorPath, '--json'], {
     encoding: 'utf8',
+    windowsHide: true,
   });
 
   assert.equal(result.status, 0, result.stderr);
@@ -42,6 +43,7 @@ test('JSON estimate retains its fields and marks confidence uncalibrated', () =>
 test('text estimate states its uncalibrated basis and cost assumptions', () => {
   const result = spawnSync(process.execPath, ['--import', 'tsx', estimatorPath], {
     encoding: 'utf8',
+    windowsHide: true,
   });
 
   assert.equal(result.status, 0, result.stderr);
@@ -59,7 +61,7 @@ test('PR-size JSON preserves its existing fields and marks the heuristic uncalib
   const result = spawnSync(
     process.execPath,
     ['--import', 'tsx', estimatorPath, '--action', 'pr-size', '--json'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', windowsHide: true },
   );
 
   assert.equal(result.status, 0, result.stderr);
@@ -81,7 +83,7 @@ test('high-complexity warning remains actionable without claiming confidence', (
   const result = spawnSync(
     process.execPath,
     ['--import', 'tsx', estimatorPath, '--complexity', '4'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', windowsHide: true },
   );
 
   assert.equal(result.status, 0, result.stderr);

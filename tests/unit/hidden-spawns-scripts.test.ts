@@ -13,6 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  auditHostHookCommands,
   collectWindowsScripts,
   scanWindowsScript,
 } from '../../src/core/watchtower/checks-security.js';
@@ -44,6 +45,36 @@ test('scanWindowsScript: comentarios (#, ::, REM) no cuentan; número de línea 
   const hits = scanWindowsScript(content);
   assert.equal(hits.length, 1);
   assert.equal(hits[0].line, 4);
+});
+
+test('auditHostHookCommands: POSIX sin command_windows se flaggea; con override Windows no', () => {
+  const codexShape = (hook: Record<string, unknown>) =>
+    JSON.stringify({
+      hooks: {
+        UserPromptSubmit: [{ hooks: [{ type: 'command', timeout: 5, ...hook }] }],
+      },
+    });
+  const posix =
+    'node --import tsx "$(git rev-parse --show-toplevel)/src/tokens/codex-guard-hook.ts"';
+  const flagged = auditHostHookCommands('.codex/hooks.json', codexShape({ command: posix }));
+  assert.equal(flagged.length, 1);
+  assert.match(flagged[0], /UserPromptSubmit/);
+  assert.match(flagged[0], /command_windows/);
+
+  const overridden = auditHostHookCommands(
+    '.codex/hooks.json',
+    codexShape({
+      command: posix,
+      command_windows: 'powershell.exe -NoProfile -Command "node x.ts"',
+    }),
+  );
+  assert.deepEqual(overridden, []);
+
+  const cursorShape = JSON.stringify({
+    version: 1,
+    hooks: { stop: [{ command: 'bun run .cursor/hooks/grind.ts' }] },
+  });
+  assert.deepEqual(auditHostHookCommands('.cursor/hooks.json', cursorShape), []);
 });
 
 test('collectWindowsScripts: root + stack dirs, ignora .archive/node_modules/build raíz', () => {

@@ -50,9 +50,11 @@ export interface DependabotAlert {
   state: string;
   dependency?: { manifest_path?: string; package?: { name?: string; ecosystem?: string } };
   security_advisory?: { ghsa_id?: string; cve_id?: string; severity?: string; summary?: string };
+  security_vulnerability?: { first_patched_version?: { identifier: string } | null };
 }
 
 export interface BaselineEntry {
+  untilPatched?: { alertNumber: number; advisory: string };
   /** Foresta a cubrir: matchea si el manifest incluye este substring. */
   manifest?: string;
   /** Paquete vulnerable (oido). */
@@ -98,6 +100,15 @@ const DEFAULT_BASELINE: BaselineConfig = {
 function matches(entry: BaselineEntry, alert: DependabotAlert): boolean {
   const manifest = alert.dependency?.manifest_path ?? '';
   const pkg = alert.dependency?.package?.name ?? '';
+  if (entry.untilPatched !== undefined) {
+    return (
+      !!entry.manifest && manifest === entry.manifest &&
+      !!entry.pkg && pkg === entry.pkg &&
+      alert.number === entry.untilPatched.alertNumber &&
+      alert.security_advisory?.ghsa_id === entry.untilPatched.advisory &&
+      alert.security_vulnerability?.first_patched_version === null
+    );
+  }
   const manifestOk = !entry.manifest || manifest.includes(entry.manifest);
   const pkgOk = !entry.pkg || pkg === entry.pkg;
   return manifestOk && pkgOk;

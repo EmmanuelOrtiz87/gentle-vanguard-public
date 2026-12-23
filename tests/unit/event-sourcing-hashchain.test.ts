@@ -23,6 +23,7 @@ function run(args: string[]): string {
       cwd: ROOT,
       encoding: 'utf-8',
       env: { ...process.env, SESSION_ID: 'test-session' },
+      windowsHide: true,
     },
   );
 }

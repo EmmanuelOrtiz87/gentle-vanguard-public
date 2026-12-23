@@ -61,7 +61,7 @@ interface GitResult {
 
 function spawnGit(dir: string, args: string[]): GitResult {
   // Sincrónico simple: tests, no hot path. argv directo.
-  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf-8' });
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf-8', windowsHide: true });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 

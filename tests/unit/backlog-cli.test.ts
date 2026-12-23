@@ -21,6 +21,7 @@ function runCli(dbDir: string, args: string[], tenant?: string): string {
       ...(tenant ? { GENTLE_TENANT_ID: tenant } : {}),
     },
     encoding: 'utf8',
+    windowsHide: true,
   });
 }
 

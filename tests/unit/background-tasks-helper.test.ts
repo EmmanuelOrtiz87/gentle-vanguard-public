@@ -15,6 +15,7 @@ function runScript(args: string[]): { status: number; stdout: string; stderr: st
     encoding: 'utf-8',
     timeout: 60_000,
     shell: true,
+    windowsHide: true,
   });
   return { status: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }

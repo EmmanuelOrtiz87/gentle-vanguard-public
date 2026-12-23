@@ -81,6 +81,7 @@ function runCli(...args: string[]): { status: number | null; stdout: string; std
     {
       cwd: ROOT,
       encoding: 'utf-8',
+      windowsHide: true,
     },
   );
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };

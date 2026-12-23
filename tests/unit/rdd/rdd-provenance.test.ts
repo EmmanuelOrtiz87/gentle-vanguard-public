@@ -59,6 +59,7 @@ function provenanceDirty(): boolean {
       cwd: ROOT,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     return out.trim().length > 0;
   } catch {

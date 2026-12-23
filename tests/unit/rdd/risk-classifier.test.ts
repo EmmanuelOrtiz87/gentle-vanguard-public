@@ -19,7 +19,7 @@ console.log('Testing RDD Risk Classifier...\n');
 // test: es una lotería. Acá se importa y clasifica contra un repo temporal
 // vacío.
 const sandbox = mkdtempSync(join(tmpdir(), 'gv-risk-classifier-'));
-execFileSync('git', ['init', '-q'], { cwd: sandbox });
+execFileSync('git', ['init', '-q'], { cwd: sandbox, windowsHide: true });
 const previousCwd = process.cwd();
 process.chdir(sandbox);
 

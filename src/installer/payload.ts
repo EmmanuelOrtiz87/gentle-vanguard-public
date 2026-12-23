@@ -19,6 +19,7 @@ import {
   copyFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { readJsonOrThrow } from '../core/json-io.js';
 
 export interface PayloadResult {
   stagedDir: string;
@@ -28,6 +29,8 @@ export interface PayloadResult {
 
 /** Paths that must never enter an installer payload (defense in depth). */
 const SECRET_PATH_PATTERNS: RegExp[] = [
+  // Client fixtures refer to internal Confluence pages and private scripts.
+  /(^|[/\\])(alexandria|khorall)-[^/\\]+\.test\.ts$/i,
   /(^|[/\\])keys([/\\]|$)/i,
   /\.key$/i,
   /\.pem$/i,
@@ -52,6 +55,20 @@ export const PRIVATE_CLIENT_SOURCE_PATHS = [
   'src/alexandria/documentation-scope.ts',
   'src/atlassian/reports/ott-confluence',
 ] as const;
+
+// upstream-watch.json is generated only from the reviewed public copy.
+const PUBLIC_CONFIG_INPUTS = new Set([
+  'config/README.md',
+  'config/PSScriptAnalyzerSettings.psd1',
+  'config/ai-review.example.json',
+  'config/github-runner.example.json',
+  'config/installer-manifest.json',
+  'config/model-router.json',
+  'config/session-autostart.config.json',
+  'config/upstream-watch.public.json',
+  'config/workspace.example.json',
+  'config/workspace.portable.example.json',
+]);
 
 /** Shared by NSIS staging and the public source exporter. */
 export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
@@ -101,8 +118,16 @@ export function finalizePublicRuntime(root: string, target: string): void {
         'apps:private',
         'qa:monitor',
         'qa:products',
+        'atlassian:report',
+        'mp:simulate',
+        'mp:reconcile',
+        'mp:refund:record',
+        'qa:quality',
       ])
         delete data.scripts[command];
+      for (const command of Object.keys(data.scripts)) {
+        if (/^(alexandria|khorall):/.test(command)) delete data.scripts[command];
+      }
       writeFileSync(pkg, JSON.stringify(data, null, 2) + '\n');
     }
   }
@@ -222,7 +247,8 @@ export function stagePayload(repoRoot: string, stagedDir: string): PayloadResult
     cpSync(source, join(target, entry.path), {
       recursive: true,
       filter: (src) => {
-        const rel = src.slice(root.length + 1);
+        const rel = src.slice(root.length + 1).replaceAll('\\', '/');
+        if (rel.startsWith('config/')) return PUBLIC_CONFIG_INPUTS.has(rel);
         return !isExcludedPath(rel) && (!/^docs([/\\]|$)/.test(rel) || isPublicDocumentation(rel));
       },
     });
@@ -230,5 +256,12 @@ export function stagePayload(repoRoot: string, stagedDir: string): PayloadResult
   }
 
   finalizePublicRuntime(root, target);
+  // A local filesystem server must never inherit the publisher's home directory.
+  const configPath = join(target, 'opencode.json');
+  const config = readJsonOrThrow<{ mcp?: { servers?: { filesystem?: unknown } } }>(configPath);
+  if (config.mcp?.servers?.filesystem) {
+    delete config.mcp.servers.filesystem;
+    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+  }
   return { stagedDir: target, copiedEntries, skippedSecretPaths };
 }

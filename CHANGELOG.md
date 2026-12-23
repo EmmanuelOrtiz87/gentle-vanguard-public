@@ -1,5 +1,16 @@
 # Changelog
 
+## [4.11.0] - 2026-12-23
+
+- **Instalador de Windows.** El paquete incluye solo la configuración de distribución y omite las
+  rutas personales del servidor de archivos de OpenCode.
+- **Consumo en Codex.** Cada conversación lleva su propia cuenta de tokens y recibe sus avisos de
+  consumo por separado.
+- **Actualizaciones.** El monitor permite programar una revisión diaria con
+  `npm run upwatch:register` en Windows. Los avisos indican qué cambió en las fuentes supervisadas.
+- **Detección de secretos.** El análisis reconoce las sumas de verificación completas de pip y evita
+  confundirlas con identificadores de aplicaciones de Facebook.
+
 ## [4.10.0] - 2026-12-18
 
 - **Selección de modelos.** El enrutador considera las capacidades, el costo y el contexto

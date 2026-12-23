@@ -24,7 +24,8 @@ import { pathToFileURL } from 'node:url';
 import { runSync } from '../core/run-command';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
-const sh = (cmd: string): string => execSync(cmd, { cwd: ROOT, encoding: 'utf8' }).trim();
+const sh = (cmd: string): string =>
+  execSync(cmd, { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim();
 
 /**
  * Mismas rutas que create-installer: PATH + instalaciones estándar de Windows.

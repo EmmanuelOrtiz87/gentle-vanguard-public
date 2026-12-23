@@ -28,9 +28,13 @@ test('isBlockingOmission: N/A no bloquea, el resto sí', () => {
   assert.equal(isBlockingOmission('package.json is missing'), true);
 });
 
-test('readNaDeclarations: censor (0 .ts) honra su declaración de typecheck', () => {
-  const na = readNaDeclarations('censor');
-  assert.ok(na.typecheck, 'censor debería tener declaración N/A de typecheck');
+test('readNaDeclarations: Censor requiere typecheck desde la incorporación de TypeScript', () => {
+  assert.equal(readNaDeclarations('censor').typecheck, undefined);
+});
+
+test('readNaDeclarations: design-gallery (0 .ts) honra su declaración de typecheck', () => {
+  const na = readNaDeclarations('design-gallery');
+  assert.ok(na.typecheck, 'design-gallery debería tener declaración N/A de typecheck');
   assert.ok(na.typecheck!.includes('0 archivos .ts'), `razón sin evidencia: ${na.typecheck}`);
 });
 

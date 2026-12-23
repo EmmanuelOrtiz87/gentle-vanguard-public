@@ -8,6 +8,7 @@ import { getDeps } from '../../src/infrastructure/dependency-validator.ts';
 
 const gitHooksDirectory = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], {
   encoding: 'utf8',
+  windowsHide: true,
 }).trim();
 const preCommitPath = resolve(process.cwd(), gitHooksDirectory, 'pre-commit');
 
@@ -20,7 +21,11 @@ test(
     checkPlatform(results);
 
     const hookCheck = results.find((result) => result.name === 'Lefthook Hooks');
-    assert.equal(hookCheck?.status, 'PASS', hookCheck?.message ?? 'Lefthook check was not reported');
+    assert.equal(
+      hookCheck?.status,
+      'PASS',
+      hookCheck?.message ?? 'Lefthook check was not reported',
+    );
   },
 );
 

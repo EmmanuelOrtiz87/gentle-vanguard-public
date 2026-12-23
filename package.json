@@ -1,6 +1,6 @@
 {
   "type": "module",
-  "version": "4.10.0",
+  "version": "4.11.0",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "pnpm": ">=11.0.0",
@@ -20,14 +20,6 @@
     "agenda:sync": "node --import tsx src/ops/agenda-parity.ts --apply",
     "agent:bus": "npx tsx src/orchestration/agent-message-bus.ts",
     "agents:probe": "node --import tsx src/agents/editorial-operability.ts",
-    "alexandria:pilot:evidence": "node --import tsx scripts/alexandria/pilot-local-evidence.ts",
-    "alexandria:access": "node --import tsx scripts/khorall/check-access.ts",
-    "khorall:trial": "node --import tsx scripts/khorall/check-trial.ts",
-    "alexandria:contract:check": "node --import tsx scripts/alexandria/sync-core-contract.ts --check",
-    "alexandria:contract:sync": "node --import tsx scripts/alexandria/sync-core-contract.ts",
-    "alexandria:parity:check": "node --import tsx scripts/alexandria/check-contract-parity.ts",
-    "alexandria:prompt:check": "node --import tsx scripts/alexandria/extract-prompt.ts --check",
-    "alexandria:prompt:sync": "node --import tsx scripts/alexandria/extract-prompt.ts",
     "analytics:build": "cd apps/gv-analytics && pnpm build",
     "analytics:dev": "cd apps/gv-analytics && pnpm dev",
     "analytics:start": "npx tsx src/ops/gv-analytics-launcher.ts",
@@ -779,12 +771,7 @@
     "publish:public": "node --import tsx src/infrastructure/sync-to-public.ts",
     "publish:readback": "node --import tsx src/infrastructure/public-readback.ts",
     "academy:delivery": "node apps/academy-portal/scripts/verify-delivery-contract.mjs",
-    "owasp:top10:agentic": "npx tsx src/security/owasp/owasp-agentic-top10.ts report --agentic --strict",
-    "atlassian:report": "node --import tsx src/atlassian/reports/ott-confluence/cli.ts",
-    "mp:simulate": "node --import tsx --test src/mp-bridge/*.test.ts tests/integration/academy-refund.test.ts tests/integration/academy-finance.test.ts tests/integration/academy-crm-refund.test.ts",
-    "mp:reconcile": "node --import tsx src/commerce/academy-finance.ts",
-    "mp:refund:record": "node --import tsx src/commerce/academy-refund.ts",
-    "qa:quality": "node --import tsx tests/integration/quality-cycle.ts"
+    "owasp:top10:agentic": "npx tsx src/security/owasp/owasp-agentic-top10.ts report --agentic --strict"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "0.8.0",

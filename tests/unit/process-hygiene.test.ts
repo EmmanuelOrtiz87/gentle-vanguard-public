@@ -552,9 +552,14 @@ test('Gentle Music started via pnpm-exec shim path is still classified', () => {
 
 test('guardGitRepoConfig: repara core.bare=true en un repo bare y es idempotente', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gv-bare-guard-'));
-  const g = (args: string[]) => spawnSync('git', args, { cwd: dir, encoding: 'utf-8' });
+  const g = (args: string[]) =>
+    spawnSync('git', args, { cwd: dir, encoding: 'utf-8', windowsHide: true });
   const bareConfig = () =>
-    spawnSync('git', ['--git-dir', dir, 'config', 'core.bare'], { cwd: dir, encoding: 'utf-8' });
+    spawnSync('git', ['--git-dir', dir, 'config', 'core.bare'], {
+      cwd: dir,
+      encoding: 'utf-8',
+      windowsHide: true,
+    });
   try {
     g(['init', '--bare']);
     assert.strictEqual(bareConfig().stdout.trim(), 'true');
@@ -573,7 +578,8 @@ test('guardGitRepoConfig: repara core.bare=true en un repo bare y es idempotente
 
 test('guardGitRepoConfig: repo normal no se toca', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gv-normal-guard-'));
-  const g = (args: string[]) => spawnSync('git', args, { cwd: dir, encoding: 'utf-8' });
+  const g = (args: string[]) =>
+    spawnSync('git', args, { cwd: dir, encoding: 'utf-8', windowsHide: true });
   try {
     g(['init']);
     g(['config', 'user.email', 't@t.local']);

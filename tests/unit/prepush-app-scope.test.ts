@@ -72,7 +72,11 @@ describe('clasificador de alcance de apps', () => {
     // `-z` para que git NO entrecomille los paths con caracteres no-ASCII:
     // sin eso, un archivo con acentos llega como `"skills/.../xxx.html"` y el
     // clasificador lo ve como un path desconocido (falso positivo).
-    const raw = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf-8' });
+    const raw = execFileSync('git', ['ls-files', '-z'], {
+      cwd: ROOT,
+      encoding: 'utf-8',
+      windowsHide: true,
+    });
     const files = raw.split('\0').filter(Boolean);
     const undeclared = files.filter(
       (file) => classifyAppScope([file], sameContent).mode === 'unknown',

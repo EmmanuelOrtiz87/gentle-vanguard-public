@@ -44,6 +44,32 @@ const BASELINE: BaselineConfig = {
 };
 
 describe('dependabot-alerts-gate: classifyOpenAlerts', () => {
+  it('solo tolera la alerta exacta mientras GitHub confirma que no hay parche', () => {
+    const config = {
+      entries: [{
+        manifest: 'package-lock.json',
+        pkg: 'minimatch',
+        untilPatched: { alertNumber: 428, advisory: 'GHSA-test' },
+        reason: 'sin parche',
+        source: 'test',
+      }],
+    };
+    const open = alert(428, { security_vulnerability: { first_patched_version: null } });
+    const others = [
+      { ...open, number: 429 },
+      { ...open, security_advisory: { ghsa_id: 'GHSA-other' } },
+      { ...open, dependency: { ...open.dependency, manifest_path: 'other/package-lock.json' } },
+      { ...open, dependency: { ...open.dependency, package: { name: 'other' } } },
+      alert(428),
+      { ...open, security_vulnerability: {} },
+      { ...open, security_vulnerability: { first_patched_version: { identifier: '1.0.1' } } },
+    ];
+    const result = classifyOpenAlerts([open, ...others], config);
+    assert.equal(result.tolerated.length, 1);
+    assert.equal(result.violations.length, others.length);
+    assert.equal(classifyOpenAlerts([open], config).tolerated.length, 1);
+  });
+
   it('clasifica 0 alertas abiertas como pass limpio', () => {
     const { tolerated, violations } = classifyOpenAlerts([], BASELINE);
     assert.equal(tolerated.length, 0);

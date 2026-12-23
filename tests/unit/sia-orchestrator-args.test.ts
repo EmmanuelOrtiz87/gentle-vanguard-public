@@ -37,7 +37,7 @@ test('acción posicional se parsea (init con --task-spec crea la sesión)', () =
         '--output-dir',
         outDir,
       ],
-      { encoding: 'utf-8', timeout: 60_000 },
+      { encoding: 'utf-8', timeout: 60_000, windowsHide: true },
     );
     assert.match(out, /status: init/);
     assert.ok(existsSync(join(outDir, 'args-test', 'state.json')), 'la sesión debe existir');
@@ -52,7 +52,7 @@ test('status sobre sesión inexistente falla HONESTO (no crea nada)', () => {
     const r = spawnSync(
       process.execPath,
       ['--import', 'tsx', CLI, 'status', '--session-id', 'fantasma', '--output-dir', outDir],
-      { encoding: 'utf-8', timeout: 60_000 },
+      { encoding: 'utf-8', timeout: 60_000, windowsHide: true },
     );
     assert.notEqual(r.status, 0);
     assert.match(String(r.stdout), /Session not found/);

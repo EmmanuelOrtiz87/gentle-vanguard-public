@@ -65,7 +65,8 @@ overrides:
   # parcheado en 6.16.1 (publicado 2026-10-14). Subido desde '>=6.15.4' porque
   # el lock seguía resolviendo 6.16.0.
   qs: '>=6.16.1'
-  hono: '>=4.13.16'
+  hono: '4.13.26'
+  es-toolkit: '1.53.1'
   postcss: '>=8.5.23'
   # GHSA-g3hv-75wg-m249 (minimatch >=7.0.0 <11.0.1, moderate, DoS por
   # amplificacion de globparts). El lock resolvia 10.2.6 (vulnerable) via
@@ -116,4 +117,5 @@ overrides:
   proxy-addr: '>=2.0.8'
   # Patched shell parser used by development tooling.
   shell-quote: '>=1.11.0'
-  postcss-selector-parser: '>=7.1.6'
+  postcss-selector-parser: '>=7.1.8'
+  domutils: '>=4.1.0'

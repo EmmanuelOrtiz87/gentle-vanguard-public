@@ -79,7 +79,10 @@ describe('session-claims', () => {
     mod.claim('apps/foxtrot', { session: 'sesion-1', ttlMin: 5 });
     assert.equal(mod.release('apps/foxtrot', 'sesion-otra'), false);
     assert.equal(mod.release('apps/foxtrot', 'sesion-1'), true);
-    assert.equal(mod.listClaims().some((c) => c.resource === 'apps/foxtrot'), false);
+    assert.equal(
+      mod.listClaims().some((c) => c.resource === 'apps/foxtrot'),
+      false,
+    );
   });
 
   it('renew extiende expiry; renew sin claim → false', () => {
@@ -105,13 +108,13 @@ describe('session-claims', () => {
     execFileSync(
       process.execPath,
       ['--import', 'tsx', scriptPath, 'claim', 'apps/cli-test', '--ttl', '5'],
-      { cwd: repoRoot, env },
+      { cwd: repoRoot, env, windowsHide: true },
     );
-    const out = execFileSync(
-      process.execPath,
-      ['--import', 'tsx', scriptPath, 'list'],
-      { cwd: repoRoot, env },
-    ).toString();
+    const out = execFileSync(process.execPath, ['--import', 'tsx', scriptPath, 'list'], {
+      cwd: repoRoot,
+      env,
+      windowsHide: true,
+    }).toString();
     assert.match(out, /apps\/cli-test/);
     assert.match(out, /cli-sesion/);
   });

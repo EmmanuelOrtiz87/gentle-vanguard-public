@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { classify, parseWorktrees, collectWorktrees } from '../../src/ops/worktree-hygiene.js';
 
 const git = (args: string[], cwd: string) => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} falló: ${r.stderr}`);
   return (r.stdout || '').trim();
 };

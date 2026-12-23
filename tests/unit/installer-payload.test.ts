@@ -2,7 +2,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  rmSync,
+  readdirSync,
+  readFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isExcludedPath, stagePayload, PAYLOAD_ENTRIES } from '../../src/installer/payload.ts';
@@ -63,6 +71,8 @@ function makeFakeRepo(): string {
 test('isExcludedPath refuses keys, key material, env files and runtime state', () => {
   for (const p of [
     'keys/master.key',
+    'alexandria-drafts.test.ts',
+    'tests/unit/khorall-header.test.ts',
     'keys\\master.key',
     'secrets/api.key',
     'cert.pem',
@@ -85,6 +95,34 @@ test('isExcludedPath refuses keys, key material, env files and runtime state', (
 test('isExcludedPath allows normal distribution paths', () => {
   for (const p of ['src/core/demo.ts', 'config/installer-manifest.json', 'docs/guide.md']) {
     assert.equal(isExcludedPath(p), false, `expected inclusion for ${p}`);
+  }
+});
+
+test('installer ships only reviewed configuration and leaves local settings intact', () => {
+  const repo = makeFakeRepo();
+  const stage = join(repo, '_stage');
+  try {
+    const config = join(repo, 'config');
+    mkdirSync(join(config, 'internal'));
+    writeFileSync(join(config, 'internal/client.json'), 'private');
+    writeFileSync(join(config, 'future.json'), 'private');
+    writeFileSync(join(config, 'upstream-watch.json'), 'private');
+    writeFileSync(join(config, 'upstream-watch.public.json'), '{}');
+    writeFileSync(
+      join(repo, 'opencode.json'),
+      '{"mcp":{"servers":{"filesystem":{"command":["private"]}}}}',
+    );
+    stagePayload(repo, stage);
+    assert.deepEqual(readdirSync(join(stage, 'config')).sort(), [
+      'installer-manifest.json',
+      'upstream-watch.json',
+      'upstream-watch.public.json',
+    ]);
+    assert.equal(readFileSync(join(stage, 'config/upstream-watch.json'), 'utf8'), '{}');
+    assert.doesNotMatch(readFileSync(join(stage, 'opencode.json'), 'utf8'), /private/);
+    assert.match(readFileSync(join(repo, 'opencode.json'), 'utf8'), /private/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 });
 

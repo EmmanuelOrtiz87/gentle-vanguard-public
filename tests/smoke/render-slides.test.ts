@@ -23,7 +23,11 @@ const EXAMPLE = resolve(ROOT, 'apps/design-gallery/examples/carrusel-ejemplo.htm
 const OUT = resolve(ROOT, '.runtime/render-slides-test');
 
 const run = (args: string[]) =>
-  execFileSync(process.execPath, [TOOL, ...args], { encoding: 'utf-8', timeout: 180_000 });
+  execFileSync(process.execPath, [TOOL, ...args], {
+    encoding: 'utf-8',
+    timeout: 180_000,
+    windowsHide: true,
+  });
 
 function pngSize(path: string): { width: number; height: number } {
   // Los PNG empiezan con la firma y el IHDR en los primeros 24 bytes.
@@ -58,7 +62,7 @@ test('render-slides falla con código 1 si no hay slides', () => {
       assert.equal(error.status, 1, 'debe salir con código 1');
       assert.match(String(error.stderr), /No encontré slides/, 'debe decir por qué');
       return true;
-    }
+    },
   );
 });
 
