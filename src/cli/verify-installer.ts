@@ -204,6 +204,25 @@ function main(): void {
     });
   }
 
+  // First launch from the installed directory, with no checkout dependencies on PATH.
+  if (installedOk && report.results.every((r) => r.status !== 'fail')) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+      !/TOKEN|SECRET|PASSWORD|AUTH|^ACTIONS_|^GITHUB_|^NODE_PATH$/i.test(key)));
+    const run = spawnSync('cmd.exe', ['/d', '/c', 'bootstrap.cmd'], {
+      cwd: sandbox, windowsHide: true, encoding: 'utf8', timeout: 420000,
+      input: '\r\n\r\n', env, maxBuffer: 4 * 1024 * 1024,
+    });
+    const log = [run.stdout, run.stderr].join('\n');
+    const details = log.split(/\r?\n/).filter((line) =>
+      /error|failed|missing|ERR_|not found|Cannot |Bootstrap finished|not recognized|unsupported|^\[X\]/i.test(line)
+      && !/token|authorization|password|secret|https?:/i.test(line))
+      .slice(-16).map((line) => line.slice(0, 220));
+    const ready = run.status === 0 && log.includes('Bootstrap finished') &&
+      existsSync(join(sandbox, 'node_modules')) && !log.includes('Bootstrap failed in:');
+    report.results.push({check: 'first-launch', status: ready ? 'pass' : 'fail',
+      detail: JSON.stringify({exit: run.status, error: run.error?.message, details})});
+  }
+
   // Check 5: silent uninstall + cleanup
   if (installedOk) {
     const uninstaller = join(sandbox, 'uninstall.exe');
