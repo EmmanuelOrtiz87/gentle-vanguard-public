@@ -15,6 +15,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isExcludedPath, stagePayload, PAYLOAD_ENTRIES } from '../../src/installer/payload.ts';
 
+import { renderPrivacyNotice } from '../../src/installer/privacy-notice.ts';
+
+test('NSIS privacy page keeps links, accents and data warnings in plain Spanish', () => {
+  const source = readFileSync('docs/guides/installer-privacy.md', 'utf8');
+  const notice = renderPrivacyNotice(source);
+  assert.equal(renderPrivacyNotice(source.replace(/\r?\n/g, '\r\n')), notice);
+  assert.doesNotMatch(notice, /^#|`|\]\(|(?<!\r)\n/m);
+  for (const [, value] of source.matchAll(/\((https:\/\/[^)]+)\)/g))
+    assert.ok(notice.includes(value));
+  assert.match(notice, /Conservación y eliminación/);
+  assert.match(notice, /\.runtime\/gentle-vanguard\.db/);
+  assert.match(notice, /node_modules se elimina completo/);
+  assert.throws(() => renderPrivacyNotice('  '), /Missing/);
+});
+
 const editorialFiles = [
   'providers/whisper-api.ts',
   'providers/subtitles.ts',

@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runSync } from '../core/run-command.js';
 import { inventory } from '../installer/remove-dependencies.js';
+import { renderPrivacyNotice } from '../installer/privacy-notice.js';
 import { stagePayload } from '../installer/payload.js';
 import { finalizeInstaller } from '../installer/finalize.js';
 
@@ -152,7 +153,7 @@ function generateNsi({ version, stageDir, nsiPath }: NsiOptions): void {
   const policy = readFileSync(join(stageDir, 'docs', 'guides', 'installer-privacy.md'), 'utf8');
   if (!policy.trim()) throw new Error('Missing installer privacy notice');
   // NSIS reads Unicode page text with a UTF-16LE BOM.
-  writeFileSync(notice, '\uFEFF' + policy.replace(/\r?\n/g, '\r\n'), 'utf16le');
+  writeFileSync(notice, '\uFEFF' + renderPrivacyNotice(policy), 'utf16le');
   const manifest = join(BUILD_DIR, 'inventory.json');
   writeFileSync(manifest, JSON.stringify(inventory(stageDir)));
   const product = 'Gentle-Vanguard';
@@ -188,14 +189,14 @@ InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
 
 !define MUI_FINISHPAGE_RUN "$INSTDIR\\bootstrap.cmd"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
-!define MUI_FINISHPAGE_RUN_TEXT "Download locked packages with pnpm and create a local Nexus database"
+!define MUI_FINISHPAGE_RUN_TEXT "Descargar paquetes con pnpm y crear la base local de Nexus"
 
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_PAGE_HEADER_TEXT "Privacy and system changes"
-!define MUI_PAGE_HEADER_SUBTEXT "Review what changes before choosing an installation folder."
-!define MUI_LICENSEPAGE_TEXT_TOP "Setup adds Start Menu shortcuts and a per-user uninstall entry. Full notice in Spanish below."
-!define MUI_LICENSEPAGE_TEXT_BOTTOM "Leave bootstrap unchecked to skip package downloads. Node.js 22.18+ is required for removal."
-!define MUI_LICENSEPAGE_BUTTON "Next >"
+!define MUI_PAGE_HEADER_TEXT "Privacidad y cambios en el equipo"
+!define MUI_PAGE_HEADER_SUBTEXT "Revisá el aviso antes de elegir la carpeta de instalación."
+!define MUI_LICENSEPAGE_TEXT_TOP "El programa crea accesos en Inicio y registra la instalación para tu cuenta."
+!define MUI_LICENSEPAGE_TEXT_BOTTOM "La descarga de paquetes es opcional. Para desinstalar necesitás Node.js 22.18 o posterior."
+!define MUI_LICENSEPAGE_BUTTON "Siguiente >"
 !insertmacro MUI_PAGE_LICENSE "${notice}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -205,19 +206,19 @@ InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
-!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Spanish"
 
 Function CheckPrerequisites
   nsExec::ExecToStack 'cmd /c node --version'
   Pop $0
   \${If} $0 != 0
-    MessageBox MB_YESNO|MB_ICONQUESTION "Node.js was not detected on this machine.$\\n$\\nGentle-Vanguard needs Node.js 22.18+ and pnpm 11+.$\\nOpen https://nodejs.org to download Node.js now?" IDYES openNode IDNO continueInstall
+    MessageBox MB_YESNO|MB_ICONQUESTION "No se detectó Node.js en el equipo.$\\n$\\nGentle-Vanguard requiere Node.js 22.18+ y pnpm 11+.$\\n¿Querés abrir https://nodejs.org para descargar Node.js?" IDYES openNode IDNO continueInstall
     openNode:
       ExecShell "open" "https://nodejs.org"
-      MessageBox MB_OK|MB_ICONINFORMATION "After installing Node.js, run:$\\n  npm install -g pnpm@11$\\nand then launch $INSTDIR\\bootstrap.cmd"
+      MessageBox MB_OK|MB_ICONINFORMATION "Después de instalar Node.js, ejecutá$\\n  npm install -g pnpm@11$\\ny después ejecutá $INSTDIR\\bootstrap.cmd"
       Abort
     continueInstall:
-      DetailPrint "Continuing without Node.js - bootstrap will guide the user."
+      DetailPrint "La instalación continúa sin Node.js. Seguí las instrucciones de bootstrap.cmd."
   \${EndIf}
 FunctionEnd
 
@@ -257,7 +258,7 @@ Function RequireEmpty
     FindClose $1
     Return
   unsafe:
-    MessageBox MB_OK|MB_ICONSTOP "Choose a new or empty folder without links. Check the Gentle-Vanguard Start Menu folder too." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Elegí una carpeta nueva o vacía sin enlaces. Revisá también la carpeta de Gentle-Vanguard en Inicio." /SD IDOK
     SetErrorLevel 2
     Abort
 FunctionEnd
@@ -266,7 +267,7 @@ Section "Core" SecCore
   SectionIn RO
   ReadRegStr $0 HKCU "\${UNINST_KEY}" "InstallLocation"
   StrCmp $0 "" fresh
-  MessageBox MB_OK|MB_ICONSTOP "An installation already exists. Back up your data before uninstalling it." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "Ya existe una instalación. Guardá una copia de tus datos antes de desinstalar." /SD IDOK
   SetErrorLevel 2
   Abort
   fresh:
@@ -305,7 +306,7 @@ Section "Uninstall"
   Pop $0
   StrCmp $0 "0" cleaned
   failed:
-    MessageBox MB_OK|MB_ICONSTOP "Removal stopped. Check the installation path and Node.js 22.18+." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Se detuvo la desinstalación. Revisá la ruta y la versión de Node.js (22.18 o posterior)." /SD IDOK
     SetErrorLevel 1
     Abort
   cleaned:
@@ -324,7 +325,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "\${UNINST_KEY}"
 SectionEnd
 `;
-  writeFileSync(nsiPath, nsi, 'utf8');
+  writeFileSync(nsiPath, '\uFEFF' + nsi, 'utf8');
 }
 
 function main(): void {
@@ -337,7 +338,7 @@ function main(): void {
   ) {
     throw new Error('Expected a Windows-compatible release version matching VERSION');
   }
-  mkdirSync(DIST_DIR, {recursive: true});
+  mkdirSync(DIST_DIR, { recursive: true });
 
   console.log('');
   console.log('========================================');
@@ -347,7 +348,11 @@ function main(): void {
 
   // Phase 1: Stage payload
   step('Phase 1: Staging payload (public distribution, no secrets)');
-  const staged = stagePayload(ROOT, STAGE_DIR, args.includes('--public-source') ? 'public' : 'private');
+  const staged = stagePayload(
+    ROOT,
+    STAGE_DIR,
+    args.includes('--public-source') ? 'public' : 'private',
+  );
   ok(`${staged.copiedEntries.length} entries staged -> ${STAGE_DIR}`);
   if (staged.skippedSecretPaths.length > 0)
     ok(`Refused secret paths: ${staged.skippedSecretPaths.join(', ')}`);
@@ -392,7 +397,9 @@ function main(): void {
   }
   // Phase 6: Optional Authenticode signing (honest skip when unconfigured)
   step('Phase 6: Code signing');
-  const { signing: sign, checksum } = finalizeInstaller(installerPath, () => trySignInstaller(installerPath));
+  const { signing: sign, checksum } = finalizeInstaller(installerPath, () =>
+    trySignInstaller(installerPath),
+  );
   if (sign.status === 'signed') ok(`Signed: ${sign.detail}`);
   else if (sign.status === 'skipped') console.log(`  [SKIP] ${sign.detail}`);
   ok(`Installer: ${installerPath}`);
