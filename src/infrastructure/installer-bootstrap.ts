@@ -26,6 +26,7 @@ import { runSync } from '../core/run-command.js';
 const root = resolve(process.cwd());
 const dryRun = process.argv.includes('--dry-run');
 const full = process.argv.includes('--full');
+const distribution = process.argv.includes('--distribution');
 const acceptIdx = process.argv.indexOf('--accept-plan');
 const acceptPath = acceptIdx >= 0 ? process.argv[acceptIdx + 1] : null;
 
@@ -45,7 +46,8 @@ export interface BootstrapPlan {
 }
 
 /** Fases que ejecutará el bootstrap, derivadas SOLO del estado del repo. */
-export function computePhases(rootDir: string, fullMode: boolean): BootstrapPhase[] {
+export function computePhases(rootDir: string, fullMode: boolean, installedDistribution = false): BootstrapPhase[] {
+  if (installedDistribution && fullMode) throw new Error('Choose either --distribution or --full');
   const phases: BootstrapPhase[] = [];
   if (fullMode) {
     phases.push({
@@ -54,7 +56,8 @@ export function computePhases(rootDir: string, fullMode: boolean): BootstrapPhas
       label: 'Install missing prerequisites (best-effort)',
     });
   }
-  phases.push({
+  // Windows shims install the locked dependencies before loading tsx.
+  if (!installedDistribution) phases.push({
     id: 'install-deps',
     command: 'pnpm install --frozen-lockfile',
     label: 'Install locked project dependencies',
@@ -69,7 +72,13 @@ export function computePhases(rootDir: string, fullMode: boolean): BootstrapPhas
     command: `${process.execPath} --import tsx src/database/db-init.ts --quiet`,
     label: 'Initialize Nexus database',
   });
-  if (existsSync(join(rootDir, '.git'))) {
+  if (installedDistribution) {
+    phases.push({
+      id: 'nexus-check',
+      command: `${process.execPath} --import tsx src/database/db-init.ts --check`,
+      label: 'Check the installed Nexus database',
+    });
+  } else if (existsSync(join(rootDir, '.git'))) {
     phases.push({
       id: 'hooks',
       command: 'npx lefthook install',
@@ -86,12 +95,12 @@ export function computePhases(rootDir: string, fullMode: boolean): BootstrapPhas
   return phases;
 }
 
-export function buildPlan(rootDir: string, fullMode: boolean): BootstrapPlan {
+export function buildPlan(rootDir: string, fullMode: boolean, installedDistribution = false): BootstrapPlan {
   const plan: BootstrapPlan = {
     id: 'bootstrap-plan-v1',
     root: rootDir,
     full: fullMode,
-    phases: computePhases(rootDir, fullMode),
+    phases: computePhases(rootDir, fullMode, installedDistribution),
   };
   plan.hash = sha256Of(plan);
   return plan;
@@ -117,7 +126,9 @@ function command(phase: BootstrapPhase): boolean {
   // stdout = contrato de datos (bitácora 2026-11-20): las etiquetas son diagnóstico
   console.error(`${dryRun ? '[DRY-RUN] ' : ''}${phase.label}`);
   if (dryRun) return true;
-  const [name, ...args] = phase.command.split(' ');
+  const [name, ...args] = phase.command.startsWith(process.execPath + ' ')
+    ? [process.execPath, ...phase.command.slice(process.execPath.length + 1).split(' ')]
+    : phase.command.split(' ');
   const result = runSync(name, args, { cwd: root, stdio: 'inherit' });
   if (result.status !== 0) {
     if (phase.id === 'install-missing-prereqs') {
@@ -145,7 +156,7 @@ async function main(): Promise<void> {
     if (!existsSync(path) && !dryRun) mkdirSync(path, { recursive: true });
   }
 
-  const plan = buildPlan(root, full);
+  const plan = buildPlan(root, full, distribution);
 
   if (acceptPath) {
     if (!existsSync(acceptPath)) {
@@ -191,7 +202,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log('Bootstrap completed. Next: npm run session:autostart:detached');
+  console.log(distribution ? 'Bootstrap completed. Nexus is ready.' : 'Bootstrap completed. Next: npm run session:autostart:detached');
 }
 
 // CLI Guard: main() solo corre cuando este archivo es el proceso directo —

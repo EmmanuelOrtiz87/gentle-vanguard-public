@@ -117,41 +117,26 @@ function trySignInstaller(installerPath: string): SignOutcome {
   }
 }
 
-/** cmd shim that repairs an existing installation (re-run bootstrap + doctor). */
-function repairCmd(): string {
+/** Both launchers must work without a pre-existing tsx installation. */
+function setupCmd(repair: boolean): string {
   return [
     '@echo off',
     'setlocal',
-    'cd /d "%~dp0"',
-    'echo ==============================================',
-    'echo  Gentle-Vanguard Repair',
-    'echo ==============================================',
-    'echo [1/2] Re-verifying environment (doctor)...',
-    'call npm run install:doctor || (echo [!] Doctor reported issues - continuing with bootstrap)',
-    'echo [2/2] Re-running bootstrap (repairs dependencies and runtime state)...',
-    'call npm run install:bootstrap || (echo [X] Repair failed & pause & exit /b 1)',
-    'echo.',
-    'echo Repair finished. You can close this window.',
-    'pause',
-  ].join('\r\n');
-}
-
-/** cmd shim executed from the Finish page on a clean machine. */
-function bootstrapCmd(): string {
-  return [
-    '@echo off',
-    'setlocal',
-    'cd /d "%~dp0"',
-    'echo ==============================================',
-    'echo  Gentle-Vanguard Bootstrap',
-    'echo ==============================================',
-    'where node >nul 2>nul || (echo [X] Node.js not found. Install Node 22.18+ from https://nodejs.org & pause & exit /b 1)',
-    'where pnpm >nul 2>nul || (echo [X] Install pnpm 11+ before continuing: npm install -g pnpm@11 & pause & exit /b 1)',
-    'echo Installing locked dependencies, verifying environment and initializing runtime...',
-    'call npm run install:bootstrap -- --full || (echo [X] Bootstrap failed & pause & exit /b 1)',
-    'echo.',
-    'echo Bootstrap finished. You can close this window.',
-    'pause',
+    'cd /d "%~dp0" || exit /b 1',
+    repair ? 'echo Gentle-Vanguard Repair' : 'echo Gentle-Vanguard Bootstrap',
+    'where node >nul 2>nul || (echo [X] Install Node.js 22.18+ & goto failed)',
+    'where pnpm >nul 2>nul || (echo [X] Install pnpm 11+ & goto failed)',
+    'where git >nul 2>nul || (echo [X] Install Git & goto failed)',
+    'echo Installing locked dependencies and checking the local runtime...',
+    'call pnpm install --frozen-lockfile || goto failed',
+    'node --import tsx src/infrastructure/installer-bootstrap.ts --distribution || goto failed',
+    repair ? 'echo Repair finished.' : 'echo Bootstrap finished.',
+    'if /i not "%~1"=="--noninteractive" pause',
+    'exit /b 0',
+    ':failed',
+    'echo [X] Setup failed. Review the error above.',
+    'if /i not "%~1"=="--noninteractive" pause',
+    'exit /b 1',
   ].join('\r\n');
 }
 
@@ -235,6 +220,16 @@ Section "Core" SecCore
 SectionEnd
 
 Section "Uninstall"
+  SetOutPath "$SYSDIR"
+  ; Remove the long pnpm paths first. Never descend into linked packages with RMDir.
+  IfFileExists "$INSTDIR\\node_modules\\*.*" 0 modulesRemoved
+  nsExec::ExecToLog 'node.exe --experimental-strip-types "$INSTDIR\\src\\installer\\remove-dependencies.ts"'
+  Pop $0
+  IfFileExists "$INSTDIR\\node_modules\\*.*" 0 modulesRemoved
+  DetailPrint "Could not remove dependencies. Close running tools and verify Node.js 22.18+."
+  SetErrorLevel 1
+  Abort
+  modulesRemoved:
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\\\${PRODUCT_NAME}\\*.*"
   RMDir "$SMPROGRAMS\\\${PRODUCT_NAME}"
@@ -264,8 +259,8 @@ function main(): void {
 
   // Phase 2: bootstrap.cmd + repair.cmd shims
   step('Phase 2: Writing bootstrap.cmd and repair.cmd');
-  writeFileSync(join(STAGE_DIR, 'bootstrap.cmd'), bootstrapCmd(), 'utf8');
-  writeFileSync(join(STAGE_DIR, 'repair.cmd'), repairCmd(), 'utf8');
+  writeFileSync(join(STAGE_DIR, 'bootstrap.cmd'), setupCmd(false), 'utf8');
+  writeFileSync(join(STAGE_DIR, 'repair.cmd'), setupCmd(true), 'utf8');
   ok('bootstrap.cmd + repair.cmd written');
 
   // Phase 3: Generate NSI

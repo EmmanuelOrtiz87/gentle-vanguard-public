@@ -16,7 +16,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -204,6 +204,30 @@ function main(): void {
     });
   }
 
+  // Exercise the actual installed launchers outside the checkout, including a second install.
+  if (installedOk && report.results.every((r) => r.status !== 'fail')) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+      !/TOKEN|SECRET|PASSWORD|AUTH|^ACTIONS_|^GITHUB_|^NODE_PATH$/i.test(key)));
+    const db = join(sandbox, '.runtime', 'gentle-vanguard.db');
+    for (const launcher of ['bootstrap', 'repair']) {
+      const run = spawnSync('cmd.exe', ['/d', '/c', launcher + '.cmd --noninteractive'], {
+        cwd: sandbox, windowsHide: true, encoding: 'utf8', timeout: 360000,
+        env, maxBuffer: 8 * 1024 * 1024,
+      });
+      const log = [run.stdout, run.stderr].join('\n');
+      const ready = run.status === 0 && log.includes('Bootstrap completed. Nexus is ready.') &&
+        existsSync(join(sandbox, 'node_modules', 'tsx')) && existsSync(db) && statSync(db).size > 0;
+      const errors = log.split(/\r?\n/).filter((line) =>
+        /error|failed|missing|\[FAIL\]|ERR_|not found|Cannot |not recognized|unsupported|^\[X\]/i.test(line)
+        && !/token|authorization|password|secret|https?:/i.test(line))
+        .slice(-10).map((line) => line.slice(0, 180));
+      report.results.push({ check: launcher, status: ready ? 'pass' : 'fail',
+        detail: ready ? 'Locked dependencies, strict doctor and initialized Nexus verified'
+          : JSON.stringify({ exit: run.status, error: run.error?.message, errors }) });
+      if (!ready) break;
+    }
+  }
+
   // Check 5: silent uninstall + cleanup
   if (installedOk) {
     const uninstaller = join(sandbox, 'uninstall.exe');
@@ -218,6 +242,7 @@ function main(): void {
       // NSIS uninstaller copies itself to temp and returns immediately; poll for cleanup.
       const isClean = (): boolean => !existsSync(sandbox) && !existsSync(shortcuts) && !registryEntryPresent();
       let cleaned = isClean();
+      // NSIS returns before the dependency tree is removed. Require complete cleanup.
       const deadline = Date.now() + 30000;
       while (!cleaned && Date.now() < deadline) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);

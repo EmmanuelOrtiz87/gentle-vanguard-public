@@ -3,7 +3,7 @@
 ![GentleVanguard · Capa local-first de orquestación, memoria y verificación para equipos con IA](docs/assets/covers/gentle-vanguard-public-cover.png)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.2-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.3-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -11,7 +11,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.11.2</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.11.3</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -53,22 +53,22 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.11.2
+## Inventario y novedades de la versión 4.11.3
 
 Inventario de referencia del lanzamiento del 23 de diciembre de 2026. El número de comandos
 corresponde al archivo `package.json` del proyecto de origen al preparar esta versión.
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.11.2                            |
+| Versión del paquete   | 4.11.3                            |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
 | Comandos npm          | 784                               |
 
-- **Proveedores.** Retiramos el configurador de LiteLLM para Kilo Code y Bedrock. El stack ya no
-  lee las variables de esa integración. Si usabas el configurador, revisá la conexión de tu editor
-  antes de actualizar. La actualización conserva los archivos personales de configuración.
+- **Windows.** El primer arranque y la reparación instalan las dependencias fijadas antes de cargar
+  las herramientas del stack. Ambos verifican la configuración de la distribución e inicializan Nexus.
+- **Desinstalación.** El desinstalador limpia las rutas largas de pnpm antes de retirar el programa.
 
 ---
 
@@ -90,7 +90,7 @@ Para acceder al catálogo completo, consulte [`demos/README.md`](demos/README.md
 
 ## Cómo funciona
 
-![Arquitectura local-first de GentleVanguard v4.11.2](docs/assets/diagrams/gv-public-architecture.png)
+![Arquitectura local-first de GentleVanguard v4.11.3](docs/assets/diagrams/gv-public-architecture.png)
 
 El ciclo de ejecución es directo y estructurado: entender, diseñar, construir y comprobar.
 
@@ -128,28 +128,39 @@ Linux.
 
 ### Instalador para Windows
 
-Descargá **Gentle-Vanguard-Setup-4.11.2.exe** y su archivo de comprobación `.sha256` desde la
-[versión oficial v4.11.2](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.11.2).
+Descargá **Gentle-Vanguard-Setup-4.11.3.exe** y su archivo de comprobación `.sha256` desde la
+[versión oficial v4.11.3](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.11.3).
 
 El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
 Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
 versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.11.2.exe -Algorithm SHA256
-Get-Content .\Gentle-Vanguard-Setup-4.11.2.exe.sha256
+Get-FileHash .\Gentle-Vanguard-Setup-4.11.3.exe -Algorithm SHA256
+Get-Content .\Gentle-Vanguard-Setup-4.11.3.exe.sha256
 ```
 
 Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la
 instalación. Si coinciden, verificaste la integridad de la descarga. La identidad del editor
 requiere una firma digital válida. El instalador se distribuye desde GitHub Releases.
 
+Elegí una carpeta exclusiva para Gentle-Vanguard. Al finalizar, marcá **Run bootstrap now** o
+abrí **Gentle-Vanguard** desde Inicio. Necesitás conexión a Internet para la primera ejecución.
+Esperá el mensaje `Bootstrap finished.` antes de cerrar la ventana. Si la instalación quedó
+incompleta, usá **Repair Gentle-Vanguard**. Si alguna dependencia nativa requiere compilación,
+instalá Python y las herramientas de C++ de Visual Studio Build Tools y repetí la reparación.
+
+Antes de desinstalar, cerrá las herramientas del stack, respaldá los datos locales que quieras
+conservar y mantené Node.js instalado hasta que termine la limpieza. La desinstalación elimina
+la carpeta de instalación, incluida la base local de Nexus.
+
 ### Instalación desde el código fuente
 
 ```sh
 git clone https://github.com/EmmanuelOrtiz87/gentle-vanguard-public.git
 cd gentle-vanguard-public
-corepack enable          # Habilita pnpm de forma nativa sin instalaciones globales
+corepack enable          # Habilita pnpm si usás Corepack
+pnpm install --frozen-lockfile
 npm run setup            # Inicializa prerrequisitos, dependencias, base Nexus y validadores
 ```
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.11.3] - 2026-12-23
+
+- **Windows.** El primer arranque y la reparación instalan las dependencias fijadas antes de cargar
+  las herramientas del stack. Ambos verifican la configuración de la distribución e inicializan Nexus.
+- **Desinstalación.** El desinstalador limpia las rutas largas de pnpm antes de retirar el programa.
+
 ## [4.11.2] - 2026-12-23
 
 - **Proveedores.** Retiramos el configurador de LiteLLM para Kilo Code y Bedrock. El stack ya no
