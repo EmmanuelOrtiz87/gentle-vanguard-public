@@ -4,7 +4,7 @@
  *
  * PROBLEMA QUE RESUELVE:
  *   opencode falla con errores de proveedor (p.ej.
- *   "litellm.UnsupportedParamsError: Bedrock doesn't support tool calling without
+ *   "UnsupportedParamsError: Bedrock doesn't support tool calling without
  *   `tools=` param" con model group kimi-2-5) y el stack no detecta ni recupera.
  *   Los mecanismos existentes (correction-rules-engine, self-diagnosis, watchtower)
  *   operan sobre session scores / infraestructura, NO sobre errores de proveedor LLM.

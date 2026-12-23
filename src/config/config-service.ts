@@ -78,8 +78,6 @@ export const configEnvSchema = z.object({
   // Runtime flags
   NODE_ENV: emptyAsUndefined(z.enum(['development', 'test', 'production']).default('development')),
   GV_QUIET: bool(false),
-  LITELLM_DROP_PARAMS: bool(false),
-  LITELLM_CONFIG_PATH: str(),
   AUTOSTART_LOG_FILE: str(),
 
   // Cloud / outbound integrations — OPTIONAL (ADR-0017), enforced only in strict mode

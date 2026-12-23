@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.11.2] - 2026-12-23
+
+- **Proveedores.** Retiramos el configurador de LiteLLM para Kilo Code y Bedrock. El stack ya no
+  lee las variables de esa integración. Si usabas el configurador, revisá la conexión de tu editor
+  antes de actualizar. La actualización conserva los archivos personales de configuración.
+
 ## [4.11.1] - 2026-12-23
 
 - **Alertas.** Retiramos el canal de Telegram. El monitor ignora las variables del bot aunque sigan

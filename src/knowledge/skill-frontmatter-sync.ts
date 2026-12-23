@@ -161,7 +161,7 @@ const SKILL_REGISTRY: Record<string, Partial<SkillInfo>> = {
   // === Absorbed skills (2026-08-13) ===
   'ai-provenance': {
     description:
-      'Inspect and manage AI provenance marks (invisible Unicode, C2PA/Content Credentials, EXIF/XMP metadata, SynthID-class watermarks). DEFAULT is inspection only; removal is strictly on-demand with explicit user request.',
+      'Inspect and manage AI provenance marks (invisible Unicode, C2PA/Content Credentials, EXIF/XMP metadata). DEFAULT is inspection only; removal is strictly on-demand with explicit user request.',
     triggers: [
       'provenance',
       'watermark detect',
