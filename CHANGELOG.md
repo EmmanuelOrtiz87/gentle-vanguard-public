@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.11.4] - 2026-12-23
+
+- **Instalación en Windows.** El asistente muestra el aviso de privacidad y rechaza carpetas
+  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es optativa.
+- **Desinstalación.** El desinstalador conserva la base de Nexus, archivos agregados y cambios
+  locales. Elimina las dependencias administradas por pnpm y los archivos originales sin cambios.
+- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una
+  copia externa de la carpeta completa. Su desinstalador elimina todo el contenido.
+
 ## [4.11.3] - 2026-12-23
 
 - **Windows.** El primer arranque y la reparación instalan las dependencias fijadas antes de cargar

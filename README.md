@@ -3,7 +3,7 @@
 ![GentleVanguard · Capa local-first de orquestación, memoria y verificación para equipos con IA](docs/assets/covers/gentle-vanguard-public-cover.png)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.3-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.4-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -11,7 +11,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.11.3</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.11.4</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -53,22 +53,25 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.11.3
+## Inventario y novedades de la versión 4.11.4
 
 Inventario de referencia del lanzamiento del 23 de diciembre de 2026. El número de comandos
 corresponde al archivo `package.json` del proyecto de origen al preparar esta versión.
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.11.3                            |
+| Versión del paquete   | 4.11.4                            |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
 | Comandos npm          | 784                               |
 
-- **Windows.** El primer arranque y la reparación instalan las dependencias fijadas antes de cargar
-  las herramientas del stack. Ambos verifican la configuración de la distribución e inicializan Nexus.
-- **Desinstalación.** El desinstalador limpia las rutas largas de pnpm antes de retirar el programa.
+- **Instalación en Windows.** El asistente muestra el aviso de privacidad y rechaza carpetas
+  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es optativa.
+- **Desinstalación.** El desinstalador conserva la base de Nexus, archivos agregados y cambios
+  locales. Elimina las dependencias administradas por pnpm y los archivos originales sin cambios.
+- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una
+  copia externa de la carpeta completa. Su desinstalador elimina todo el contenido.
 
 ---
 
@@ -90,7 +93,7 @@ Para acceder al catálogo completo, consulte [`demos/README.md`](demos/README.md
 
 ## Cómo funciona
 
-![Arquitectura local-first de GentleVanguard v4.11.3](docs/assets/diagrams/gv-public-architecture.png)
+![Arquitectura local-first de GentleVanguard v4.11.4](docs/assets/diagrams/gv-public-architecture.png)
 
 El ciclo de ejecución es directo y estructurado: entender, diseñar, construir y comprobar.
 
@@ -128,35 +131,38 @@ Linux.
 
 ### Instalador para Windows
 
-Descargá **Gentle-Vanguard-Setup-4.11.3.exe** y su archivo de comprobación `.sha256` desde la
-[versión oficial v4.11.3](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.11.3).
+Consultá la [última versión estable](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/latest).
+Estas instrucciones corresponden a la 4.11.4. Usalas cuando esa versión esté publicada y comprobá
+que el instalador y el archivo `.sha256` pertenezcan a la misma entrega.
 
 El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
 Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
 versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.11.3.exe -Algorithm SHA256
-Get-Content .\Gentle-Vanguard-Setup-4.11.3.exe.sha256
+Get-FileHash .\Gentle-Vanguard-Setup-4.11.4.exe -Algorithm SHA256
+Get-Content .\Gentle-Vanguard-Setup-4.11.4.exe.sha256
 ```
 
 Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la
 instalación. Si coinciden, verificaste la integridad de la descarga. La identidad del editor
 requiere una firma digital válida. El instalador se distribuye desde GitHub Releases.
 
-Elegí una carpeta exclusiva para Gentle-Vanguard. Al finalizar, marcá **Run bootstrap now** o
+Elegí una carpeta nueva o vacía. Al finalizar, marcá **Download locked packages** o
 abrí **Gentle-Vanguard** desde Inicio. Necesitás conexión a Internet para la primera ejecución.
 Esperá el mensaje `Bootstrap finished.` antes de cerrar la ventana. Si la instalación quedó
 incompleta, usá **Repair Gentle-Vanguard**. Si alguna dependencia nativa requiere compilación,
 instalá Python y las herramientas de C++ de Visual Studio Build Tools y repetí la reparación.
 
 Antes de desinstalar, cerrá las herramientas del stack, respaldá los datos locales que quieras
-conservar y mantené Node.js instalado hasta que termine la limpieza. La desinstalación elimina
-la carpeta de instalación, incluida la base local de Nexus.
+conservar y mantené Node.js 22.18 o superior instalado hasta que termine la limpieza. En la 4.11.4
+se conservan Nexus y los archivos agregados o modificados fuera de `node_modules`. Para reinstalar,
+elegí otra carpeta vacía y migrá tus datos desde la copia verificada. Consultá la
+[guía de privacidad y conservación](docs/guides/installer-privacy.md).
 
 ### Code signing policy
 
-La versión 4.11.3 se distribuye sin firma Authenticode. Todavía no se ha concedido un
+El instalador 4.11.4 está sin firma Authenticode. Todavía no se ha concedido un
 certificado de SignPath Foundation. Cada versión indicará si el instalador está firmado.
 
 [EmmanuelOrtiz87](https://github.com/EmmanuelOrtiz87) es responsable de la autoría del código,
