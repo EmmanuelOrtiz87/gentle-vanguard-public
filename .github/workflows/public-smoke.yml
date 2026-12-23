@@ -23,3 +23,76 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm tsc --noEmit
       - run: pnpm run install:doctor -- --strict --json
+  preview:
+    if: github.ref == 'refs/heads/qa/installer-privacy-4114'
+    runs-on: windows-2025
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 12
+    steps:
+      - name: Retrieve the exact qualified candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $sha = '47c60ff10ca23246825718d1732629fb655daae6'
+          do {
+            $run = gh api "repos/$env:REPO/actions/runs/51446274118" | ConvertFrom-Json
+            if ($run.head_sha -ne $sha) { throw 'Wrong build' }
+            if ($run.status -ne 'completed') { Start-Sleep 15 }
+          } until ($run.status -eq 'completed')
+          if ($run.conclusion -ne 'success') { throw 'Not qualified' }
+          gh run download 51446274118 -R $env:REPO -n "unsigned-installer-$sha" -D candidate
+          gh run download 51446274118 -R $env:REPO -n source-qualification -D report
+          $report = Get-Content report/source-qualification.json -Raw | ConvertFrom-Json
+          $hash = (Get-FileHash candidate/Gentle-Vanguard-Setup-4.11.4.exe).Hash
+          if (!$report.success -or $hash -ne ($report.results | Where-Object check -eq 'sha256-checksum').detail) { throw 'Wrong digest' }
+          $hash
+      - name: Read the welcome and privacy screens without installing
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class DialogView {
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr a, IntPtr b);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect area);
+            public struct Rect { public int x,y,r,b; }
+          }
+          '@
+          $app = Start-Process -FilePath (Resolve-Path candidate/Gentle-Vanguard-Setup-4.11.4.exe) -WindowStyle Hidden -PassThru
+          foreach ($attempt in 1..45) {
+            Start-Sleep 1
+            $app.Refresh()
+            $win = $app.MainWindowHandle
+            if ($win -and [DialogView]::GetDlgItem($win,1) -ne 0) {break}
+          }
+          if ($win -eq 0) {throw 'No installer dialog'}
+          foreach ($page in 'welcome','privacy') {
+            Start-Sleep 2
+            $area = New-Object DialogView+Rect
+            if (![DialogView]::GetWindowRect($win,[ref]$area)) {throw 'Missing window'}
+            $img = [Drawing.Bitmap]::new(($area.r-$area.x),($area.b-$area.y))
+            $graphics = [Drawing.Graphics]::FromImage($img)
+            $dc = $graphics.GetHdc()
+            $ok = [DialogView]::PrintWindow($win,$dc,2)
+            $graphics.ReleaseHdc($dc)
+            $graphics.Dispose()
+            if (!$ok) {throw 'Capture failed'}
+            $img.Save((Join-Path $PWD "$page.png"),[Drawing.Imaging.ImageFormat]::Png)
+            $img.Dispose()
+            if ($page -eq 'welcome') {
+              [DialogView]::PostMessage([DialogView]::GetDlgItem($win,1),245,0,0)
+            }
+          }
+          [DialogView]::PostMessage($win,16,0,0)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: notice-preview
+          path: '*.png'
+          retention-days: 7
