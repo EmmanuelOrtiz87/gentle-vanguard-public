@@ -191,6 +191,7 @@ InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_RUN_TEXT "Descargar paquetes con pnpm y crear la base local de Nexus"
 
+!define MUI_WELCOMEPAGE_TITLE "Instalar Gentle-Vanguard"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_HEADER_TEXT "Privacidad y cambios en el equipo"
 !define MUI_PAGE_HEADER_SUBTEXT "Revisá el aviso antes de elegir la carpeta de instalación."
@@ -200,6 +201,7 @@ InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
 !insertmacro MUI_PAGE_LICENSE "${notice}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "Instalación completada"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE CheckPrerequisites
 !insertmacro MUI_PAGE_FINISH
 
