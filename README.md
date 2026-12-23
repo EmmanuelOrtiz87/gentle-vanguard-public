@@ -165,7 +165,7 @@ aprobarla, debe comprobar el commit de origen, la compilación en GitHub Actions
 de instalación, reparación y desinstalación. Después de firmar, debe verificar el editor y el
 sello de tiempo, calcular el SHA-256 del ejecutable firmado y repetir las pruebas.
 
-**Privacidad durante la instalación.** Al iniciar la configuración o la reparación, pnpm se
+[Privacidad durante la instalación y el uso](docs/guides/installer-privacy.md). Al iniciar la configuración o la reparación, pnpm se
 conecta a los registros de paquetes configurados para descargar las dependencias. El registro
 recibe las solicitudes de paquetes y la dirección IP de la conexión. Si usás el registro de
 npm, consultá su [política de privacidad](https://docs.npmjs.com/policies/privacy).
