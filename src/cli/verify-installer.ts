@@ -186,6 +186,7 @@ function main(): void {
   // Check 3: payload completeness (honest bootstrapper contract)
   if (installedOk) {
     const expectedEntries = ['repair.cmd', 'pnpm-lock.yaml', 'tsconfig.json', join('src', 'cli')];
+    if (preserve) expectedEntries.push('docs/guides/installer-privacy.md', 'docs/brand/FONT-LICENSES.txt');
     const missing = expectedEntries.filter((e) => !existsSync(join(sandbox, e)));
     report.results.push({
       check: 'payload-completeness',

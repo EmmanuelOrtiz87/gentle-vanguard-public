@@ -148,6 +148,11 @@ interface NsiOptions {
 }
 
 function generateNsi({ version, stageDir, nsiPath }: NsiOptions): void {
+  const notice = join(BUILD_DIR, 'installer-privacy.txt');
+  const policy = readFileSync(join(stageDir, 'docs', 'guides', 'installer-privacy.md'), 'utf8');
+  if (!policy.trim()) throw new Error('Missing installer privacy notice');
+  // NSIS reads Unicode page text with a UTF-16LE BOM.
+  writeFileSync(notice, '\uFEFF' + policy.replace(/\r?\n/g, '\r\n'), 'utf16le');
   const manifest = join(BUILD_DIR, 'inventory.json');
   writeFileSync(manifest, JSON.stringify(inventory(stageDir)));
   const product = 'Gentle-Vanguard';
@@ -186,6 +191,12 @@ InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
 !define MUI_FINISHPAGE_RUN_TEXT "Download locked packages with pnpm and create a local Nexus database"
 
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_HEADER_TEXT "Privacy and system changes"
+!define MUI_PAGE_HEADER_SUBTEXT "Review what changes before choosing an installation folder."
+!define MUI_LICENSEPAGE_TEXT_TOP "Setup adds Start Menu shortcuts and a per-user uninstall entry. Full notice in Spanish below."
+!define MUI_LICENSEPAGE_TEXT_BOTTOM "Leave bootstrap unchecked to skip package downloads. Node.js 22.18+ is required for removal."
+!define MUI_LICENSEPAGE_BUTTON "Next >"
+!insertmacro MUI_PAGE_LICENSE "${notice}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE CheckPrerequisites
