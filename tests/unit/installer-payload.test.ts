@@ -263,3 +263,33 @@ test('staged distribution includes shared runtime and adapters but excludes priv
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('public build requires an exported tree and preserves its manifest', (t) => {
+  const root = makeFakeRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const target = join(root, 'build');
+  const stage = () => stagePayload(root, target, 'public');
+  assert.throws(stage, /clean public checkout/);
+  const excluded = [
+    'scripts/database',
+    'scripts/recovery',
+    '.lefthook.yml',
+    'opencode.json',
+    'README-PUBLIC.md',
+  ];
+  for (const path of excluded) rmSync(join(root, path), { recursive: true });
+  const manifest = join('config', 'installer-manifest.json');
+  writeFileSync(
+    join(root, manifest),
+    JSON.stringify({ runtime: { configuration: ['opencode.json'] } }),
+  );
+  assert.throws(stage, /public installer manifest/);
+  writeFileSync(join(root, manifest), JSON.stringify({ runtime: { configuration: [] } }));
+  for (const name of ['VERSION', 'LICENSE', 'README.md']) writeFileSync(join(root, name), name);
+  stage();
+  assert.deepEqual(readFileSync(join(root, manifest)), readFileSync(join(target, manifest)));
+  assert.equal(readFileSync(join(target, 'README.md'), 'utf8'), 'README.md');
+  for (const path of [...excluded, '.env', 'keys', 'apps'])
+    assert.ok(!existsSync(join(target, path)));
+  assert.throws(() => stagePayload(root, target), /Required payload entry missing/);
+});

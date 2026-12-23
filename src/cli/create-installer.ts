@@ -252,7 +252,7 @@ function main(): void {
 
   // Phase 1: Stage payload
   step('Phase 1: Staging payload (public distribution, no secrets)');
-  const staged = stagePayload(ROOT, STAGE_DIR);
+  const staged = stagePayload(ROOT, STAGE_DIR, args.includes('--public-source') ? 'public' : 'private');
   ok(`${staged.copiedEntries.length} entries staged -> ${STAGE_DIR}`);
   if (staged.skippedSecretPaths.length > 0)
     ok(`Refused secret paths: ${staged.skippedSecretPaths.join(', ')}`);

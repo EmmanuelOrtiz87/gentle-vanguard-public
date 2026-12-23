@@ -13,7 +13,7 @@ name: Public Windows Installer Qualification
 
 on:
   push:
-    branches: [main, codex/installer-qualification]
+    branches: [main, codex/installer-qualification, feature/public-installer-build]
     paths:
       - .github/workflows/public-installer-windows.yml
       - src/cli/verify-installer.ts
@@ -31,6 +31,42 @@ permissions:
   contents: read
 
 jobs:
+  build-from-source:
+    if: github.repository == 'EmmanuelOrtiz87/gentle-vanguard-public'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          run_install: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --import tsx --test tests/unit/installer-payload.test.ts
+      - name: Install NSIS
+        run: choco install nsis --version=3.11 --yes --no-progress
+      - name: Build unsigned candidate from this checkout
+        run: node --import tsx src/cli/create-installer.ts --public-source
+      - name: Test installation, first launch, repair and removal
+        shell: bash
+        run: node --import tsx src/cli/verify-installer.ts --json > source-qualification.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: source-qualification
+          path: source-qualification.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-installer-${{ github.sha }}
+          path: dist/Gentle-Vanguard-Setup-*.exe*
+          if-no-files-found: error
+          retention-days: 7
+
   installer:
     if: github.repository == 'EmmanuelOrtiz87/gentle-vanguard-public'
     runs-on: windows-latest

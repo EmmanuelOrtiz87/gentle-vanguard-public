@@ -225,16 +225,48 @@ export function isExcludedPath(relativePath: string): boolean {
  * Copy the payload entries from `repoRoot` into `stagedDir`.
  * Secret paths are refused even if they appear in the entry list.
  */
-export function stagePayload(repoRoot: string, stagedDir: string): PayloadResult {
+export function stagePayload(
+  repoRoot: string,
+  stagedDir: string,
+  sourceKind: 'private' | 'public' = 'private',
+): PayloadResult {
   const root = resolve(repoRoot);
   const target = resolve(stagedDir);
+  const publicBuild = sourceKind === 'public';
+  const privateEntries = new Set([
+    'scripts/database',
+    'scripts/recovery',
+    '.lefthook.yml',
+    'opencode.json',
+    'README-PUBLIC.md',
+  ]);
+  if (publicBuild) {
+    for (const path of privateEntries) {
+      if (existsSync(join(root, path))) throw Error('Expected a clean public checkout: ' + path);
+    }
+    const manifest = readJsonOrThrow<{ runtime?: { configuration?: string[] } }>(
+      join(root, 'config/installer-manifest.json'),
+    );
+    const config = manifest.runtime?.configuration;
+    if (!Array.isArray(config) || config.includes('opencode.json')) {
+      throw Error('Expected the exported public installer manifest');
+    }
+  }
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
 
   const copiedEntries: string[] = [];
   const skippedSecretPaths: string[] = [];
 
-  for (const entry of PAYLOAD_ENTRIES) {
+  const entries = publicBuild
+    ? [
+        ...PAYLOAD_ENTRIES.filter((entry) => entry.required && !privateEntries.has(entry.path)),
+        { path: 'README.md', required: true },
+        { path: 'LICENSE', required: true },
+        { path: 'VERSION', required: true },
+      ]
+    : PAYLOAD_ENTRIES;
+  for (const entry of entries) {
     if (isExcludedPath(entry.path)) {
       skippedSecretPaths.push(entry.path);
       continue;
@@ -256,6 +288,7 @@ export function stagePayload(repoRoot: string, stagedDir: string): PayloadResult
   }
 
   finalizePublicRuntime(root, target);
+  if (publicBuild) return { stagedDir: target, copiedEntries, skippedSecretPaths };
   // A local filesystem server must never inherit the publisher's home directory.
   const configPath = join(target, 'opencode.json');
   const config = readJsonOrThrow<{ mcp?: { servers?: { filesystem?: unknown } } }>(configPath);
