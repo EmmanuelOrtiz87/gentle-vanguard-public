@@ -13,10 +13,12 @@ name: Public Windows Installer Qualification
 
 on:
   push:
-    branches: [main, codex/installer-qualification, feature/public-installer-build]
+    branches: [main, codex/installer-qualification, feature/public-installer-build, feature/signpath-metadata]
     paths:
       - .github/workflows/public-installer-windows.yml
       - src/cli/verify-installer.ts
+      - src/cli/create-installer.ts
+      - src/installer/**
       - src/release/installer-release-contract.ts
       - src/release/verify-published-installer.ts
   workflow_dispatch:
@@ -51,6 +53,20 @@ jobs:
         run: choco install nsis --version=3.11 --yes --no-progress
       - name: Build unsigned candidate from this checkout
         run: node --import tsx src/cli/create-installer.ts --public-source
+      - name: Check Windows version resources against the release manifest
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $product = (Get-Content config/installer-manifest.json -Raw | ConvertFrom-Json).product
+          $file = Get-Item -LiteralPath "dist/$product-Setup-$version.exe" -ErrorAction Stop
+          $info = $file.VersionInfo
+          if ($info.ProductName -cne $product -or $info.ProductVersion -cne $version -or
+              $info.FileVersion -cne $version -or $info.OriginalFilename -cne $file.Name -or
+              $info.ProductVersionRaw.ToString() -ne "$version.0" -or
+              $info.FileVersionRaw.ToString() -ne "$version.0") {
+            throw "Installer version metadata mismatch for $($file.Name)"
+          }
+          $info | Format-List ProductName,ProductVersion,FileVersion,OriginalFilename
       - name: Test installation, first launch, repair and removal
         shell: bash
         run: node --import tsx src/cli/verify-installer.ts --json > source-qualification.json

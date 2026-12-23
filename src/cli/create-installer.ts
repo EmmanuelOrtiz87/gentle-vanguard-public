@@ -161,6 +161,15 @@ SetCompressor lzma
 RequestExecutionLevel user
 Unicode true
 
+VIProductVersion "${version}.0"
+VIFileVersion "${version}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "${product}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${version}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${version}"
+VIAddVersionKey /LANG=1033 "FileDescription" "${product} Setup"
+VIAddVersionKey /LANG=1033 "OriginalFilename" "${product}-Setup-${version}.exe"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) Gentle-Vanguard contributors"
+
 Name "\${PRODUCT_NAME} \${PRODUCT_VERSION}"
 OutFile "${join(DIST_DIR, `${product}-Setup-${version}.exe`)}"
 InstallDir "$LOCALAPPDATA\\Programs\\\${PRODUCT_NAME}"
@@ -242,6 +251,13 @@ SectionEnd
 function main(): void {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as PkgJson;
   const version = pkg.version;
+  if (
+    !/^\d+\.\d+\.\d+$/.test(version) ||
+    version.split('.').some((part) => Number(part) > 65535) ||
+    readFileSync(join(ROOT, 'VERSION'), 'utf8').trim() !== version
+  ) {
+    throw new Error('Expected a Windows-compatible release version matching VERSION');
+  }
   mkdirSync(DIST_DIR, {recursive: true});
 
   console.log('');
