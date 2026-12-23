@@ -16,7 +16,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -147,6 +147,28 @@ function main(): void {
   const sandbox = join(tmpdir(), `gv-installer-verify-${Date.now()}`);
   report.sandboxDir = sandbox;
   if (existsSync(sandbox)) throw new Error('Verification directory already exists');
+  const preserve = args.includes('--preserve-data') || (() => {
+    const [major, minor, patch] = report.version.split('.').map(Number);
+    return major > 4 || (major === 4 && (minor > 11 || (minor === 11 && patch > 3)));
+  })();
+  if (preserve) {
+    const occupied = sandbox + '-occupied';
+    const outside = sandbox + '-outside';
+    const link = sandbox + '-junction';
+    mkdirSync(occupied);
+    mkdirSync(outside);
+    symlinkSync(outside, link, 'junction');
+    const original = join(occupied, 'bootstrap.cmd');
+    writeFileSync(original, 'existing');
+    for (const target of [occupied, link, join(link, 'nested')]) {
+      const refusal = runExe(found.exe, ['/S', '/D=' + target], 90000);
+      const safe = !refusal.error && refusal.code === 2 && !registryEntryPresent() &&
+        !existsSync(shortcuts) && readFileSync(original, 'utf8') === 'existing' &&
+        readdirSync(occupied).length === 1 && readdirSync(outside).length === 0;
+      report.results.push({check: target === occupied ? 'reject-occupied' : target === link ? 'reject-junction' : 'reject-linked-parent',status: safe ? 'pass':'fail',detail:target});
+      if (!safe) { finish(report); return; }
+    }
+  }
   const installRun = runExe(found.exe, ['/S', `/D=${sandbox}`], 180000);
   const installedOk =
     installRun.code === 0 &&
@@ -238,15 +260,31 @@ function main(): void {
         detail: 'uninstall.exe not found',
       });
     } else {
+      const dbPath = join(sandbox, '.runtime', 'gentle-vanguard.db');
+      const dbDigest = preserve && existsSync(dbPath) ? sha256(dbPath) : '';
+      const local = join(sandbox, 'personal.txt');
+      const edit = join(sandbox, 'repair.cmd');
+      if (preserve) {
+        writeFileSync(local, 'untouched', {flag:'wx'});
+        writeFileSync(edit, 'local edit');
+      }
       const unRun = runExe(uninstaller, ['/S'], 120000);
       // NSIS uninstaller copies itself to temp and returns immediately; poll for cleanup.
-      const isClean = (): boolean => !existsSync(sandbox) && !existsSync(shortcuts) && !registryEntryPresent();
+      const isClean = (): boolean => !existsSync(shortcuts) && !registryEntryPresent() &&
+        (preserve ? ['node_modules','bootstrap.cmd','package.json','uninstall.exe','config/installer-manifest.json']
+          .every(file => !existsSync(join(sandbox,file))) : !existsSync(sandbox));
       let cleaned = isClean();
       // NSIS returns before the dependency tree is removed. Require complete cleanup.
       const deadline = Date.now() + 30000;
       while (!cleaned && Date.now() < deadline) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
         cleaned = isClean();
+      }
+      if (preserve) {
+        const intact = existsSync(dbPath) && sha256(dbPath) === dbDigest &&
+          existsSync(local) && readFileSync(local,'utf8') === 'untouched' &&
+          existsSync(edit) && readFileSync(edit,'utf8') === 'local edit';
+        report.results.push({check:'preserve-nexus-local-and-modified',status:intact?'pass':'fail'});
       }
       report.results.push({
         check: 'silent-uninstall',

@@ -45,3 +45,10 @@ carpeta completa, incluida la base de Nexus. Antes de desinstalar, cerrá las he
 los datos necesarios fuera de esa carpeta y verificá la copia. Los registros de los proveedores, las
 credenciales administradas por otras herramientas y la caché compartida de pnpm se gestionan por
 separado.
+
+En el candidato posterior a 4.11.3, elegí una carpeta nueva o vacía sin enlaces. El asistente
+rechaza una instalación ya registrada o una carpeta de menú ocupada. La desinstalación requiere
+Node.js 22.18 o posterior y conserva Nexus, los archivos agregados y los archivos del paquete cuyo
+contenido cambió. Conservá una copia externa. El árbol de dependencias administrado por pnpm en
+`node_modules` se elimina completo. Nunca guardes datos allí. Para reinstalar, elegí otra carpeta
+vacía y revisá tus datos antes de migrarlos.
