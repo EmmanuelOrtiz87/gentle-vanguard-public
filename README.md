@@ -154,6 +154,24 @@ Antes de desinstalar, cerrá las herramientas del stack, respaldá los datos loc
 conservar y mantené Node.js instalado hasta que termine la limpieza. La desinstalación elimina
 la carpeta de instalación, incluida la base local de Nexus.
 
+### Code signing policy
+
+La versión 4.11.3 se distribuye sin firma Authenticode. Todavía no se ha concedido un
+certificado de SignPath Foundation. Cada versión indicará si el instalador está firmado.
+
+[EmmanuelOrtiz87](https://github.com/EmmanuelOrtiz87) es responsable de la autoría del código,
+la revisión de aportes externos y la aprobación manual de cada solicitud de firma. Antes de
+aprobarla, debe comprobar el commit de origen, la compilación en GitHub Actions y los resultados
+de instalación, reparación y desinstalación. Después de firmar, debe verificar el editor y el
+sello de tiempo, calcular el SHA-256 del ejecutable firmado y repetir las pruebas.
+
+**Privacidad durante la instalación.** Al iniciar la configuración o la reparación, pnpm se
+conecta a los registros de paquetes configurados para descargar las dependencias. El registro
+recibe las solicitudes de paquetes y la dirección IP de la conexión. Si usás el registro de
+npm, consultá su [política de privacidad](https://docs.npmjs.com/policies/privacy).
+Nexus guarda su base de datos en la carpeta local de instalación. Las integraciones externas
+tienen sus propias políticas de tratamiento de datos.
+
 ### Instalación desde el código fuente
 
 ```sh
