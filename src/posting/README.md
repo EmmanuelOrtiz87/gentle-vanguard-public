@@ -1,10 +1,10 @@
 # src/posting — Auto-posting queue (pure core, platform-agnostic)
 
-Implementación del patrón de cola con retry + DLQ + dedupe para auto-publicar contenido en
-múltiples plataformas (X, LinkedIn, Instagram, TikTok, YouTube, Bluesky, Telegram, Threads,
-Pinterest, Mastodon, etc.).
+Implementación del patrón de cola con retry + DLQ + dedupe para auto-publicar contenido en múltiples
+plataformas (X, LinkedIn, Instagram, TikTok, YouTube, Bluesky, Threads, Pinterest, Mastodon, etc.).
 
 Patrón absorbido del research 2026-09-21 (engram 4106, Buffer/Metricool/Typefully/Svix):
+
 - **At-least-once delivery** con idempotency TTL via dedupe `(tenant, event_id, platform)`.
 - **Bulk upload** con dryRun=true → HTTP 207 mixed results.
 - **Retry** con backoff exponencial + jitter (default 1s → 2s → 4s → ... cap 600s).
@@ -13,13 +13,13 @@ Patrón absorbido del research 2026-09-21 (engram 4106, Buffer/Metricool/Typeful
 
 ## Estructura
 
-| Archivo | Propósito |
-| --- | --- |
-| `queue.ts` | Core puro: `QueueDb` interface, `enqueue`, `enqueueBulk`, `claimNext`, `markSent`, `markFailed`, `replayDead`, `computeBackoff`. NO throw — devuelve `{ ok, reason? }` para control flow. |
-| `tests/unit/posting/queue.test.ts` | 13 unit tests contra `QueueDb` fake (in-memory). |
-| `apps/content-cms/server/posting/sqlite-adapter.ts` | Adapter concreto: implementa `QueueDb` con better-sqlite3 + migrations del CMS. |
-| `apps/content-cms/server/posting/queue-integration.test.ts` | 9 integration tests con SQLite real. |
-| (futuro) `apps/content-cms/server/posting/{x,linkedin,instagram,...}.ts` | Provider strategies (registran `send(post)` específico por plataforma). |
+| Archivo                                                                  | Propósito                                                                                                                                                                                 |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queue.ts`                                                               | Core puro: `QueueDb` interface, `enqueue`, `enqueueBulk`, `claimNext`, `markSent`, `markFailed`, `replayDead`, `computeBackoff`. NO throw — devuelve `{ ok, reason? }` para control flow. |
+| `tests/unit/posting/queue.test.ts`                                       | 13 unit tests contra `QueueDb` fake (in-memory).                                                                                                                                          |
+| `apps/content-cms/server/posting/sqlite-adapter.ts`                      | Adapter concreto: implementa `QueueDb` con better-sqlite3 + migrations del CMS.                                                                                                           |
+| `apps/content-cms/server/posting/queue-integration.test.ts`              | 9 integration tests con SQLite real.                                                                                                                                                      |
+| (futuro) `apps/content-cms/server/posting/{x,linkedin,instagram,...}.ts` | Provider strategies (registran `send(post)` específico por plataforma).                                                                                                                   |
 
 ## Schema esperado
 
@@ -89,34 +89,34 @@ replayDead(queueDb, clock, deadRowId);
 
 ## Decisiones de diseño
 
-- **`QueueDb` interface, no implementación hardcoded** — el caller decide storage (SQLite,
-  Postgres, Redis, memoria para tests). El core es 100% puro y testeable.
+- **`QueueDb` interface, no implementación hardcoded** — el caller decide storage (SQLite, Postgres,
+  Redis, memoria para tests). El core es 100% puro y testeable.
 - **No throw en validación** — `enqueue()` devuelve `{ ok: false, reason }` para control flow;
   `try/catch` solo en errores de SQL (responsabilidad del caller envolver).
-- **Claim atómico en una sola query** — `UPDATE ... WHERE id IN (...) AND status='queued'`
-  garantiza que dos workers no pueden reclamar la misma fila (transaccional en SQLite).
-- **Idempotency TTL 7d** — el caller implementa via dedup `(tenant, event_id, platform)`;
-  la `UNIQUE` constraint rechaza re-intentos y `ON CONFLICT DO NOTHING` lo hace transparente.
-- **Backoff con jitter** — `2^attempt * 1000ms + jitter(0..1s)`, cap 600s. El jitter
-  evita "thundering herd" cuando N workers fallan al mismo tiempo.
-- **DLQ tras maxAttempts (default 9)** — `replayDead(id)` mueve una fila de 'dead' → 'queued'
-  con attempts=0; el caller debe decidir si reintenta o marca como "abandonado".
+- **Claim atómico en una sola query** — `UPDATE ... WHERE id IN (...) AND status='queued'` garantiza
+  que dos workers no pueden reclamar la misma fila (transaccional en SQLite).
+- **Idempotency TTL 7d** — el caller implementa via dedup `(tenant, event_id, platform)`; la
+  `UNIQUE` constraint rechaza re-intentos y `ON CONFLICT DO NOTHING` lo hace transparente.
+- **Backoff con jitter** — `2^attempt * 1000ms + jitter(0..1s)`, cap 600s. El jitter evita
+  "thundering herd" cuando N workers fallan al mismo tiempo.
+- **DLQ tras maxAttempts (default 9)** — `replayDead(id)` mueve una fila de 'dead' → 'queued' con
+  attempts=0; el caller debe decidir si reintenta o marca como "abandonado".
 
 ## Estado
 
 - ✅ Core (queue.ts) — 13 unit tests
 - ✅ SQLite adapter (sqlite-adapter.ts) — 9 integration tests con DB real
 - ✅ Migration (post_queue table) — registrada en apps/content-cms/server/db-migrations.ts
-- ⏳ HTTP endpoints en apps/content-cms/server/server.ts — pendiente (requiere cirugía en el
-  server 60KB; el caller puede llamar al adapter directamente via `createPostQueueDb(db)`)
-- ⏳ Provider strategies por plataforma (X/LinkedIn/etc.) — pendiente. Cada provider es un
-  módulo que implementa `send(post) → Promise<{ success, externalId, error? }>`. La cola
-  está lista para recibirlos.
+- ⏳ HTTP endpoints en apps/content-cms/server/server.ts — pendiente (requiere cirugía en el server
+  60KB; el caller puede llamar al adapter directamente via `createPostQueueDb(db)`)
+- ⏳ Provider strategies por plataforma (X/LinkedIn/etc.) — pendiente. Cada provider es un módulo
+  que implementa `send(post) → Promise<{ success, externalId, error? }>`. La cola está lista para
+  recibirlos.
 
 ## Ver también
 
-- `src/webhooks/README.md` — capacidad nativa de sign/verify (Standard Webhooks 2026).
-  Los providers pueden recibir webhooks de la plataforma publicadora (con dedupe por
-  `event_id` compartido entre outbound + inbound).
-- `knowledge-base/00-inbox/engram-4106-architecture.md` — research completo de las 4 áreas
-  con las decisiones de absorción.
+- `src/webhooks/README.md` — capacidad nativa de sign/verify (Standard Webhooks 2026). Los providers
+  pueden recibir webhooks de la plataforma publicadora (con dedupe por `event_id` compartido entre
+  outbound + inbound).
+- `knowledge-base/00-inbox/engram-4106-architecture.md` — research completo de las 4 áreas con las
+  decisiones de absorción.

@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.11.1] - 2026-12-23
+
+- **Alertas.** Retiramos el canal de Telegram. El monitor ignora las variables del bot aunque sigan
+  presentes en el entorno. Los demás canales conservan su configuración.
+
 ## [4.11.0] - 2026-12-23
 
 - **Instalador de Windows.** El paquete incluye solo la configuración de distribución y omite las

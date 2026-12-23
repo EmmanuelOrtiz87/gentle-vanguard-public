@@ -3,7 +3,7 @@
 ![GentleVanguard · Capa local-first de orquestación, memoria y verificación para equipos con IA](docs/assets/covers/gentle-vanguard-public-cover.png)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.1-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -11,7 +11,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.11.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.11.1</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -53,25 +53,21 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.11.0
+## Inventario y novedades de la versión 4.11.1
 
 Inventario de referencia del lanzamiento del 23 de diciembre de 2026. El número de comandos
-corresponde al archivo `package.json` del tag `v4.11.0` del proyecto de origen.
+corresponde al archivo `package.json` del tag `v4.11.1` del proyecto de origen.
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.11.0                            |
+| Versión del paquete   | 4.11.1                            |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
 | Comandos npm          | 784                               |
 
-- **Consumo en Codex.** Cada conversación lleva su propia cuenta de tokens y recibe sus avisos de
-  consumo por separado.
-- **Actualizaciones.** El monitor permite programar una revisión diaria con
-  `npm run upwatch:register` en Windows. Los avisos indican qué cambió en las fuentes supervisadas.
-- **Detección de secretos.** El análisis reconoce las sumas de verificación completas de pip y evita
-  confundirlas con identificadores de aplicaciones de Facebook.
+- **Alertas.** Retiramos el canal de Telegram. El monitor ignora las variables del bot aunque sigan
+  presentes en el entorno. Los demás canales conservan su configuración.
 
 ---
 
@@ -93,7 +89,7 @@ Para acceder al catálogo completo, consulte [`demos/README.md`](demos/README.md
 
 ## Cómo funciona
 
-![Arquitectura local-first de GentleVanguard v4.11.0](docs/assets/diagrams/gv-public-architecture.png)
+![Arquitectura local-first de GentleVanguard v4.11.1](docs/assets/diagrams/gv-public-architecture.png)
 
 El ciclo de ejecución es directo y estructurado: entender, diseñar, construir y comprobar.
 
@@ -131,16 +127,16 @@ Linux.
 
 ### Instalador para Windows
 
-Descargá **Gentle-Vanguard-Setup-4.11.0.exe** y su archivo de comprobación `.sha256` desde la
-[versión oficial v4.11.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.11.0).
+Descargá **Gentle-Vanguard-Setup-4.11.1.exe** y su archivo de comprobación `.sha256` desde la
+[versión oficial v4.11.1](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.11.1).
 
 El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
 Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
 versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.11.0.exe -Algorithm SHA256
-Get-Content .\Gentle-Vanguard-Setup-4.11.0.exe.sha256
+Get-FileHash .\Gentle-Vanguard-Setup-4.11.1.exe -Algorithm SHA256
+Get-Content .\Gentle-Vanguard-Setup-4.11.1.exe.sha256
 ```
 
 Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la

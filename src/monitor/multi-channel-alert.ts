@@ -4,7 +4,7 @@
  *
  * Sistema de alertas multi-canal para Gentle-Vanguard.
  * Soporta: CLI, Dashboard, File, Webhook, Discord, Slack,
- *          Telegram, WhatsApp (Twilio), SMS (Twilio), Email (SMTP).
+ *          WhatsApp (Twilio), SMS (Twilio), Email (SMTP).
  *
  * Usage:
  *   npx tsx src/monitor/multi-channel-alert.ts --send "Test message" --severity warning
@@ -56,11 +56,6 @@ interface AlertConfig {
   channel?: string;
   username?: string;
   avatarUrl?: string;
-  /** Telegram: token del bot + chat destino. */
-  telegramToken?: string;
-  telegramChatId?: string;
-  /** Override para tests (default https://api.telegram.org). */
-  telegramApiBase?: string;
   /** Twilio WhatsApp / SMS: credenciales de la cuenta. */
   twilioAccountSid?: string;
   twilioAuthToken?: string;
@@ -87,7 +82,6 @@ interface MCASConfig {
     webhook: AlertConfig;
     discord: AlertConfig;
     slack: AlertConfig;
-    telegram: AlertConfig;
     whatsapp: AlertConfig;
     sms: AlertConfig;
     email: AlertConfig;
@@ -122,7 +116,6 @@ export function buildExternalChannels(env: Record<string, string | undefined> = 
   webhook: AlertConfig;
   discord: AlertConfig;
   slack: AlertConfig;
-  telegram: AlertConfig;
   whatsapp: AlertConfig;
   sms: AlertConfig;
   email: AlertConfig;
@@ -143,12 +136,6 @@ export function buildExternalChannels(env: Record<string, string | undefined> = 
       slack: env.SLACK_WEBHOOK_URL,
       channel: '#alerts',
       username: 'Gentle-Vanguard',
-    },
-    telegram: {
-      enabled: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
-      telegramToken: env.TELEGRAM_BOT_TOKEN,
-      telegramChatId: env.TELEGRAM_CHAT_ID,
-      telegramApiBase: env.TELEGRAM_API_BASE || 'https://api.telegram.org',
     },
     whatsapp: {
       enabled: Boolean(
@@ -503,37 +490,6 @@ async function sendToSlack(alert: AlertPayload, config: AlertConfig): Promise<bo
   }
 }
 
-/** Telegram Bot API: POST {apiBase}/bot{token}/sendMessage {chat_id, text}. */
-async function sendToTelegram(alert: AlertPayload, config: AlertConfig): Promise<boolean> {
-  if (!config.enabled || !config.telegramToken || !config.telegramChatId) return false;
-
-  const text = [
-    `${alert.severity.toUpperCase()}: ${alert.category}`,
-    alert.message,
-    alert.details ? `\nDetalles: ${alert.details}` : '',
-    alert.recommendation ? `\nAccion: ${alert.recommendation}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  try {
-    const url = `${config.telegramApiBase}/bot${config.telegramToken}/sendMessage`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: config.telegramChatId,
-        text,
-        parse_mode: 'HTML',
-      }),
-    });
-    return response.ok;
-  } catch (err) {
-    log(`Telegram failed: ${err}`, 'ERROR');
-    return false;
-  }
-}
-
 /**
  * Twilio Messages.json — mismo REST que usa gv-agenda/wa-reminders (fetch
  * nativo, cero dependencias). Sirve para WhatsApp (To = 'whatsapp:+...') y
@@ -712,12 +668,6 @@ async function sendAlert(
     else failed.push('slack');
   }
 
-  if (config.channels.telegram.enabled) {
-    const success = await sendToTelegram(alert, config.channels.telegram);
-    if (success) sent.push('telegram');
-    else failed.push('telegram');
-  }
-
   if (config.channels.whatsapp.enabled) {
     const success = await sendToTwilio(alert, config.channels.whatsapp, 'whatsapp');
     if (success) sent.push('whatsapp');
@@ -805,8 +755,6 @@ async function testAllChannels(): Promise<void> {
       if (channel === 'webhook') console.log('  - Webhook: Set ALERT_WEBHOOK_URL env var');
       if (channel === 'discord') console.log('  - Discord: Set DISCORD_WEBHOOK_URL env var');
       if (channel === 'slack') console.log('  - Slack: Set SLACK_WEBHOOK_URL env var');
-      if (channel === 'telegram')
-        console.log('  - Telegram: Set TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID env vars');
       if (channel === 'whatsapp')
         console.log(
           '  - WhatsApp: Set WHATSAPP_ACCOUNT_SID + WHATSAPP_AUTH_TOKEN + WHATSAPP_FROM + WHATSAPP_TO env vars (Twilio)',
@@ -875,9 +823,6 @@ async function main(): Promise<void> {
     );
     console.log(
       `  Slack:     ${DEFAULT_CONFIG.channels.slack.enabled ? '✅' : '❌'} ${process.env.SLACK_WEBHOOK_URL ? '(configured)' : '(not set)'}`,
-    );
-    console.log(
-      `  Telegram:  ${DEFAULT_CONFIG.channels.telegram.enabled ? '✅' : '❌'} ${process.env.TELEGRAM_BOT_TOKEN ? '(configured)' : '(not set: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)'}`,
     );
     console.log(
       `  WhatsApp:  ${DEFAULT_CONFIG.channels.whatsapp.enabled ? '✅' : '❌'} ${process.env.WHATSAPP_ACCOUNT_SID ? '(configured)' : '(not set: WHATSAPP_ACCOUNT_SID/AUTH_TOKEN/FROM/TO — Twilio)'}`,
