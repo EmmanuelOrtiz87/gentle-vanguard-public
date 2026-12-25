@@ -415,6 +415,52 @@ const run = (...files: string[][]) =>
     4000,
   );
 
+test('terminal cuts measure only adjacent complete five-call windows in the same rollout', () => {
+  function turn(id: string, effort = 'medium', count = 5) {
+    const rows = fixture(id, 'session', effort);
+    rows.splice(
+      4,
+      2,
+      ...Array.from({ length: count }, (_, i) =>
+        event('token_usage_record', {
+          turn_id: id,
+          response_id: String(i),
+          usage: usage(i + 1),
+          turn_token_usage: usage(((i + 1) * (i + 2)) / 2),
+        }),
+      ),
+    );
+    return rows;
+  }
+  const a = turn('a', 'medium', 6);
+  a.splice(-1, 0, event('compacted', {}));
+  const next = (rows: string[]) =>
+    rows.slice(1).map((line) => {
+      const item = JSON.parse(line);
+      return event(item.type, item.payload, 3000);
+    });
+  const b = next(turn('b', 'medium', 6));
+  const joined = [...a, ...b];
+  const report = recoverySummary(run(joined, joined));
+  assert.deepEqual(report.crossTurn, {
+    terminalCuts: 1,
+    pairs: 1,
+    beforeFresh: 400,
+    afterFresh: 300,
+  });
+  assert.equal(report.paired, null);
+  assert.equal(run(a, turn('b')).crossTurn.pairs, 0);
+  for (const rest of [
+    next(turn('b', 'high')),
+    next(turn('b', 'medium', 4)),
+    [...next(turn('c')).slice(0, -1), event('event_msg', { type: 'turn_aborted' }, 3000), ...b],
+    [...b.slice(0, 4), event('compacted', {}, 3000), ...b.slice(4)],
+    ['invalid', ...b],
+    b.slice(0, -1),
+  ])
+    assert.equal(run([...a, ...rest]).crossTurn.pairs, 0);
+});
+
 test('matches identical requests in independent sessions, not copies, profile changes or repeated turns', () => {
   const a = fixture('private-a'),
     b = fixture('private-b');

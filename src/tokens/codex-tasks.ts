@@ -21,6 +21,9 @@ function task(id: string, session: string, started: number) {
     ambiguous: false,
     bad: false,
     compactions: 0,
+    firstFresh: [] as number[],
+    recentFresh: [] as number[],
+    atCut: undefined as number | undefined,
     responses: new Set<string>(),
     sources: contextSources(),
     usage: undefined as Usage | undefined,
@@ -99,6 +102,9 @@ export function completedTasks(
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
     throw Error('Invalid interval');
   const completed = new Map<string, Delivery>();
+  // Different requests can straddle a cut. Keep these costs out of savings estimates.
+  const crossTurn = { terminalCuts: 0, pairs: 0, beforeFresh: 0, afterFresh: 0 };
+  const sumFresh = (calls: number[]) => calls.reduce((total, n) => total + n, 0);
   const excluded = { partial: 0, aborted: 0, invalid: 0, noAnswer: 0, duplicates: 0, malformed: 0 };
   for (const raw of files) {
     const lines = raw.split('\n');
@@ -113,6 +119,8 @@ export function completedTasks(
     )
       continue;
     let active: Task | undefined;
+    let pending: { profile: string; fresh: number; ended: number } | undefined;
+    let previous: typeof pending;
     for (const line of lines) {
       if (!line) continue;
       let event;
@@ -120,11 +128,13 @@ export function completedTasks(
         event = JSON.parse(line);
       } catch {
         excluded.malformed++;
+        pending = undefined;
         if (active) active.bad = true;
         continue;
       }
       const at = Date.parse(event?.timestamp);
       if (!Number.isFinite(at)) {
+        pending = undefined;
         if (active) active.bad = true;
         continue;
       }
@@ -132,7 +142,14 @@ export function completedTasks(
       const p = event.payload;
       if (!p) continue;
       const kind = event.type === 'event_msg' ? p.type : event.type;
+      if (
+        pending &&
+        ['compacted', 'turn_aborted', 'token_usage_record', 'task_complete'].includes(kind)
+      )
+        pending = undefined;
       if (kind === 'task_started') {
+        previous = pending;
+        pending = undefined;
         if (active) excluded.partial++;
         active =
           p.turn_id && p.root_turn_id === p.turn_id
@@ -149,6 +166,8 @@ export function completedTasks(
       }
       if (kind === 'response_item') r.sources.item(p);
       if (kind === 'compacted') {
+        r.atCut = r.recentFresh.length === 5 ? sumFresh(r.recentFresh) : undefined;
+        r.recentFresh = [];
         r.compactions++;
         r.sources.reset('compacted', p.replacement_history, expectedManual);
       }
@@ -197,6 +216,10 @@ export function completedTasks(
         }
         if (!r.usage) r.firstInput = p.usage.input_tokens;
         r.responses.add(p.response_id);
+        const fresh = p.usage.input_tokens - p.usage.cached_input_tokens;
+        if (!r.compactions && r.firstFresh.length < 5) r.firstFresh.push(fresh);
+        r.recentFresh.push(fresh);
+        if (r.recentFresh.length > 5) r.recentFresh.shift();
         r.sources.usage(p.usage);
         r.usage = p.turn_token_usage;
       }
@@ -215,6 +238,23 @@ export function completedTasks(
           continue;
         }
         completed.set(r.id, { ...r, usage: r.usage });
+        const eligible = r.profile && !r.ambiguous && r.started <= at;
+        if (
+          eligible &&
+          previous &&
+          previous.ended <= r.started &&
+          previous.profile === r.profile &&
+          r.firstFresh.length === 5
+        ) {
+          crossTurn.pairs++;
+          crossTurn.beforeFresh += previous.fresh;
+          crossTurn.afterFresh += sumFresh(r.firstFresh);
+        }
+        if (r.compactions && !r.recentFresh.length) {
+          crossTurn.terminalCuts++;
+          if (eligible && r.atCut !== undefined)
+            pending = { profile: r.profile, fresh: r.atCut, ended: at };
+        }
       }
     }
     if (active) excluded.partial++;
@@ -225,6 +265,7 @@ export function completedTasks(
     endExclusive: new Date(end).toISOString(),
     excluded,
     delivered: stats(rows),
+    crossTurn,
     sources: summarizeSources(rows),
     sessionRecovery: sessionRecovery(rows),
     reinjection: summarizeReinjection(rows),
@@ -245,6 +286,7 @@ export function recoverySummary(report: ReturnType<typeof completedTasks>) {
     sessions,
     compactions,
     unpaired: compactions - paired.all.pairs,
+    crossTurn: report.crossTurn,
     firstFiveAfterCompaction: sources.firstFiveAfterCompaction,
     paired: paired.sessions ? paired : null,
     freshPerCallP50: {
