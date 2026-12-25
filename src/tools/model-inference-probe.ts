@@ -675,11 +675,33 @@ export function verdictOf(outcomes: Array<Pick<ProbeOutcome, 'status' | 'respond
   };
 }
 
-/**
- * Punto de entrada reutilizable: el wrapper de la tarea programada
- * (src/tools/refresh-model-inference-evidence.ts) lo invoca con argv propio
- * para mantener la evidencia del modelo activo fresca entre sesiones.
- */
+/** Informational only. A CLI classification never proves inference. */
+export function externalDiagnostic(
+  provider: string,
+  entry: InferenceEvidenceEntry | undefined,
+  ttl = DEFAULT_INFERENCE_TTL_SECONDS,
+  now = Date.now(),
+) {
+  if (
+    !EXTERNAL_SUBSTRATE_PROVIDERS.has(provider) ||
+    (entry && entry.status !== 'EXTERNAL_SUBSTRATE')
+  )
+    return undefined;
+  const age = entry ? now - Date.parse(entry.checkedAt) : NaN;
+  return {
+    classification: !entry
+      ? 'missing'
+      : !Number.isFinite(age) || age < 0
+        ? 'invalid'
+        : age > ttl * 1000
+          ? 'expired'
+          : 'fresh',
+    inferenceMeasured: false,
+    localRefresh: false,
+  };
+}
+
+/** Shared with refresh-model-inference-evidence.ts for eligible local endpoints. */
 export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   clientVerificationsUsed = 0;
   const args = parseArgs(argv);
@@ -731,10 +753,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   if (args.check) {
     const path = args.evidencePath ?? inferenceEvidencePath(ROOT);
     const file = loadInferenceEvidence(path);
-    const entries = targets.map((t) => ({
-      target: t.key,
-      verdict: evaluateInferenceEntry(findInferenceEntry(file, t.key), file?.ttlSeconds),
-    }));
+    const entries = targets.map((t) => {
+      const entry = findInferenceEntry(file, t.key);
+      const now = Date.now();
+      return {
+        target: t.key,
+        verdict: evaluateInferenceEntry(entry, file?.ttlSeconds, now),
+        external: providers[t.provider]
+          ? undefined
+          : externalDiagnostic(t.provider, entry, file?.ttlSeconds, now),
+      };
+    });
     // Misma regla que la sonda: un modelo cualificado alcanza; los fallos por
     // modelo siguen visibles en `entries`.
     const overall = entries.some((e) => e.verdict === 'PASS')
@@ -747,6 +776,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     } else {
       for (const entry of entries) {
         log(`[model-inference-probe] ${entry.verdict.padEnd(7)} ${entry.target}`);
+        if (entry.external)
+          log(
+            `[model-inference-probe] Host CLI (${entry.external.classification}): sin inferencia medida. --local-only no renueva esta evidencia. Consultar el doctor del host.`,
+          );
       }
       log(
         `[model-inference-probe] evidencia -> ${path}` +

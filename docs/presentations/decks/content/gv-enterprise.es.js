@@ -72,7 +72,7 @@ export default {
         {
           icon: 'brain',
           heading: 'Capacidades',
-          body: '265 skills reutilizables que se invocan por contexto, no por código.',
+          body: '266 skills reutilizables que se invocan por contexto, no por código.',
         },
         {
           icon: 'eye',
@@ -119,7 +119,7 @@ export default {
         },
         {
           label: 'Capacidades',
-          body: '265 skills indexadas, con 29 críticas bajo contrato verificado en ejecución real.',
+          body: '266 skills indexadas, con 29 críticas bajo contrato verificado en ejecución real.',
           accent: 'c4b5fd',
         },
         {

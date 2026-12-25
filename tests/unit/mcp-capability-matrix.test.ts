@@ -1,9 +1,89 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hostEvidence, recent } from '../../src/tools/mcp-capability-matrix.js';
+import {
+  hostEvidence,
+  summarizeMatrix,
+  pendingEvidence,
+  recent,
+  matchesHistoryContract,
+} from '../../src/tools/mcp-capability-matrix.js';
 import type { HostScan } from '../../src/tools/mcp-usage-audit.js';
 
 const key = 'mcp__memory__read_graph';
+test('summary retains cached and empty probes, failed receipts and contract-only gaps', () => {
+  const receipt = { at: 'today', tool: 'read_graph', source: 'direct' as const, ok: true };
+  const bridge = [
+    { operation: key, receipt },
+    { operation: 'failed', receipt: { ...receipt, ok: false } },
+    { operation: 'gap', receipt: null },
+  ];
+  const reading = {
+    generatedAt: 'today',
+    tool: 'read_graph',
+    ms: 2,
+    attempts: 1,
+    status: 'ok',
+    sources: ['direct'],
+  } as const;
+  const report = summarizeMatrix({
+    start: 'a',
+    endExclusive: 'b',
+    scope: 'local',
+    clients: [],
+    codexWorkspaceProfiles: [],
+    telemetry: { malformed: 0, unscoped: 0, duplicates: 0 },
+    bridge,
+    probes: [
+      { server: 'memory', reading: { ...reading, sources: ['direct'] } },
+      { server: 'cached', reading: { ...reading, sources: ['cache'] } },
+      { server: 'empty', reading: { ...reading, status: 'ok-sin-dato', sources: ['direct'] } },
+      { server: 'absent', reading: null },
+    ],
+    contractOnly: { gap: 'matched' },
+    coverage: operationCoverage(bridge, [], ['failed']),
+    functional: summarizeScenarios([key], [], false),
+  });
+  assert.deepEqual(
+    report.probes.exceptions.map((p) => p.server),
+    ['cached', 'empty', 'absent'],
+  );
+  assert.deepEqual(report.bridge.exceptions, [bridge[1]]);
+  assert.equal(report.functional?.passed, false);
+  assert.ok(report.functional?.exceptions.length);
+  assert.equal(report.coverage?.withEvidence, 2);
+  assert.deepEqual(report.coverage?.missing, ['gap']);
+  assert.equal(report.coverage?.pendingWithEvidence.directReceipt, 1);
+  assert.equal(report.contractOnly?.gap, 'matched');
+});
+test('pending signals separate cached, empty, direct and unattributed successes', () => {
+  const tools = ['cached', 'empty', 'both', 'unknown', 'tested', 'missing', 'failed'];
+  const coverage = operationCoverage(
+    tools.map((tool) => ({
+      operation: 'mcp__demo__' + tool,
+      receipt:
+        tool === 'unknown' ? { ok: true } : tool === 'both' ? { ok: true, source: 'direct' } : null,
+    })),
+    tools
+      .filter((tool) => tool !== 'missing')
+      .map((tool) => ({
+        server: 'demo',
+        reading: {
+          tool,
+          status: tool === 'empty' ? 'ok-sin-dato' : tool === 'failed' ? 'timeout' : 'ok',
+          sources: ['both', 'empty'].includes(tool) ? ['cache', 'direct'] : ['cache'],
+        },
+      })),
+    ['mcp__demo__tested'],
+  );
+  assert.deepEqual(pendingEvidence(coverage), {
+    directProbeWithData: 1,
+    directReceipt: 0,
+    cacheOnly: ['mcp__demo__cached'],
+    emptyDirectProbe: ['mcp__demo__empty'],
+    uncertainSource: ['mcp__demo__unknown'],
+  });
+  assert.deepEqual(coverage.missing, ['mcp__demo__missing', 'mcp__demo__failed']);
+});
 const host: HostScan = {
   host: 'test',
   source: 'fixture',
@@ -41,6 +121,40 @@ import {
   scenarios,
 } from '../../src/tools/mcp-functional.js';
 
+test('history schema is only catalog evidence and must match both optional inputs', () => {
+  const fields = ['application_id', 'atz'].map((name) => ({
+    name,
+    type: 'string',
+    required: false,
+  }));
+  const name = 'notifications_history';
+  assert.ok(matchesHistoryContract({ name, fields }));
+  assert.ok(!matchesHistoryContract({ name, fields: fields.slice(1) }));
+  assert.ok(
+    !matchesHistoryContract({ name, fields: [fields[0], { ...fields[1], required: true }] }),
+  );
+  assert.ok(!matchesHistoryContract({ name: 'other', fields }));
+  assert.ok(!matchesHistoryContract());
+});
+
+test('cached, empty and failed probes never establish a direct probe with data', () => {
+  for (const [status, source, expected] of [
+    ['ok', 'direct', true],
+    ['ok', 'cache', false],
+    ['ok-sin-dato', 'direct', false],
+    ['timeout', 'direct', false],
+  ] as const) {
+    const report = operationCoverage(
+      [{ operation: 'mcp__fixture__read', receipt: { ok: true, source: 'cache' } }],
+      [{ server: 'fixture', reading: { tool: 'read', status, sources: [source] } }],
+      [],
+    );
+    assert.equal(report.rows[0].directProbeWithData, expected);
+    assert.equal(report.rows[0].bridgeSource, 'cache');
+    assert.equal(report.rows[0].functional, false);
+  }
+});
+
 test('functional evidence requires all matching passes from the right files and exact operations', () => {
   const outcomes = scenarios.flatMap((group) =>
     group.names.map((name) => ({
@@ -56,6 +170,15 @@ test('functional evidence requires all matching passes from the right files and 
   const complete = summarizeScenarios([...operations, extra], outcomes, true);
   assert.equal(complete.passed, true);
   assert.deepEqual(complete.unverified, [extra]);
+  const history = 'mcp__mercadopago__notifications_history';
+  assert.deepEqual(
+    complete.groups.filter((g) => g.syntheticBridge).flatMap((g) => g.operations),
+    [history],
+  );
+  const withoutFixture = outcomes.filter(
+    (row) => !row.file.endsWith('mcp-history-offline.test.ts'),
+  );
+  assert.deepEqual(summarizeScenarios(operations, withoutFixture, true).unverified, [history]);
   assert.equal(summarizeScenarios(operations, outcomes, false).passed, false);
   assert.equal(summarizeScenarios(operations.slice(1), outcomes, true).passed, false);
   const last = outcomes.at(-1)!;

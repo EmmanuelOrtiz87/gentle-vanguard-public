@@ -7,6 +7,7 @@
  *  3. la llamada queda registrada en un formato que el MISMO detector de
  *     invocaciones reconoce -> el uso desde el puente no es un cero falso.
  */
+import { itPrivate } from './workspace-scope.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   policyRefusal,
+  parseToolArgs,
   inspectCatalog,
+  formatInputs,
+  formatCatalog,
   callServer,
   canonicalToolArgs,
   listedNames,
@@ -24,6 +28,36 @@ import {
   resolveServer,
 } from '../../src/tools/mcp-call.js';
 import { extractInvocations } from '../../src/tools/mcp-invocation-detector.js';
+
+it('conserva nombres, orden y obligatoriedad en la vista compacta sin confundir separadores', () => {
+  const fields = [
+    { name: 'query', type: 'string', required: true },
+    { name: 'limit', type: 'integer', required: false },
+    { name: 'key?,', type: '?', required: true },
+  ];
+  assert.equal(
+    formatInputs('demo', { name: 'find', fields }),
+    'demo.find(query: string, limit?: integer, "key?,": ?)',
+  );
+  assert.equal(formatInputs('demo', { name: 'ping', fields: [] }), 'demo.ping()');
+  assert.equal(formatCatalog('demo', ['a', 'b\nc']), 'demo (2)\na\n"b\\nc"');
+  assert.equal(formatCatalog('demo', []), 'demo (0)');
+});
+
+it('acepta JSON con BOM por stdin y conserva el argumento directo sin leer stdin', () => {
+  const input = '{"query":"sesión","options":{"limit":2}}';
+  assert.deepEqual(
+    parseToolArgs('-', () => '\uFEFF' + input + '\r\n'),
+    JSON.parse(input),
+  );
+  assert.deepEqual(
+    parseToolArgs(input, () => assert.fail('stdin')),
+    JSON.parse(input),
+  );
+  for (const invalid of ['', 'null', 'false', '[]', '"texto"', '{']) {
+    assert.throws(() => parseToolArgs('-', () => invalid));
+  }
+});
 
 it('normaliza solo los alias observados de CodeGraph sin pisar valores explícitos', () => {
   const input = Object.freeze({ query: 'auditTools', limit: 3 });
@@ -117,7 +151,7 @@ it('describe una operación de la segunda página sin divulgar valores ni otros 
   await assert.rejects(inspectCatalog(list, 'missing'), /ausente/);
 });
 
-it('no ejecuta una operación si se pide también su descripción', async () => {
+itPrivate('no ejecuta una operación si se pide también su descripción', async () => {
   const spec = resolveServer('codegraph');
   assert.ok(spec);
   for (const options of [
@@ -138,7 +172,7 @@ function tempRoot(): string {
 }
 
 describe('puente MCP a demanda', () => {
-  it('resuelve el comando canonico del registro', () => {
+  itPrivate('resuelve el comando canonico del registro', () => {
     const spec = resolveServer('rea');
     assert.ok(spec, 'rea debe estar en el registro');
     assert.equal(spec.source, 'registro');
@@ -146,7 +180,7 @@ describe('puente MCP a demanda', () => {
     assert.ok(spec.args.length > 0);
   });
 
-  it('resuelve tambien lo declarado en el canon del repo', () => {
+  itPrivate('resuelve tambien lo declarado en el canon del repo', () => {
     const canon = readCanonServers();
     assert.ok(canon.length > 0, 'el canon .mcp.json declara servidores');
     const spec = resolveServer(canon[0].name);
@@ -157,7 +191,7 @@ describe('puente MCP a demanda', () => {
     assert.equal(resolveServer('no-existe-este-servidor'), undefined);
   });
 
-  it('el registro es la fuente de verdad y no el canon', () => {
+  itPrivate('el registro es la fuente de verdad y no el canon', () => {
     const registry = readRegistryServers();
     assert.ok(registry.length >= 10, 'el registro canonico tiene los servidores del stack');
     // Invariante (no valor): todo servidor del registro tiene una VIA de
@@ -227,14 +261,14 @@ describe('puente MCP a demanda', () => {
     }
   });
 
-  it('un MCP remoto se resuelve por url, no por comando', () => {
+  itPrivate('un MCP remoto se resuelve por url, no por comando', () => {
     const spec = resolveServer('mercadopago');
     assert.ok(spec, 'mercadopago debe estar en el registro');
     assert.equal(spec.transport, 'http');
     assert.match(spec.url ?? '', /^https:\/\//);
   });
 
-  it('todo servidor de la politica es alcanzable por el puente', () => {
+  itPrivate('todo servidor de la politica es alcanzable por el puente', () => {
     // El gap medido 2026-11-18: filesystem, chrome-devtools, memory, browse y
     // mercadopago estaban en la POLITICA pero NO en el registro -> el puente
     // respondia "no hay entrada canonica" y la capacidad era inalcanzable.

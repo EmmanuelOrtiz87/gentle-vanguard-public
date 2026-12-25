@@ -220,6 +220,46 @@ describe('repo principal', () => {
 
 describe('Git candidate selection', () => {
   isolateFixtureGit();
+  it('impide delegar en un comando eliminado de raíz o de otro paquete', () => {
+    const root = makeRepo({
+      'package.json': JSON.stringify({
+        scripts: { start: 'npm run deleted', dev: 'cd apps/demo && pnpm dev' },
+      }),
+      'apps/demo/package.json': JSON.stringify({ scripts: { build: 'node -v' } }),
+    });
+    execFileSync('git', ['add', '.'], { cwd: root, windowsHide: true });
+    assert.equal(checkIgnoredSource(root, { ref: 'index' }).errors, 2);
+  });
+  it('impide omitir las pruebas obligatorias del piloto aun sin importaciones', () => {
+    const root = makeRepo({
+      'tests/unit/rovo-pilot-local-evidence.test.ts': "test.skip('P1',()=>{})",
+    });
+    execFileSync('git', ['add', '.'], { cwd: root, windowsHide: true });
+    assert.equal(checkIgnoredSource(root, { ref: 'index' }).errors, 1);
+  });
+  it('detecta retiros aunque la importación use una constante y se omita el test', () => {
+    const root = makeRepo({
+      'tests/pilot.test.ts':
+        "const modulePath='../apps/pilot/score.js'; try{await import(modulePath)}catch{test.skip('omitido')}",
+      'apps/pilot/score.ts': 'export const score=1;',
+      'config/declarations.json': JSON.stringify({
+        controls: [{ contractTest: 'tests/pilot.test.ts' }],
+      }),
+    });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true });
+    git('add', '.');
+    assert.ok(checkIgnoredSource(root, { ref: 'index' }).ok);
+    git('rm', '--cached', '-q', 'apps/pilot/score.ts');
+    assert.equal(
+      checkIgnoredSource(root, { ref: 'index' }).findings[0].path,
+      'apps/pilot/score.js',
+    );
+    git('rm', '--cached', '-q', 'tests/pilot.test.ts');
+    assert.equal(
+      checkIgnoredSource(root, { ref: 'index' }).findings[0].path,
+      'tests/pilot.test.ts',
+    );
+  });
   it('reads the index or the exact pushed tree, never local repairs or new drafts', () => {
     const pkg = (name: string) => JSON.stringify({ scripts: { run: 'node ' + name } });
     const root = makeRepo({

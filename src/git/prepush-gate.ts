@@ -39,6 +39,7 @@ import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { run, runSync } from '../core/run-command.js';
 import {
+  firstPushBase,
   assertKnownAppScope,
   inspectAppScope,
   readWorkingFile,
@@ -940,6 +941,26 @@ function printSummary(results: CheckResult[], totalMs: number, nonBlocking: Set<
   }
 }
 
+/** SQLite releases the exclusive writer on exit, including a terminated process. */
+export async function acquirePrepushLock(dir: string): Promise<() => void> {
+  const { DatabaseSync } = await import('node:sqlite');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'prepush-lock.sqlite'));
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    return () => db.close();
+  } catch (error) {
+    db.close();
+    if ((error as { errcode?: number }).errcode === 5) {
+      throw new Error(
+        'Ya hay un pre-push en este checkout. Esperá a que termine y repetí el envío.',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const force = args.includes('--force');
@@ -956,10 +977,12 @@ async function main(): Promise<void> {
   }
 
   const start = Date.now();
-  const appScope = inspectAppScope(undefined, 'HEAD', undefined, readWorkingFile);
+  const pushInput = args.includes('--push-refs') ? readFileSync(0, 'utf8') : '';
+  const refs = pushCommits(pushInput);
+  const appScope = inspectAppScope(firstPushBase(pushInput), 'HEAD', undefined, readWorkingFile);
   assertKnownAppScope(appScope);
   // Include each pushed object in CHECKS before computing the cache signature.
-  const refs = args.includes('--push-refs') ? pushCommits(readFileSync(0, 'utf8')) : [];
+
   const targets = refs.length ? refs : ['HEAD'];
   const guard = CHECKS.find((check) => check.name === 'gitignore-source-guard');
   if (!guard) throw new Error('Missing source guard');
@@ -1034,7 +1057,7 @@ async function main(): Promise<void> {
         console.log(`${banner} (${elapsed}s)`);
         console.log(hint);
       }
-      process.exit(0);
+      return;
     }
   }
 
@@ -1098,11 +1121,20 @@ async function main(): Promise<void> {
     printFence(fence);
   }
 
-  process.exit(allPass ? 0 : 1);
+  process.exitCode = allPass ? 0 : 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((err) => {
+  const execute = async () => {
+    if (process.argv.includes('--list')) return main();
+    const release = await acquirePrepushLock(join(ROOT, '.runtime'));
+    try {
+      await main();
+    } finally {
+      release();
+    }
+  };
+  execute().catch((err) => {
     console.error('[prepush-gate] Fatal:', err);
     process.exit(1);
   });

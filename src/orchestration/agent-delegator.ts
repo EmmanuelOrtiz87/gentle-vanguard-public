@@ -773,7 +773,12 @@ export async function delegateWithAntiLoop(request: DelegationRequest): Promise<
 
   // Not in a loop — delegate and record the outcome.
   const result = await delegate(request);
-  registerAttempt(request.task, strategy, result.success ? 'success' : 'failed');
+  registerAttempt(
+    request.task,
+    strategy,
+    result.success ? 'success' : 'failed',
+    result.success ? undefined : result.error || result.output,
+  );
   return result;
 }
 

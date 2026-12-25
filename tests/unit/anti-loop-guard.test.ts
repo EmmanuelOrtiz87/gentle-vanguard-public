@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -38,6 +38,47 @@ async function withTempDir(fn: () => void | Promise<void>): Promise<void> {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
+
+test('advisory ABAB por objetivo, sin bloqueo ni continuidad tras un éxito', async () => {
+  await withTempDir(() => {
+    const status = () => getLoopStatus().goals[hashKey('consulta')];
+    for (const strategy of ['A', 'B', 'A']) registerAttempt('consulta', strategy, 'failed');
+    registerAttempt('otra', 'B', 'failed');
+    assert.strictEqual(status().alternatingFailures, undefined);
+    assert.strictEqual(registerAttempt('consulta', 'B', 'failed').action, 'none');
+    assert.strictEqual(status().alternatingFailures, true);
+    assert.strictEqual(getLoopStatus().activeLoops, 0);
+    registerAttempt('consulta', 'B', 'success');
+    registerAttempt('consulta', 'A', 'failed');
+    assert.strictEqual(status().alternatingFailures, undefined);
+  });
+});
+
+test('same failure result is advisory, scoped and never stored as text', async () => {
+  await withTempDir(() => {
+    const repeated = () => getLoopStatus().goals[hashKey('probe')].repeatedFailureResult;
+    const fail = (value?: string, strategy = 'A') =>
+      registerAttempt('probe', strategy, 'failed', value);
+    const value = 'synthetic-private-result';
+    fail(value);
+    assert.equal(fail(' ' + value).action, 'none');
+    assert.equal(repeated(), true);
+    for (const file of ['state.json', 'anti-loop.log']) {
+      assert.ok(!readFileSync(join('.session', 'anti-loop', file), 'utf8').includes(value));
+    }
+    assert.equal(fail('different').inLoop, true);
+    assert.equal(repeated(), undefined);
+    fail('different', 'B');
+    assert.equal(repeated(), undefined);
+    fail(undefined, 'B');
+    assert.equal(repeated(), undefined);
+    fail(value, 'B');
+    fail(value, 'B');
+    assert.equal(repeated(), true);
+    registerAttempt('probe', 'B', 'success');
+    assert.equal(repeated(), undefined);
+  });
+});
 
 test('hashKey: produces a stable 16-char hex hash', () => {
   const a = hashKey('fix npm audit');

@@ -33,7 +33,7 @@
  *   node --import tsx src/tools/skills-accessibility-gate.ts --root DIR # otra raiz (tests)
  *
  * FIX
- *   npm run skills:index        # regenera .atl/skill-embeddings.json
+ *   npm run skills:registry:rebuild        # regenera .atl/skill-embeddings.json
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -179,7 +179,7 @@ export function checkSkillAccessibility(
       message:
         'el indice semantico no existe: no se puede verificar la alcanzabilidad por el router ' +
         '(el indice es local, .atl/ esta en el .gitignore)',
-      fix: 'npm run skills:index',
+      fix: 'npm run skills:registry:rebuild',
     });
   }
 
@@ -230,7 +230,7 @@ export function checkSkillAccessibility(
           severity: 'error',
           path: rel(skillFile),
           message: `"${dir}" no esta en el indice semantico: el router nunca la devuelve (peso muerto)`,
-          fix: 'npm run skills:index',
+          fix: 'npm run skills:registry:rebuild',
         });
       }
     }
@@ -244,7 +244,7 @@ export function checkSkillAccessibility(
       severity: 'error',
       path: '.atl/skill-embeddings.json',
       message: `el indice anuncia "${name}" pero no existe ninguna skill con ese nombre`,
-      fix: 'npm run skills:index (el indice se regenera desde el disco)',
+      fix: 'npm run skills:registry:rebuild (el indice se regenera desde el disco)',
     });
   }
 
@@ -285,7 +285,7 @@ function main(): void {
   if (!report.ok) {
     console.error(
       'skills-accessibility-gate -> FAIL: hay skills que el agente no puede encontrar. ' +
-        'Corre `npm run skills:index` y agrega el `description:` que falte.',
+        'Corre `npm run skills:registry:rebuild` y agrega el `description:` que falte.',
     );
     process.exit(1);
   }

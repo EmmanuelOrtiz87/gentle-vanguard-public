@@ -7,6 +7,7 @@
  *   - seleccion determinista de relaciones pending de Engram
  */
 
+import { itPrivate } from './workspace-scope.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import {
@@ -15,6 +16,7 @@ import {
   extractInvocations,
 } from '../../src/tools/mcp-invocation-detector.ts';
 import {
+  HOSTS,
   matchesServer,
   readDeclaredMcpServers,
   readPolicyMcpServers,
@@ -30,11 +32,21 @@ import {
   selectJudgablePairs,
   tokensOf,
 } from '../../src/ops/engram-judge-deterministic.ts';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 describe('detector de invocaciones MCP', () => {
+  it('skips long result bodies but preserves escaped calls and result-side evidence', () => {
+    const output = JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call_output', output: 'x'.repeat(100000) },
+    });
+    assert.deepStrictEqual(extractInvocations(output), []);
+    const call = '{"type":"response_item","payload":{"type":"function_\\u0063all","name":"read"}}';
+    assert.deepStrictEqual(extractInvocations(call), [{ tool: 'read', format: 'openai' }]);
+    assert.equal(countInvocations('{"toolName":"read"}', () => true).resultSide, 1);
+  });
   it('se calibra con controles positivos y negativos', () => {
     const calibration = calibrateDetector();
     const failed = calibration.checks.filter((c) => !c.pass);
@@ -151,6 +163,21 @@ describe('auditoria de uso por MCP', () => {
     }
   });
 
+  it('counts only the canonical bridge log, never snapshots or similarly named files', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'gv-usage-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, '.runtime');
+    mkdirSync(join(dir, 'snapshot'), { recursive: true });
+    const spec = HOSTS.find((h) => h.source === '.runtime/mcp-calls.jsonl')!;
+    const line = JSON.stringify({ type: 'tool_use', name: 'mcp__fixture__query' });
+    writeFileSync(join(dir, 'snapshot', 'mcp-calls.jsonl'), line);
+    writeFileSync(join(dir, 'other-mcp-calls.jsonl'), line);
+    assert.equal(scanHost(spec, root, 0, root).scan.status, 'no-data');
+    writeFileSync(join(dir, 'mcp-calls.jsonl'), line);
+    assert.equal(scanHost(spec, root, 0, root).scan.toolCalls.mcp__fixture__query, 1);
+    assert.equal(scanHost(spec, root, Date.now() + 60000, root).scan.status, 'no-data');
+  });
+
   it('registra el NOMBRE de cada tool, no solo el total del servidor', () => {
     // La re-medicion de codegraph (2026-12-18) decide con este dato: 5
     // llamadas a codegraph_status no son "se usa el grafo".
@@ -182,7 +209,7 @@ describe('auditoria de uso por MCP', () => {
     }
   });
 
-  it('lee los servidores declarados por el canon (.mcp.json)', () => {
+  itPrivate('lee los servidores declarados por el canon (.mcp.json)', () => {
     const servers = readDeclaredMcpServers(process.cwd());
     assert.ok(servers.includes('engram'), 'engram debe estar declarado');
     // El invariante no es el VALOR de la decision (codegraph se reactivo y se
@@ -197,7 +224,7 @@ describe('auditoria de uso por MCP', () => {
     );
   });
 
-  it('"declarado" son TRES fuentes: canon, registro y politica', () => {
+  itPrivate('"declarado" son TRES fuentes: canon, registro y politica', () => {
     // Medido 2026-11-18: la auditoria reportaba `rea`, `fetch-server`,
     // `chrome-devtools` y `gv-analytics-atlassian` como "usados sin declarar"
     // cuando son a demanda POR DISENO y estan en el registro y en la
@@ -228,7 +255,7 @@ describe('auditoria de uso por MCP', () => {
 });
 
 describe('toggle declarado de codegraph', () => {
-  it('el estado vive declarado en config/codegraph.config.json', () => {
+  itPrivate('el estado vive declarado en config/codegraph.config.json', () => {
     const state = readState(process.cwd());
     assert.equal(typeof state.enabled, 'boolean', 'el estado debe estar declarado');
     assert.ok(state.reason && state.reason.length > 20, 'el motivo debe estar declarado');
@@ -301,7 +328,7 @@ describe('juicio determinista de Engram', () => {
 // mtime dejaba pasar el historial completo del archivo y tubemaster (baja
 // 25-11) aparecía como deriva actual por llamadas del 22-11.
 describe('tombstone de servidores retirados', () => {
-  it('readRetiredServers lee tombstones del registro (nombre -> epoch de baja)', () => {
+  itPrivate('readRetiredServers lee tombstones del registro (nombre -> epoch de baja)', () => {
     const retired = readRetiredServers(process.cwd());
     assert.equal(retired.has('tubemaster'), true);
     const at = retired.get('tubemaster') ?? 0;

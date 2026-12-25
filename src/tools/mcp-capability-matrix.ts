@@ -1,4 +1,4 @@
-/** Local report only. No model calls, prompts, tool payloads or changes to routing. */
+/** Local by default. --mp-catalog only requests tools/list, never financial records. */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { opencodeDbPath } from '../tokens/token-ingest/readers.js';
@@ -27,6 +27,31 @@ export function recent<T>(
 ) {
   const at = Date.parse(date ?? '');
   return value && at >= start && at < end ? value : null;
+}
+
+export function matchesHistoryContract(description?: {
+  name: string;
+  fields: { name: string; type: string; required: boolean }[];
+}) {
+  return (
+    description?.name === 'notifications_history' &&
+    description.fields.length === 2 &&
+    ['atz', 'application_id'].every((key) =>
+      description.fields.some(
+        (field) => field.name === key && field.type === 'string' && !field.required,
+      ),
+    )
+  );
+}
+
+async function historyCatalog() {
+  const { callServer, resolveServer, policyRefusal } = await import('./mcp-call.js');
+  const server = 'mercadopago';
+  const spec = resolveServer(server);
+  if (!spec || spec.transport !== 'http' || policyRefusal(server)) return 'unavailable';
+  const result = await callServer(spec, { describe: 'notifications_history' });
+  if (!result.ok) return 'unavailable';
+  return matchesHistoryContract(result.description) ? 'matched' : 'changed';
 }
 
 export async function capabilityMatrix() {
@@ -92,13 +117,92 @@ export async function capabilityMatrix() {
   };
 }
 
+type Scenarios = typeof import('./mcp-functional.js');
+type Matrix = Awaited<ReturnType<typeof capabilityMatrix>> & {
+  functional?: Awaited<ReturnType<Scenarios['runScenarios']>>;
+  coverage?: ReturnType<Scenarios['operationCoverage']>;
+  contractOnly?: Record<string, string>;
+};
+
+/** Best positive signal per untested operation. A receipt may still be empty. */
+export function pendingEvidence({ rows }: NonNullable<Matrix['coverage']>) {
+  const pending = {
+    directProbeWithData: 0,
+    directReceipt: 0,
+    emptyDirectProbe: [] as string[],
+    cacheOnly: [] as string[],
+    uncertainSource: [] as string[],
+  };
+  for (const row of rows) {
+    if (row.functional || !row.hasEvidence) continue;
+    const probeOk = row.probe === 'ok' || row.probe === 'ok-sin-dato';
+    if (row.directProbeWithData) pending.directProbeWithData++;
+    else if (row.bridgeOk && row.bridgeSource === 'direct') pending.directReceipt++;
+    else if (row.probe === 'ok-sin-dato' && row.probeSource === 'direct')
+      pending.emptyDirectProbe.push(row.operation);
+    else if (
+      (!row.bridgeOk || row.bridgeSource === 'cache') &&
+      (!probeOk || row.probeSource === 'cache')
+    )
+      pending.cacheOnly.push(row.operation);
+    else pending.uncertainSource.push(row.operation);
+  }
+  return pending;
+}
+
+/** Suppress routine rows only. An isolated success never hides a live error. */
+export function summarizeMatrix({ bridge, probes, functional, coverage, ...context }: Matrix) {
+  return {
+    ...context,
+    probes: {
+      total: probes.length,
+      exceptions: probes.filter(
+        ({ reading: r }) => r?.status !== 'ok' || r.sources?.at(-1) !== 'direct' || r.attempts > 1,
+      ),
+    },
+    bridge: {
+      total: bridge.length,
+      withoutReceipt: bridge.filter((r) => !r.receipt).length,
+      exceptions: bridge.filter(({ receipt: r }) => r && (!r.ok || r.source !== 'direct')),
+    },
+    functional: functional && {
+      passed: functional.passed,
+      verified: functional.verified.length,
+      syntheticBridge: functional.groups
+        .filter((g) => g.syntheticBridge && g.passed)
+        .flatMap((g) => g.operations),
+      unverified: functional.unverified.length,
+      exceptions: functional.groups.filter((g) => !g.passed || g.unmapped.length),
+    },
+    coverage: coverage && {
+      withEvidence: coverage.rows.filter((r) => r.hasEvidence).length,
+      pendingWithEvidence: pendingEvidence(coverage),
+      missing: coverage.missing,
+    },
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const report = await capabilityMatrix();
-  if (process.argv.includes('--functional') || process.argv.includes('--functional-ollama')) {
+  const print = (value: Matrix) =>
+    console.log(
+      JSON.stringify(process.argv.includes('--summary') ? summarizeMatrix(value) : value, null, 2),
+    );
+  const local = await capabilityMatrix();
+  const report = process.argv.includes('--mp-catalog')
+    ? {
+        ...local,
+        contractOnly: { mcp__mercadopago__notifications_history: await historyCatalog() },
+      }
+    : local;
+  if (
+    ['--functional', '--functional-ollama', '--functional-connected'].some((flag) =>
+      process.argv.includes(flag),
+    )
+  ) {
     const { runScenarios, operationCoverage } = await import('./mcp-functional.js');
     const functional = await runScenarios(report.bridge.map((r) => r.operation));
     const coverage = operationCoverage(report.bridge, report.probes, functional.verified);
-    console.log(JSON.stringify({ ...report, functional, coverage }, null, 2));
+    print({ ...report, functional, coverage });
     if (!functional.passed) process.exitCode = 1;
-  } else console.log(JSON.stringify(report, null, 2));
+  } else print(report);
 }

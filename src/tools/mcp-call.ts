@@ -266,6 +266,22 @@ interface InputSummary {
   fields: Array<{ name: string; type: string; required: boolean }>;
 }
 
+// Quote unusual names so punctuation cannot masquerade as an optional marker or separator.
+function displayName(name: string) {
+  return /^[a-zA-Z0-9_.-]+$/.test(name) ? name : JSON.stringify(name);
+}
+
+export function formatInputs(server: string, description: InputSummary) {
+  const fields = description.fields.map(
+    ({ name, required, type }) => displayName(name) + (required ? '' : '?') + ': ' + type,
+  );
+  return displayName(server) + '.' + displayName(description.name) + '(' + fields.join(', ') + ')';
+}
+
+export function formatCatalog(server: string, names: string[]) {
+  return [displayName(server) + ' (' + names.length + ')', ...names.map(displayName)].join('\n');
+}
+
 /** Only summarize top-level inputs. Never print the raw schema, defaults or examples. */
 export async function inspectCatalog(list: ListPage, describe?: string) {
   let description: InputSummary | undefined;
@@ -496,6 +512,16 @@ function argOf(name: string): string | undefined {
   return undefined;
 }
 
+/** --args - permite pasar JSON por stdin sin perder comillas entre PowerShell y npm. */
+export function parseToolArgs(raw: string, stdin: () => string): Record<string, unknown> {
+  const source = raw === '-' ? stdin() : raw;
+  const value: unknown = JSON.parse(source.replace(/^\uFEFF/, ''));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('se espera un objeto JSON');
+  }
+  return value as Record<string, unknown>;
+}
+
 async function main(): Promise<void> {
   const server = argOf('server');
   const tool = argOf('tool');
@@ -514,7 +540,7 @@ async function main(): Promise<void> {
 
   if (!server) {
     console.error(
-      'uso: npm run mcp:call -- --server <nombre> [--tool <tool> --args <json> | --list | --describe <nombre>] [--json]',
+      'uso: npm run mcp:call -- --server <nombre> [--tool <tool> --args <json|-> | --list | --describe <nombre>] [--json]',
     );
     process.exit(2);
   }
@@ -538,11 +564,14 @@ async function main(): Promise<void> {
   }
 
   let args: Record<string, unknown> = {};
-  if (rawArgs) {
+  if (flags.includes('--args')) {
     try {
-      args = JSON.parse(rawArgs) as Record<string, unknown>;
-    } catch (err) {
-      console.error(`--args no es JSON valido: ${String(err)}`);
+      if (rawArgs === '-' && process.stdin.isTTY) throw new Error('falta la entrada');
+      args = parseToolArgs(rawArgs ?? '', () => readFileSync(0, 'utf8'));
+    } catch {
+      console.error(
+        '--args requiere un objeto JSON válido. En PowerShell usá una tubería con --args -',
+      );
       process.exit(2);
     }
   }
@@ -601,6 +630,8 @@ async function main(): Promise<void> {
         if (item.type === 'text' && item.text) console.error(item.text);
       }
     }
+  } else if (outcome.description && !flags.includes('--verbose')) {
+    console.log(formatInputs(spec.name, outcome.description));
   } else if (outcome.description) {
     console.log(
       `[mcp-call] ${spec.name}.${outcome.description.name} · campos de entrada de primer nivel`,
@@ -610,6 +641,8 @@ async function main(): Promise<void> {
       console.log(
         `  - ${field.name} (${field.type}, ${field.required ? 'obligatorio' : 'opcional'})`,
       );
+  } else if (listOnly && !flags.includes('--verbose')) {
+    console.log(formatCatalog(spec.name, outcome.toolNames ?? []));
   } else if (listOnly) {
     console.log(`[mcp-call] ${spec.name} expone ${outcome.tools} tools (sin precargar en el host)`);
     for (const name of outcome.toolNames ?? []) console.log(`  - ${name}`);

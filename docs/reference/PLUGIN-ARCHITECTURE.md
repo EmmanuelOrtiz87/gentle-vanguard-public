@@ -2,8 +2,10 @@
 
 # FF-011: Extensibility contract for third-party plugins
 
-> **Status**: IMPLEMENTED — Gentle-Vanguard v2.9.0  
-> **Core scripts**: `src/skills/plugins-discovery.ts`, `plugin-loader.ps1`
+> **Referencia histórica de v2.9.0**. Para operar usá
+> [el gestor local](../product/PLUGIN-SYSTEM.md). El diseño PowerShell de este documento no describe
+> la ejecución actual de plugins TypeScript. **Core scripts**: `src/skills/plugins-discovery.ts`,
+> `plugin-loader.ps1`
 
 <!-- REF-OBSOLETA: src/skills/plugins-discovery.ts no existe (ruta migrada o eliminada) -->
 
@@ -77,9 +79,8 @@ function Load-Plugin {
 
 ## Security
 
-- Plugins run in sandbox (restricted PSSession)
-- Require signature validation
-- Manifest whitelist approach
+El diseño histórico proponía sesiones restringidas y firmas. El gestor actual ejecuta procesos con
+los permisos del usuario y no verifica firmas. Consultá el estado antes de usar complementos.
 
 ## Example Plugin Structure
 

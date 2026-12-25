@@ -11,9 +11,8 @@
  * - Security checks
  *
  * USAGE:
- *   npm run stack:validate        # Full validation
- *   npm run stack:validate:quick  # Quick sanity check
- *   npm run stack:report          # Generate report
+ *   npm run validate:stack        # Full validation
+ *   npm run validate:stack:quick  # Quick sanity check
  */
 
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
@@ -63,6 +62,7 @@ async function runTest(
   name: string,
   testFn: () => Promise<boolean>,
   critical: boolean = true,
+  failureMessage = 'Test failed',
 ): Promise<void> {
   const start = Date.now();
   try {
@@ -71,7 +71,7 @@ async function runTest(
     results.push({
       name,
       status: passed ? 'PASS' : 'FAIL',
-      message: passed ? 'OK' : 'Test failed',
+      message: passed ? 'OK' : failureMessage,
       duration,
       critical,
     });
@@ -322,11 +322,21 @@ async function main(): Promise<void> {
   // Infrastructure Tests
   log('\nRunning infrastructure tests...', 'info');
   await runTest('Package Scripts', testPackageScripts, false);
-  await runTest('Generated Stack Facts', testStackFacts, true);
+  await runTest(
+    'Generated Stack Facts',
+    testStackFacts,
+    true,
+    'Revisar con npm run stack:facts:check',
+  );
   await runTest('Performance Regression Gate', testPerformanceGate, true);
   await runTest('Skill Quality Gate', testSkillQualityGate, true);
   await runTest('Lint Check', testLint, false);
-  await runTest('Docs Consistency', testDocsConsistency, true);
+  await runTest(
+    'Docs Consistency',
+    testDocsConsistency,
+    true,
+    'Revisar con node --import tsx src/ops/docs-consistency.ts --all',
+  );
   await runTest('Clientes: ubicacion y fuente', testClientesUbicacion, true);
 
   if (!quickMode) {

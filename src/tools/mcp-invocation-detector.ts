@@ -94,6 +94,9 @@ function toolNameOf(entry: unknown): string | null {
  */
 export function extractInvocations(line: string): InvocationHit[] {
   const hits: InvocationHit[] = [];
+  // Every legacy marker starts with a quoted "tool". Codex also permits
+  // Unicode escapes in the parsed payload. Keep the full parser in doubt.
+  if (!/"(?:tool|function_call"|custom_tool_call")|\\u/.test(line)) return hits;
 
   // Codex envelopes identify the actual call. Never inspect output or exec
   // source for nested calls: source text alone does not prove execution.

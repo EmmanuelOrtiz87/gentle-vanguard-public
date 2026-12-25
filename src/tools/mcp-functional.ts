@@ -4,23 +4,30 @@ import { run } from 'node:test';
 
 /** Positive evidence and errors can coexist across channels. Preserve both. */
 export function operationCoverage(
-  bridge: { operation: string; receipt: { ok: boolean } | null }[],
-  probes: { server: string; reading: { tool: string; status: string } | null }[],
+  bridge: { operation: string; receipt: { ok: boolean; source?: string } | null }[],
+  probes: {
+    server: string;
+    reading: { tool: string; status: string; sources?: string[] } | null;
+  }[],
   verified: string[],
 ) {
   const tested = new Set(verified);
-  const signals = new Map<string, string>(
+  const signals = new Map<string, NonNullable<(typeof probes)[number]['reading']>>(
     probes.flatMap(({ server, reading }) =>
-      reading ? [[`mcp__${server}__${reading.tool}`, reading.status] as const] : [],
+      reading ? [[`mcp__${server}__${reading.tool}`, reading] as const] : [],
     ),
   );
   const rows = bridge.map(({ operation, receipt }) => {
-    const probe = signals.get(operation) ?? null;
+    const reading = signals.get(operation);
+    const probe = reading?.status ?? null;
     const functional = tested.has(operation);
     return {
       operation,
       functional,
       bridgeOk: receipt?.ok ?? null,
+      bridgeSource: receipt?.source ?? null,
+      probeSource: reading?.sources?.at(-1) ?? null,
+      directProbeWithData: probe === 'ok' && reading?.sources?.at(-1) === 'direct',
       probe,
       hasEvidence: functional || receipt?.ok === true || probe === 'ok' || probe === 'ok-sin-dato',
     };
@@ -31,10 +38,74 @@ export function operationCoverage(
 const design = ['registered', 'compiled'];
 export const scenarios = [
   {
+    file: 'mcp-history-offline',
+    names: ['history: exercise the bridge against synthetic notifications over local stdio'],
+    server: 'mercadopago',
+    tools: ['notifications_history'],
+    syntheticBridge: true,
+  },
+  {
+    file: 'mcp-providers',
+    names: ['context7: resolve a library and query its synthetic documentation'],
+    server: 'context7',
+    tools: ['resolve-library-id', 'query-docs'],
+  },
+  {
+    file: 'mcp-state',
+    names: ['harness: inspect isolated rules and adopted lessons'],
+    server: 'harness',
+    tools: ['harness_doctor', 'harness_rules_audit', 'harness_experience'],
+  },
+  {
+    file: 'mcp-state',
+    names: ['fetch: parse synthetic reader and search responses offline'],
+    server: 'fetch-server',
+    tools: ['fetch_url', 'search_web', 'fetch_info'],
+  },
+  {
+    file: 'mcp-state',
+    names: ['stack: inspect disposable facts, apps, agents, git and Nexus schema'],
+    server: 'stack',
+    tools: [
+      'stack_info',
+      'stack_apps_list',
+      'stack_apps_affected',
+      'stack_apps_audit',
+      'stack_validate',
+      'stack_opencode_agents',
+      'stack_git_status',
+      'stack_nexus_schema',
+    ],
+  },
+  {
+    file: 'mcp-codegraph',
+    names: ['codegraph: navigate a disposable indexed call chain'],
+    server: 'codegraph',
+    tools: [
+      'codegraph_status',
+      'codegraph_search',
+      'codegraph_context',
+      'codegraph_callers',
+      'codegraph_impact',
+    ],
+  },
+  {
+    file: 'mcp-state',
+    names: ['lsp: resolve a symbol and diagnose a synthetic type mismatch'],
+    server: 'lsp-server',
+    tools: ['go_to_definition', 'find_references', 'get_hover_info', 'get_diagnostics'],
+  },
+  {
+    file: 'mcp-analytics',
+    names: ['analytics: synthetic Jira search, cache and fallback report'],
+    server: 'gv-analytics-atlassian',
+    tools: ['gv_atlassian_search', 'gv_analytics_analyze', 'gv_analytics_connection_status'],
+  },
+  {
     file: 'mcp-engram',
     names: ['engram: persist and retrieve a synthetic observation in a disposable store'],
     server: 'engram',
-    tools: ['mem_save', 'mem_search'],
+    tools: ['mem_save', 'mem_search', 'mem_context', 'mem_get_observation'],
   },
   {
     file: 'mcp-state',
@@ -96,6 +167,29 @@ export const scenarios = [
     tools: ['audit_design'],
   },
 ];
+// Explicit opt-in: paired relay, local analysis provider and OAuth. Never call history.
+if (process.argv.includes('--functional-connected')) {
+  scenarios.push(
+    {
+      file: 'mcp-providers',
+      names: ['browse: check connection and evaluate arithmetic without a tab'],
+      server: 'browse',
+      tools: ['status', 'execute'],
+    },
+    {
+      file: 'mcp-providers',
+      names: ['rea: open a disposable native program without running it'],
+      server: 'rea',
+      tools: ['open_binary'],
+    },
+    {
+      file: 'mcp-providers',
+      names: ['mercadopago: read documentation and general quality requirements'],
+      server: 'mercadopago',
+      tools: ['search_documentation', 'quality_checklist'],
+    },
+  );
+}
 if (process.argv.includes('--functional-ollama')) {
   scenarios.push({
     file: 'mcp-state',
@@ -112,7 +206,7 @@ export function summarizeScenarios(
   outcomes: Outcome[],
   suitePassed: boolean,
 ) {
-  const groups = scenarios.map(({ file, names, server, tools }) => {
+  const groups = scenarios.map(({ file, names, server, tools, syntheticBridge }) => {
     const matches = names.map((name) =>
       outcomes.filter((row) => row.file === pathFor(file) && row.name === name),
     );
@@ -121,6 +215,7 @@ export function summarizeScenarios(
     return {
       file,
       server,
+      syntheticBridge,
       passed,
       operations: keys.filter((key) => operations.includes(key)),
       unmapped: keys.filter((key) => !operations.includes(key)),

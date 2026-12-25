@@ -14,7 +14,7 @@
  * consulta y devuelve la instruccion ACCIONABLE:
  *
  *   npm run mcp:suggest -- "analizar un apk"
- *     -> rea (a demanda) via: npm run mcp:call -- --server rea --tool open_binary
+ *     -> rea (a demanda) via: node --import tsx src/tools/mcp-call.ts --server rea --tool open_binary
  *
  * REGLAS
  *   - El COMANDO sale siempre del registro canonico (`config/mcp-registry.json`)
@@ -301,7 +301,7 @@ export function suggest(query: string, root = ROOT): Suggestion[] {
       note: intent.note,
     };
     if (mode === 'a-demanda') {
-      suggestion.command = `npm run mcp:call -- --server ${intent.server} --tool ${tools[0]}`;
+      suggestion.command = `node --import tsx src/tools/mcp-call.ts --server ${intent.server} --tool ${tools[0]}`;
     } else if (mode === 'no-resoluble') {
       suggestion.note = `no hay entrada canonica para "${intent.server}" en el registro ni en .mcp.json: el mapa declara una capacidad que el stack no puede lanzar`;
     }

@@ -344,6 +344,23 @@ export function readWorkingFile(path: string): string | null {
   }
 }
 
+/** Only a single new remote branch at HEAD can use a fork point instead of @{push}. */
+export function firstPushBase(input: string, readGit: GitRead = git): string | undefined {
+  const fields = input.trim().split(/\s+/);
+  if (fields.length !== 4) return;
+  const [local, oid, remote, previous] = fields;
+  if (!local.startsWith('refs/heads/') && local !== 'HEAD') return;
+  if (!remote.startsWith('refs/heads/') || !/^(?:0{40}|0{64})$/.test(previous)) return;
+  if (oid !== readGit(['rev-parse', '--verify', 'HEAD'])?.trim()) return;
+  const upstream = readGit(['rev-parse', '--symbolic-full-name', '@{upstream}'])?.trim();
+  const target = upstream === 'refs/remotes/origin/develop' ? upstream : 'refs/remotes/origin/main';
+  const fork = readGit(['merge-base', '--all', target, oid])?.trim();
+  if (!fork || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(fork)) {
+    throw new Error('No se pudo verificar una base única para la rama nueva');
+  }
+  return fork;
+}
+
 export function inspectAppScope(
   base?: string,
   head = 'HEAD',

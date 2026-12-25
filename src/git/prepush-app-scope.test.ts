@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertKnownAppScope, classifyAppScope, inspectAppScope } from './prepush-app-scope.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acquirePrepushLock } from './prepush-gate.js';
+import {
+  firstPushBase,
+  assertKnownAppScope,
+  classifyAppScope,
+  inspectAppScope,
+} from './prepush-app-scope.js';
 
 test('solo comandos MCP de OpenCode conocidos no afectan consumidores de modelos de apps', () => {
   const before = {
@@ -161,4 +170,51 @@ test('la configuracion de tooling del stack tiene mapa de impacto declarado', ()
     const scope = classifyAppScope([path]);
     assert.equal(scope.mode, 'none', `${path} debe quedar clasificado como sin impacto en apps`);
   }
+});
+
+test('una rama nueva usa una base única y comprobable sin acortar el rango al último commit', () => {
+  const head = 'a'.repeat(40);
+  const fork = 'b'.repeat(40);
+  const record = ['refs/heads/fix/x', head, 'refs/heads/fix/x', '0'.repeat(40)].join(' ');
+  const read = (args: string[]) => {
+    if (args[0] === 'merge-base') {
+      assert.deepEqual(args, ['merge-base', '--all', 'refs/remotes/origin/develop', head]);
+      return fork;
+    }
+    return args.includes('HEAD') ? head : 'refs/remotes/origin/develop';
+  };
+  assert.equal(firstPushBase(record, read), fork);
+  assert.equal(firstPushBase(record.replace('0'.repeat(40), fork), read), undefined);
+  assert.equal(firstPushBase(record.replace(head, fork), read), undefined);
+  assert.equal(firstPushBase(record + '\n' + record, read), undefined);
+  assert.equal(firstPushBase(record.replace('refs/heads/fix/x', 'refs/tags/v1'), read), undefined);
+  for (const value of [null, fork + '\n' + head]) {
+    assert.throws(
+      () => firstPushBase(record, (args) => (args.includes('HEAD') ? head : value)),
+      /base única/,
+    );
+  }
+  assert.equal(
+    firstPushBase(record, (args) => {
+      if (args.includes('HEAD')) return head;
+      if (args[0] !== 'merge-base') return null;
+      assert.equal(args[2], 'refs/remotes/origin/main');
+      return fork;
+    }),
+    fork,
+  );
+});
+
+test('dos verificaciones del mismo checkout no corren juntas ni se aceptan como verdes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gv-prepush-'));
+  const release = await acquirePrepushLock(dir);
+  try {
+    await assert.rejects(acquirePrepushLock(dir), /Ya hay un pre-push/);
+    const other = await acquirePrepushLock(join(dir, 'other'));
+    other();
+  } finally {
+    release();
+  }
+  const repeat = await acquirePrepushLock(dir);
+  repeat();
 });

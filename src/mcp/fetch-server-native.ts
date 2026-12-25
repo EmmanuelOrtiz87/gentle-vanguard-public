@@ -19,7 +19,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 
 const ROOT = resolve(process.cwd());
@@ -61,7 +61,7 @@ function getFromCache(url: string): string | null {
     const file = join(CACHE_DIR, cacheKey(url) + '.txt');
     if (!existsSync(file)) return null;
     // Verificar TTL via mtime
-    const mtime = require('fs').statSync(file).mtimeMs;
+    const mtime = statSync(file).mtimeMs;
     if (Date.now() - mtime > CONFIG.cacheTtlMs) return null;
     return readFileSync(file, 'utf-8');
   } catch {

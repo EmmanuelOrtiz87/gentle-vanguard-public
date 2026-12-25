@@ -4,7 +4,10 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { syncPublicGitAttributes } from '../../src/infrastructure/sync-to-public.js';
+import {
+  syncPublicDocDirectories,
+  syncPublicGitAttributes,
+} from '../../src/infrastructure/sync-to-public.js';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -21,6 +24,10 @@ describe('public Git attributes', () => {
     };
     try {
       git(source, 'init', '-q');
+      const docs = join(source, 'docs/marketing');
+      mkdirSync(docs, { recursive: true });
+      writeFileSync(join(docs, 'public.md'), 'public');
+      writeFileSync(join(source, '.gitignore'), 'local.zip\n');
       syncPublicGitAttributes(root, source);
       const attributes = readFileSync(join(source, '.gitattributes'), 'utf8');
       assert.doesNotMatch(attributes, /(?:filter|diff|merge)=lfs|\r/);
@@ -43,6 +50,16 @@ describe('public Git attributes', () => {
         '-qm',
         'fixture',
       );
+      writeFileSync(join(docs, 'local.zip'), 'ignored');
+      writeFileSync(join(docs, 'draft.md'), 'draft');
+      const target = join(temp, 'export');
+      syncPublicDocDirectories(source, target);
+      assert.equal(readFileSync(join(target, 'docs/marketing/public.md'), 'utf8'), 'public');
+      for (const name of ['local.zip', 'draft.md']) {
+        assert.throws(() => readFileSync(join(target, 'docs/marketing', name)), { code: 'ENOENT' });
+      }
+      writeFileSync(join(docs, 'public.md'), 'uncommitted');
+      assert.throws(() => syncPublicDocDirectories(source, target), /Commit public documentation/);
       git(temp, '-c', 'core.autocrlf=true', 'clone', '-q', source, clone);
       for (const file of files) {
         assert.equal(readFileSync(join(clone, file), 'utf8'), 'first\nsecond\n', file);

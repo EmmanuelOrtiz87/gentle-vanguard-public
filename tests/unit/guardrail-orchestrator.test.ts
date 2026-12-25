@@ -188,6 +188,11 @@ test('delegateWithGuardrail: unknown agent failure is classified and proceeds', 
     assert.strictEqual(result.success, false);
     assert.match(result.error || '', /GUARDRAIL:config/);
     assert.match(result.error || '', /incident=/);
+    const { getLoopStatus, hashKey } = await import('../../src/resilience/anti-loop-guard.ts');
+    await delegateWithGuardrail({ agent: 'nonexistent-agent', task: 'x' });
+    const status = getLoopStatus().goals[hashKey('x')];
+    assert.equal(status.repeatedFailureResult, true);
+    assert.equal(status.inLoop, false);
   });
 });
 

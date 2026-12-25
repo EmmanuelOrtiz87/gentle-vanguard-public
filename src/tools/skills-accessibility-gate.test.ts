@@ -88,6 +88,10 @@ describe('skills-accessibility-gate', () => {
       report.findings.some((f) => f.rule === 'skill/unindexed'),
       'esperaba skill/unindexed',
     );
+    assert.equal(
+      report.findings.find((f) => f.rule === 'skill/unindexed')?.fix,
+      'npm run skills:registry:rebuild',
+    );
   });
 
   it('DETECTA la entrada del indice que apunta a una skill inexistente', () => {

@@ -84,6 +84,11 @@ export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   'src/ops/voice-private-map.ts',
   'tests/unit/private-apps-import.test.ts',
   'tests/unit/private-apps-sync.test.ts',
+  // These suites import Command Center, Alexandria or private host configuration.
+  'tests/unit/command-center-stop.test.ts',
+  'tests/unit/rovo-brief.test.ts',
+  'tests/unit/rovo-pilot-local-evidence.test.ts',
+  'tests/unit/retired-integrations.test.ts',
   'tests/unit/repo-visuals-private.test.ts',
   'src/ops/product-controls.ts',
   'src/ops/verify-products.ts',

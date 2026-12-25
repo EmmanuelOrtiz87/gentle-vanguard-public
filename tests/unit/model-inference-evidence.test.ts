@@ -4,7 +4,7 @@ import {
   inferenceVerdictFor,
   evaluateInferenceEntry,
 } from '../../src/ml/model-inference-evidence.js';
-import { verdictOf } from '../../src/tools/model-inference-probe.js';
+import { externalDiagnostic, verdictOf } from '../../src/tools/model-inference-probe.js';
 
 const now = Date.now();
 const at = new Date(now - 60_000).toISOString();
@@ -69,6 +69,23 @@ const externalStale = {
     },
   },
 };
+
+test('external diagnostics never infer an HTTP response or refresh stale evidence', () => {
+  const entry = external.results['codex/gpt-5.6-luna'];
+  assert.deepEqual(externalDiagnostic('codex', entry, 900, now), {
+    classification: 'fresh',
+    inferenceMeasured: false,
+    localRefresh: false,
+  });
+  assert.equal(externalDiagnostic('codex', entry, 900, now + 901000)?.classification, 'expired');
+  assert.equal(
+    externalDiagnostic('codex', entry, 900, Date.parse(at) - 1)?.classification,
+    'invalid',
+  );
+  assert.equal(externalDiagnostic('codex', undefined)?.classification, 'missing');
+  assert.equal(externalDiagnostic('ollama', undefined), undefined);
+  assert.equal(externalDiagnostic('codex', { ...entry, status: 'OK', responded: true }), undefined);
+});
 
 test('EXTERNAL_SUBSTRATE fresco acredita servicio del host CLI (PASS)', () => {
   assert.equal(evaluateInferenceEntry(external.results['codex/gpt-5.6-luna'], 900, now), 'PASS');

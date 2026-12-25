@@ -192,6 +192,25 @@ When a new version is released:
    npx tsx src/infrastructure/sync-to-public.ts --landing --public-repo-slug gentlevanguard/gentlevanguard.github.io
    ```
 
+## Comprobar el instalador descargado antes de promover una pre-release
+
+Para un instalador de Windows sin cambios desde la compilación calificada, ejecutar
+`node --import tsx src/ops/verify-windows-evidence.ts <directorio>`. La herramienta solo lee
+archivos. Preparar el directorio con los siguientes insumos.
+
+- `latest-version.proposed.json` contiene el manifiesto propuesto para la nueva versión.
+- `assets/` contiene el EXE y su archivo SHA-256 con el nombre del instalador.
+- `evidence/release.json` contiene la respuesta de la API de GitHub para la etiqueta pública.
+- `evidence/source-qualification.json` proviene del trabajo de compilación cuyo EXE se subió.
+- `evidence/download-qualification.json` es el informe del trabajo de descarga ejecutado con
+  `release_tag` explícito después de publicar la pre-release.
+
+Verificar en GitHub el origen de los informes, la etiqueta, el commit y el resultado de las
+ejecuciones. Los archivos locales no prueban su procedencia. El comparador exige dos entornos
+distintos, las trece comprobaciones de conservación de datos e instalación y la coincidencia de
+ambos archivos con GitHub. Si se firma el instalador, cambia su hash. Repetir la calificación sobre
+el binario firmado antes de comparar la descarga con ese resultado.
+
 ## Release checklist
 
 - [ ] No secrets in the working tree or recent commits.
@@ -330,10 +349,16 @@ with both blob hashes.
 
 ## Distribución privada de apps nativas
 
-El stack conserva la fuente de cinco productos con repositorio privado independiente: **GV Music**,
-**GV Agenda**, **GV Deck**, **GV Voice Studio** y **GV Connect**. Los cinco repositorios privados
-son hermanos del stack y conservan historiales independientes. Kairós y los proyectos de clientes se
-mantienen en Sandbox. Nunca agregues el stack como remoto a los repos que compartís.
+El stack conserva la fuente de **GV Music**, **GV Agenda**, **GV Deck**, **GV Voice Studio** y **GV
+Connect**. Cada producto tiene un repositorio hermano con historial independiente. Kairós y los
+proyectos de clientes se mantienen en Sandbox. Nunca agregues el stack como remoto a los repos que
+compartís.
+
+La distribución privada exige confirmar la visibilidad del destino. Consultá el repositorio
+correspondiente con
+`gh repo view EmmanuelOrtiz87/GV-Music --json nameWithOwner,visibility,isArchived` (reemplazá el
+nombre según el producto). Si figura como público, detené el envío privado y revisá el canal de
+distribución con el titular. Reintentar la sincronización no corrige la visibilidad.
 
 1. Antes de editar, traé los cambios de cada repo privado con avance rápido. Si alguien modificó una
    copia, incorporá los cambios a la fuente nativa y revisá las diferencias antes de continuar.

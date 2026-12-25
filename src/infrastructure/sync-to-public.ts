@@ -213,6 +213,32 @@ export function syncPublicGitAttributes(privateRepo: string, targetDir: string):
   );
 }
 
+export function syncPublicDocDirectories(privateRepo: string, targetDir: string): void {
+  const dirs = PUBLIC_DOC_DIRECTORIES.map((dir) => 'docs/' + dir);
+  const options = { cwd: privateRepo, maxBuffer: 16 * 1024 * 1024 };
+  const tree = runSync('git', ['ls-tree', '-rz', '--name-only', 'HEAD', '--', ...dirs], options);
+  if (tree.status !== 0 || !tree.stdout) throw Error('Cannot enumerate committed public docs');
+  const clean = runSync('git', ['diff', '--quiet', 'HEAD', '--', ...dirs], options);
+  if (clean.status !== 0) throw Error('Commit public documentation changes before exporting');
+  const committed = new Set(tree.stdout.split('\0'));
+  for (const dir of dirs) {
+    const src = path.join(privateRepo, dir);
+    if (!fs.existsSync(src)) continue;
+    fs.cpSync(src, path.join(targetDir, dir), {
+      recursive: true,
+      filter(file) {
+        if (isExcludedPath(path.relative(src, file))) return false;
+        const stat = fs.lstatSync(file);
+        return (
+          stat.isDirectory() ||
+          (stat.isFile() &&
+            committed.has(path.relative(privateRepo, file).split(path.sep).join('/')))
+        );
+      },
+    });
+  }
+}
+
 function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   const { privateRepo } = opts;
   const buildDir = path.join(privateRepo, 'build');
@@ -265,12 +291,7 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   // 2. Public docs dir
   rmIf(path.join(targetDir, 'docs'), { recurse: true });
   mkdirp(path.join(targetDir, 'docs'));
-  for (const dir of PUBLIC_DOC_DIRECTORIES.map((dir) => 'docs/' + dir)) {
-    const src = path.join(privateRepo, dir);
-    if (fs.existsSync(src)) {
-      copyIf(src, path.join(targetDir, dir), { recurse: true });
-    }
-  }
+  syncPublicDocDirectories(privateRepo, targetDir);
   // El archivo historico de marketing NO se publica: son playbooks superados
   // (2026-09) con claims y estados que ya no son vigentes. El propio
   // docs/marketing/archive/README.md lo marca como material que no debe leerse

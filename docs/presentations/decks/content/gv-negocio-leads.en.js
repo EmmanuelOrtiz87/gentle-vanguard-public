@@ -125,7 +125,7 @@ export default {
           accent: '8b5cf6',
         },
         {
-          value: '265',
+          value: '266',
           label: 'Skills',
           sub: 'Reusable capabilities that are not rewritten per project',
           accent: 'fbbf24',

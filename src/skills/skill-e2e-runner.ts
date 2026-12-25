@@ -127,7 +127,8 @@ export function runSkillE2E(root = process.cwd(), record = true): {
       continue;
     }
     const started = performance.now();
-    const result = runSync('npm', ['run', liveCase.script], {
+    // The typecheck probe uses npm's script header as evidence, even under npm -s.
+    const result = runSync('npm', ['--loglevel=notice', 'run', liveCase.script], {
       cwd: root,
       timeout: liveCase.timeoutMs,
       maxBuffer: 4 * 1024 * 1024,

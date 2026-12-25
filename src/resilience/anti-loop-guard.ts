@@ -67,6 +67,8 @@ export interface LoopStatus {
       lastOutcome: string;
       /** Días desde el último intento; null si el timestamp es ilegible. */
       ageDays: number | null;
+      alternatingFailures?: boolean;
+      repeatedFailureResult?: boolean;
     }
   >;
 }
@@ -99,6 +101,9 @@ interface PersistedState {
       lastOutcome: AttemptOutcome;
       lastFailure: string;
       lastTimestamp: string;
+      recentFailureKeys?: string[];
+      lastResultKey?: string;
+      repeatedFailureResult?: boolean;
     }
   >;
 }
@@ -154,6 +159,7 @@ export function registerAttempt(
   goal: string,
   strategy: string,
   outcome: AttemptOutcome,
+  failureResult?: string,
 ): LoopVerdict {
   const state = loadState();
   const goalKey = hashKey(goal);
@@ -170,6 +176,9 @@ export function registerAttempt(
       existing.lastOutcome = 'success';
       existing.lastTimestamp = now;
       existing.lastFailure = '';
+      delete existing.recentFailureKeys;
+      delete existing.lastResultKey;
+      delete existing.repeatedFailureResult;
     } else {
       state.goals[goalKey] = {
         strategy: strategyKey,
@@ -193,7 +202,8 @@ export function registerAttempt(
     };
   }
 
-  // Failed attempt.
+  // Solo diagnóstico. Conservar cuatro hashes por objetivo sin cambiar los umbrales.
+  const recent = [...(existing?.recentFailureKeys ?? []), strategyKey].slice(-4);
   if (existing && sameStrategy) {
     existing.attempts += 1;
     existing.lastOutcome = 'failed';
@@ -209,8 +219,18 @@ export function registerAttempt(
       lastTimestamp: now,
     };
   }
+  state.goals[goalKey].recentFailureKeys = recent;
+  // Advisory only. Never retain tool output or infer progress from a missing result.
+  const current = state.goals[goalKey];
+  const resultKey = failureResult?.trim() ? hashKey(failureResult.trim()) : undefined;
+  if (resultKey && sameStrategy && current.lastResultKey === resultKey) {
+    current.repeatedFailureResult = true;
+    log(`REPEATED_FAILURE_RESULT goal=${goalKey}`);
+  } else delete current.repeatedFailureResult;
+  if (resultKey) current.lastResultKey = resultKey;
+  else delete current.lastResultKey;
   saveState(state);
-
+  if (alternates(recent)) log(`ALTERNATING_FAILURES goal=${goalKey}`);
   const attempts = state.goals[goalKey].attempts;
   log(`FAILED goal=${goalKey} strategy=${strategyKey} attempts=${attempts}`);
 
@@ -289,6 +309,12 @@ export function clearGoal(goal: string): void {
   log(`CLEAR goal=${goalKey}`);
 }
 
+/** Diagnostic only, independent of the consecutive-failure threshold. */
+function alternates(keys: string[] = []): boolean {
+  const [a, b, c, d] = keys;
+  return keys.length === 4 && a !== b && a === c && b === d;
+}
+
 /** Get a summary of all tracked goals and active loops. */
 export function getLoopStatus(): LoopStatus {
   const state = loadState();
@@ -299,6 +325,8 @@ export function getLoopStatus(): LoopStatus {
     goals[key] = {
       attempts: g.attempts,
       inLoop: g.attempts >= DEFAULT_MAX_ATTEMPTS,
+      ...(alternates(g.recentFailureKeys) ? { alternatingFailures: true } : {}),
+      ...(g.repeatedFailureResult ? { repeatedFailureResult: true } : {}),
       lastOutcome: g.lastOutcome,
       ageDays: Number.isFinite(t) ? Math.floor((Date.now() - t) / 86_400_000) : null,
     };

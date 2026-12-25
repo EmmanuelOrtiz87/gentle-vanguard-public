@@ -16,6 +16,126 @@
  */
 
 import type { HarnessTree } from '../core/harness-surface.js';
+import { estimateTokens } from '../compression/structural-compression.js';
+
+/** Solo la inyección declarada. No suma skills a demanda ni esquemas del host. */
+export function auditContext(tree: HarnessTree, paths: readonly string[]) {
+  const sections: { path: string; title: string; line: number; tokens: number }[] = [];
+  const blocks = new Map<string, string[]>();
+  const missing: string[] = [];
+  let tokens = 0;
+  for (const path of new Set(paths)) {
+    const content = tree[path]?.replace(/\r\n/g, '\n');
+    if (!content?.trim()) {
+      missing.push(path);
+      continue;
+    }
+    tokens += estimateTokens(content);
+    let line = 1;
+    for (const section of content.split(/(?=^## )/m)) {
+      const title = section.split('\n', 1)[0].replace(/^#+ /, '');
+      sections.push({ path, title, line, tokens: estimateTokens(section) });
+      for (const block of logicalBlocks(section)) {
+        const key = block.replace(/\s+/g, ' ').trim();
+        if (key.length < 100) continue;
+        const locations = blocks.get(key) ?? [];
+        locations.push(`${path}:${line} ${title}`);
+        blocks.set(key, locations);
+      }
+      line += section.split('\n').length - 1;
+    }
+  }
+  const duplicates = [...blocks.values()].filter((locations) => locations.length > 1);
+  return { tokens, missing, duplicates, sections: sections.sort((a, b) => b.tokens - a.tokens) };
+}
+
+/** Indicios para revisión. Compartir un comando no demuestra que dos reglas tengan el mismo alcance. */
+export function reviewInstructions(
+  tree: HarnessTree,
+  inventory: {
+    scripts: ReadonlySet<string>;
+    exists: (path: string) => boolean;
+    gates: ReadonlyMap<string, { enforced?: boolean; executor?: string }>;
+  },
+) {
+  const findings: { kind: string; at: string; subject: string; previous?: string }[] = [];
+  const seen = new Map<string, Map<string, string>>();
+  for (const [path, content] of Object.entries(tree)) {
+    let fenced = false;
+    let section = path;
+    let commands = new Set<string>();
+    for (const [i, line] of content.split(/\r?\n/).entries()) {
+      if (/^\s*```/.test(line)) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced) continue;
+      const at = path + ':' + (i + 1);
+      if (/^## /.test(line)) {
+        section = at;
+        commands = new Set();
+      }
+      for (const version of line
+        .replace(/`[^`]+`/g, '')
+        .matchAll(/\bv\d+\.\d+\.\d+\b|\bv\d+\.\d+\b/gi)) {
+        findings.push({ kind: 'version-reference', at, subject: version[0] });
+      }
+      for (const token of new Set(extractInlineTokens(line))) {
+        if (
+          /^(docs|rules|config|src|tests|skills)\/[\w./-]+\.(md|json|ts)$/.test(token) &&
+          !token.includes('..') &&
+          !inventory.exists(token)
+        ) {
+          findings.push({ kind: 'missing-path', at, subject: token });
+        }
+        const gate = inventory.gates.get(token);
+        if (gate)
+          findings.push({
+            kind:
+              gate.enforced && gate.executor && gate.executor !== 'none'
+                ? 'gate-declared'
+                : 'check-enforcement',
+            at,
+            subject: token,
+          });
+        const script = /^npm run ([\w:-]+)(?:\s|$)/.exec(token)?.[1];
+        if (!script) continue;
+        if (!inventory.scripts.has(script))
+          findings.push({ kind: 'missing-script', at, subject: script });
+        if (line.trimStart().startsWith('|')) continue;
+        const before = commands.size;
+        commands.add(script);
+        if (before === 2 && commands.size === 3) {
+          findings.push({
+            kind: 'skill-candidate',
+            at: section,
+            subject: [...commands].join(', '),
+          });
+        }
+        const prefix = line.slice(0, line.indexOf('`' + token + '`')).trim();
+        const words = prefix.toLowerCase().split(/\s+/);
+        if (['ejecutar', 'usar', 'correr'].includes(words.at(-1) ?? '')) words.pop();
+        const polarity = words.at(-1) ?? '';
+        const denied = ['nunca', 'no', 'prohibido'].includes(polarity) || polarity === 'jamás';
+        if (!denied && !['siempre', 'obligatorio', 'debe'].includes(polarity)) continue;
+        const mode = denied ? 'deny' : 'require';
+        const uses = seen.get(token) ?? new Map<string, string>();
+        const opposite = uses.get(mode === 'deny' ? 'require' : 'deny');
+        const previous = opposite ?? uses.get(mode);
+        if (previous)
+          findings.push({
+            kind: opposite ? 'possible-conflict' : 'repeated-directive',
+            at,
+            subject: token,
+            previous,
+          });
+        uses.set(mode, at);
+        seen.set(token, uses);
+      }
+    }
+  }
+  return findings;
+}
 
 /** Una regla auditada. */
 export interface RuleAuditEntry {
@@ -188,7 +308,7 @@ export function auditRuleFile(path: string, content: string): RuleAuditEntry {
     const lower = block.toLowerCase();
     const blockObligations = OBLIGATION_MARKERS.reduce(
       (acc, marker) => acc + (lower.split(marker).length - 1),
-      0
+      0,
     );
     obligations += blockObligations;
     if (blockObligations === 0) continue;
@@ -231,8 +351,7 @@ export function auditRules(tree: HarnessTree, rulesPrefix = 'rules/'): RulesAudi
     entries.push(auditRuleFile(path, tree[path] ?? ''));
   }
   const unmeasurable = entries.filter(
-    (entry) =>
-      entry.obligations > 0 && !entry.operative && !entry.declaredNotMeasurable
+    (entry) => entry.obligations > 0 && !entry.operative && !entry.declaredNotMeasurable,
   );
   return {
     total: entries.length,
@@ -249,7 +368,7 @@ export function renderRulesAudit(audit: RulesAudit): string {
   const lines: string[] = [];
   lines.push(`harness-rules-audit — ${audit.total} reglas`);
   lines.push(
-    `  medibles (con token literal): ${audit.measurable} | con obligacion: ${audit.withObligations} | declaradas no medibles: ${audit.declared} | no medibles: ${audit.unmeasurable.length}`
+    `  medibles (con token literal): ${audit.measurable} | con obligacion: ${audit.withObligations} | declaradas no medibles: ${audit.declared} | no medibles: ${audit.unmeasurable.length}`,
   );
   lines.push('');
   if (audit.unmeasurable.length === 0) {

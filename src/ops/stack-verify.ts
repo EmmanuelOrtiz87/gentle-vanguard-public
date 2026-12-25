@@ -649,38 +649,34 @@ function printReport(results: CheckResult[], json: boolean): VerificationReport 
 
 // ─── Auto-fix attempt ─────────────────────────────────────────────────
 
-async function autoFix(results: CheckResult[]): Promise<number> {
+async function autoFix(results: CheckResult[], log: (message: string) => void): Promise<number> {
   const fixable = results.filter((r) => r.status === 'FAIL' && r.fixCmd);
   if (fixable.length === 0) {
-    console.log(C.green('\n  ✓ No fixable failures found.'));
+    log(C.green('\n  ✓ No fixable failures found.'));
     return 0;
   }
 
-  console.log(C.cyan(`\n  Attempting to fix ${fixable.length} failure(s)...\n`));
+  log(C.cyan(`\n  Attempting to fix ${fixable.length} failure(s)...\n`));
   let fixed = 0;
 
   for (const item of fixable) {
     if (!item.fixCmd) continue;
-    console.log(`  ${C.yellow('→')} Fixing: ${item.name} (${item.fixCmd})`);
+    log(`  ${C.yellow('→')} Fixing: ${item.name} (${item.fixCmd})`);
     try {
       const parts = item.fixCmd.split(/\s+/);
       const r = runSync(parts[0], parts.slice(1), { stdio: 'pipe', timeout: 60000 });
       if (r.status === 0) {
-        console.log(`    ${C.green('✔')} Fixed successfully`);
+        log(`    ${C.green('✔')} Fixed successfully`);
         fixed++;
       } else {
-        console.log(
-          `    ${C.red('✘')} Failed: ${(r.stderr || r.stdout || 'unknown error').slice(0, 200)}`,
-        );
+        log(`    ${C.red('✘')} Failed: ${(r.stderr || r.stdout || 'unknown error').slice(0, 200)}`);
       }
     } catch (err) {
-      console.log(`    ${C.red('✘')} Error: ${(err as Error).message}`);
+      log(`    ${C.red('✘')} Error: ${(err as Error).message}`);
     }
   }
 
-  console.log(
-    C.cyan(`\n  Fixed ${fixed}/${fixable.length} failures. Re-run without --fix to verify.`),
-  );
+  log(C.cyan(`\n  Fixed ${fixed}/${fixable.length} failures. Re-run without --fix to verify.`));
   return fixable.length - fixed;
 }
 
@@ -784,7 +780,8 @@ async function main(): Promise<void> {
 
   const results: CheckResult[] = [];
 
-  console.log(C.bold(C.cyan('\n  🔍 Running full stack verification...')));
+  const progress = json ? console.error : console.log;
+  progress(C.bold(C.cyan('\n  🔍 Running full stack verification...')));
 
   // Layer 1: Machine Dependencies
   await checkDeps(results, quick);
@@ -804,7 +801,7 @@ async function main(): Promise<void> {
   if (!skipApps) {
     await checkApps(results);
   } else {
-    console.log('  [SKIP] Apps audit (quick mode or --skip-apps; use --apps to force)');
+    progress('  [SKIP] Apps audit (quick mode or --skip-apps; use --apps to force)');
   }
 
   // Report
@@ -813,10 +810,10 @@ async function main(): Promise<void> {
   // Auto-fix if requested
   let remainingFailures = report.failed;
   if (fix && report.failed > 0) {
-    remainingFailures = await autoFix(results);
+    remainingFailures = await autoFix(results, progress);
   }
 
-  process.exit(remainingFailures > 0 ? 1 : 0);
+  process.exitCode = remainingFailures > 0 ? 1 : 0;
 }
 
 // Guard de invocacion directa: sin esto, CUALQUIER import del modulo dispara la

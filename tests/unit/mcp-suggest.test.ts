@@ -10,6 +10,7 @@
  *      `react` (medido: "leer la documentacion de react" puntuaba 10 para rea
  *      y ganaba sobre context7).
  */
+import { itPrivate } from './workspace-scope.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -74,7 +75,7 @@ describe('mapa de demanda MCP', () => {
     assert.equal(compareCatalog(intent, ['uno', 'dos']).probeListed, false);
     assert.deepEqual(compareCatalog(intent, ['dos', 'uno', 'salud']).missing, []);
   });
-  it('distingue las operaciones del puente y el origen sin revelar campos del proveedor', async () => {
+  itPrivate('distingue operación y origen sin revelar datos del proveedor', async () => {
     const root = tempRoot();
     const path = join(root, '.runtime', 'mcp-calls.jsonl');
     const map = loadDemandMap().intents;
@@ -114,7 +115,7 @@ describe('mapa de demanda MCP', () => {
     assert.equal(rows.get('mcp__stack__stack_git_status')?.source, 'unknown');
     assert.doesNotMatch(JSON.stringify([...rows]), /privado/);
   });
-  it('combina sondas parciales por intención, servidor y herramienta sin divulgar el contenido', () => {
+  itPrivate('combina sondas por intención, servidor y herramienta sin exponer datos', () => {
     const root = tempRoot();
     const dir = join(root, '.runtime', 'mcp-operability');
     mkdirSync(dir, { recursive: true });
@@ -162,13 +163,13 @@ describe('mapa de demanda MCP', () => {
     assert.equal(latest.get(b.id)?.sources, undefined);
     assert.doesNotMatch(JSON.stringify([...read]), /privado/);
   });
-  it('el mapa declara una intencion por capacidad de la politica', () => {
+  itPrivate('el mapa declara una intencion por capacidad de la politica', () => {
     const result = checkDemandMap();
     assert.ok(result.ok, `invariantes rotos:\n${result.problems.join('\n')}`);
     assert.ok(result.intents >= 10, 'el mapa cubre las capacidades del stack');
   });
 
-  it('toda intencion apunta a un servidor lanzable', () => {
+  itPrivate('toda intencion apunta a un servidor lanzable', () => {
     const map = loadDemandMap();
     for (const intent of map.intents) {
       const suggestions = suggest(intent.server);
@@ -243,7 +244,7 @@ describe('mapa de demanda MCP', () => {
     }
   });
 
-  it('el match es por token completo: rea no matchea dentro de react', () => {
+  itPrivate('el match es por token completo: rea no matchea dentro de react', () => {
     const map = loadDemandMap();
     const rea = map.intents.find((i) => i.server === 'rea');
     const ctx = map.intents.find((i) => i.server === 'context7');
@@ -258,14 +259,17 @@ describe('mapa de demanda MCP', () => {
     assert.equal(normalize('ANÁLISIS de APK'), 'analisis de apk');
   });
 
-  it('el modo declarado distingue precargado de a demanda', () => {
+  itPrivate('el modo declarado distingue precargado de a demanda', () => {
     const suggestions = suggest('buscar una skill');
     const skill = suggestions.find((s) => s.server === 'skill-server');
     assert.equal(skill?.mode, 'precargado');
     assert.ok(!skill?.command, 'un server precargado no necesita comando de puente');
     const stack = suggest('aplicaciones nativas').find((s) => s.server === 'stack');
     assert.equal(stack?.mode, 'a-demanda');
-    assert.match(stack?.command ?? '', /--server stack --tool stack_apps_list$/);
+    assert.equal(
+      stack?.command,
+      'node --import tsx src/tools/mcp-call.ts --server stack --tool stack_apps_list',
+    );
 
     const onDemand = suggest('analizar un apk');
     const rea = onDemand.find((s) => s.server === 'rea');
@@ -273,7 +277,7 @@ describe('mapa de demanda MCP', () => {
     assert.ok(rea?.command?.includes('--server rea'), 'debe dar el comando del puente');
   });
 
-  it('ordena las intenciones en una muestra fija de 16 consultas del sondeo', () => {
+  itPrivate('ordena las intenciones en una muestra fija de 16 consultas del sondeo', () => {
     const cases: Array<[string, string]> = [
       ['memoria-proyecto', 'Qué decidimos en la sesión anterior sobre la Agenda'],
       ['inteligencia-codigo', 'Quién usa esta función al mover una cita'],
@@ -295,7 +299,7 @@ describe('mapa de demanda MCP', () => {
     for (const [intent, query] of cases) assert.equal(suggest(query)[0]?.id, intent, query);
   });
 
-  it('sugiere primero la herramienta de lectura para consultas de trabajo en español', () => {
+  itPrivate('prioriza la lectura para consultas de trabajo en español', () => {
     const cases = [
       ['Qué decidimos en la sesión anterior sobre la Agenda', 'engram', 'mem_search'],
       ['Cuántas aplicaciones nativas tenemos', 'stack', 'stack_apps_list'],
@@ -311,7 +315,7 @@ describe('mapa de demanda MCP', () => {
     }
   });
 
-  it('resuelve consultas de lectura sin activar servicios ni escribir datos', () => {
+  itPrivate('resuelve consultas de lectura sin activar servicios ni escribir datos', () => {
     const cases = [
       ['Dónde se invoca esta función', 'codegraph_callers'],
       ['Retomar acuerdos del equipo', 'mem_search'],
@@ -330,7 +334,7 @@ describe('mapa de demanda MCP', () => {
     }
   });
 
-  it('distingue llamadas de código, archivos y apps afectadas sin coincidencias de negocio', () => {
+  itPrivate('distingue código, archivos y apps afectadas de consultas de negocio', () => {
     const cases = [
       ['Qué módulos llaman a la rutina de resumen', 'codegraph_callers'],
       ['Dónde se usa el método de validación', 'codegraph_callers'],
@@ -366,7 +370,7 @@ describe('mapa de demanda MCP', () => {
     assert.equal(suggest('Estado del stack')[0]?.server, 'stack');
   });
 
-  it('desempata a favor de la lectura solicitada sin confundir abrir el navegador con leer su guía', () => {
+  itPrivate('distingue abrir el navegador de leer su guía', () => {
     assert.equal(suggest('Referencia oficial de Playwright para diálogos')[0]?.server, 'context7');
     assert.equal(
       suggest('Captura de pantalla de los ejemplos de Playwright')[0]?.server,
@@ -375,7 +379,7 @@ describe('mapa de demanda MCP', () => {
     assert.equal(suggest('Guía oficial de Mercado Pago')[0]?.server, 'mercadopago');
   });
 
-  it('conserva el navegador con extensión y los demás usos del navegador aislado', () => {
+  itPrivate('conserva el navegador con extensión y los demás usos del navegador aislado', () => {
     assert.equal(
       suggest('Captura de pantalla en Chrome real del owner con extensión')[0]?.server,
       'browse',
@@ -388,7 +392,7 @@ describe('mapa de demanda MCP', () => {
     );
   });
 
-  it('responde con el servidor correcto para una tarea tipica', () => {
+  itPrivate('responde con el servidor correcto para una tarea tipica', () => {
     const cases: Array<[string, string]> = [
       ['analizar un apk', 'rea'],
       ['leer la documentacion de react', 'context7'],

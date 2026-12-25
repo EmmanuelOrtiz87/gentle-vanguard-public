@@ -201,7 +201,7 @@ export function collectStackFacts(root = process.cwd()): StackFacts {
   }
 }
 
-function stableFacts(facts: StackFacts): unknown {
+function stableFacts(facts: StackFacts) {
   return {
     packageVersion: facts.packageVersion,
     packageManager: facts.runtime.packageManager,
@@ -253,9 +253,19 @@ function main(): void {
       return;
     }
     const stored = readJson<StackFacts>(jsonPath);
-    const matches = JSON.stringify(stableFacts(stored)) === JSON.stringify(stableFacts(facts));
+    const previous = stableFacts(stored);
+    const current = stableFacts(facts);
+    const matches = JSON.stringify(previous) === JSON.stringify(current);
     console.log(`[STACK-FACTS] ${matches ? 'PASS' : 'DRIFT'}`);
-    if (!matches) process.exitCode = 1;
+    if (!matches) {
+      const fields = (Object.keys(current) as Array<keyof typeof current>).filter(
+        (key) => JSON.stringify(previous[key]) !== JSON.stringify(current[key]),
+      );
+      console.error(
+        `[STACK-FACTS] Revisar ${fields.join(', ')} antes de ejecutar npm run stack:facts.`,
+      );
+      process.exitCode = 1;
+    }
     return;
   }
   mkdirSync(resolve(root, 'docs', 'generated'), { recursive: true });

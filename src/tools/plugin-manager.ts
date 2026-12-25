@@ -29,12 +29,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'fs';
 import { homedir } from 'os';
-import { basename, dirname, join, resolve } from 'path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { pathToFileURL } from 'url';
 import { runNpxTsxSync, runSync, type RunSyncResult } from '../core/run-command.js';
 import { ROOT } from '../core/repo-root.js';
@@ -107,6 +108,7 @@ interface PluginsConfig {
 
 interface PluginRegistryEntry {
   enabled: boolean;
+  retained?: boolean;
   source: PluginSource;
   installedAt?: string;
 }
@@ -466,8 +468,10 @@ export function installPlugin(
   }
 
   const registry = loadRegistry();
+  const retained = registry.plugins[manifest.id]?.retained === true;
   registry.plugins[manifest.id] = {
-    enabled: true,
+    enabled: !retained,
+    ...(retained ? { retained: true } : {}),
     source: options.user ? 'user' : 'repo',
     installedAt: new Date().toISOString(),
   };
@@ -480,18 +484,20 @@ export function installPlugin(
 
 export function removePlugin(id: string, options: { keepFiles?: boolean } = {}): void {
   const registry = loadRegistry();
-  if (!registry.plugins[id]) {
+  if (!Object.hasOwn(registry.plugins, id)) {
     throw new Error(`plugin no registrado: ${id} (use 'list' para ver los plugins)`);
   }
 
-  const plugin = findPlugin(id);
-  if (!plugin) {
-    delete registry.plugins[id];
+  // Discovery falls back to manifest.enabled when a registry entry disappears.
+  if (options.keepFiles) {
+    registry.plugins[id].enabled = false;
+    registry.plugins[id].retained = true;
     saveRegistry(registry);
     return;
   }
 
-  if (!options.keepFiles) {
+  const plugin = findPlugin(id);
+  if (plugin) {
     console.log(`[PLUGIN-MANAGER] Eliminando directorio ${plugin.dir} ...`);
     rmSync(plugin.dir, { recursive: true, force: true });
   }
@@ -513,6 +519,7 @@ export function setPluginEnabled(id: string, enabled: boolean): DiscoveredPlugin
     installedAt: new Date().toISOString(),
   };
   entry.enabled = enabled;
+  if (enabled) delete entry.retained;
   registry.plugins[id] = entry;
   saveRegistry(registry);
 
@@ -535,6 +542,27 @@ function printList(plugins: DiscoveredPlugin[], quiet = false): void {
   console.table(rows);
 }
 
+/** Diagnóstico estático. No importa código ni dispara hooks de los complementos. */
+export function pluginScriptIssues(plugin: DiscoveredPlugin): string[] {
+  if (!plugin.valid) return [plugin.error ?? 'manifest inválido'];
+  const issues: string[] = [];
+  const scripts = new Set([plugin.manifest.entry, ...plugin.hooks.map((hook) => hook.script)]);
+  for (const script of scripts) {
+    try {
+      const file = realpathSync(resolve(plugin.dir, script));
+      const rel = relative(realpathSync(plugin.dir), file);
+      if (isAbsolute(script) || isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) {
+        issues.push(`${script}: fuera del directorio o ruta absoluta`);
+      } else if (!statSync(file).isFile()) {
+        issues.push(`${script}: se requiere un archivo`);
+      }
+    } catch (error) {
+      issues.push(`${script}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return issues;
+}
+
 function printStatus(plugins: DiscoveredPlugin[]): void {
   const total = plugins.length;
   const valid = plugins.filter((p) => p.valid).length;
@@ -542,6 +570,13 @@ function printStatus(plugins: DiscoveredPlugin[]): void {
   const invalid = plugins.filter((p) => !p.valid);
 
   console.log('=== Plugin System Status ===');
+  console.log('El gestor ejecuta con permisos del usuario, sin sandbox ni verificación de firma.');
+  console.log(
+    'Instalar habilita el plugin salvo si se conservó con --keep-files. Revisá el origen y los scripts antes de instalar.',
+  );
+  for (const plugin of plugins.filter((p) => p.valid)) {
+    for (const issue of pluginScriptIssues(plugin)) console.warn(`[AVISO] ${plugin.id}: ${issue}`);
+  }
   console.log(
     `total: ${total} | validos: ${valid} | habilitados: ${enabled} | invalidos: ${invalid.length}`,
   );
@@ -586,7 +621,8 @@ const USAGE = `Uso:
   --status                      Resumen de estado del sistema de plugins
   install <git-url|path> [--user] [--name <dir>]
                                 Instala un plugin desde git (clone) o path local (copia)
-  remove <id> [--keep-files]    Desinstala un plugin (quita del registry y borra su dir)
+  remove <id>                   Desinstala el plugin y elimina su directorio
+  remove <id> --keep-files      Conserva archivos y deshabilita hasta usar enable
   enable <id>                   Habilita un plugin (persistido en config/plugin-registry.json)
   disable <id>                  Deshabilita un plugin
   hooks <event> [--json]        Ejecuta los hooks de los plugins que escuchan <event>`;
@@ -648,7 +684,11 @@ function main(): void {
     }
     try {
       removePlugin(id, { keepFiles: has('--keep-files') });
-      console.log(`[PLUGIN-MANAGER] Plugin ${id} removido.`);
+      console.log(
+        has('--keep-files')
+          ? `[PLUGIN-MANAGER] Plugin ${id} deshabilitado. Archivos conservados.`
+          : `[PLUGIN-MANAGER] Plugin ${id} removido.`,
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[PLUGIN-MANAGER] Error removiendo: ${msg}`);

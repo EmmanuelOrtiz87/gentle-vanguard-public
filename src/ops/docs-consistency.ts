@@ -14,6 +14,8 @@
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CLIENTS_DIR = join(ROOT, 'docs/clientes');
@@ -146,14 +148,17 @@ function readMd(p: string): string | null {
  * Artefactos que componen el paquete comercial de un cliente (NORM-CLIENTES-004).
  * Si NINGUNO existe, el directorio no es un paquete comercial (p. ej. `malabis`,
  * un kit de marca) y el gate lo declara fuera de alcance en vez de emitir FAILs
- * por documentos que nunca debio tener. Si existe AL MENOS UNO, el paquete se
- * valida completo: un paquete comercial incompleto sigue fallando.
+ * por documentos que nunca debio tener. El plan es compartido con el presupuesto
+ * ARS autónomo. Cualquier artefacto exclusivo del paquete exige el control completo.
  */
+const PLAN = '02-plan-de-trabajo/plan-de-trabajo.md';
+const ARS_SOURCE = '09-reportes/presupuesto-cliente-ars.json';
+const ARS_DOCUMENT = '01-propuesta/presupuesto-cliente-ars.md';
 const COMMERCIAL_ARTIFACTS = [
   '06-anexos/contrato-servicios.md',
   '06-anexos/addendum.md',
   '01-propuesta/propuesta-proyecto.md',
-  '02-plan-de-trabajo/plan-de-trabajo.md',
+  PLAN,
   '07-pitch/pitch-cliente-data.json',
   '08-kickoff/kickoff-data.json',
 ];
@@ -162,11 +167,109 @@ function isCommercialPackage(dir: string): boolean {
   return COMMERCIAL_ARTIFACTS.some((rel) => existsSync(join(dir, rel)));
 }
 
-function checkClient(slug: string): CheckResult {
+const pesos = z.number().int().positive();
+const rate = z.number().positive().max(1);
+const arsQuote = z.object({
+  currency: z.literal('ARS'),
+  modules: z.array(z.object({ ars: pesos })).min(1),
+  individual_total: pesos,
+  discount_rate: z.number().min(0).lt(1),
+  discount_ars: z.number().int().nonnegative(),
+  pack_total: pesos,
+  conditions: z.object({
+    fixed_ars: z.literal(true),
+    payment_rates: z.array(rate).min(1),
+    ip_option_rate: rate,
+  }),
+  milestones_ars: z.array(pesos).min(1),
+  ip_option_ars: pesos,
+});
+
+function checkArsQuote(dir: string, res: CheckResult): void {
+  const parsed = arsQuote.safeParse(readJson(join(dir, ARS_SOURCE)));
+  const md = readMd(join(dir, ARS_DOCUMENT));
+  const plan = readMd(join(dir, PLAN));
+  check(parsed.success, 'ARS: fuente JSON válida y precio fijo en pesos', res);
+  check(Boolean(md?.trim()), 'ARS: presupuesto en Markdown presente', res);
+  check(Boolean(plan?.trim()), 'ARS: plan de trabajo presente', res);
+  if (!parsed.success || !md || !plan) return;
+
+  const q = parsed.data;
+  const rates = q.conditions.payment_rates;
+  const payments = q.milestones_ars;
+  const subtotal = q.modules.reduce((sum, item) => sum + item.ars, 0);
+  const discount = Math.round(subtotal * q.discount_rate);
+  const total = subtotal - discount;
+  const option = Math.round(total * q.conditions.ip_option_rate);
+  check(subtotal === q.individual_total, 'ARS: suma de módulos', res);
+  check(discount === q.discount_ars && total === q.pack_total, 'ARS: descuento y total', res);
+  check(option === q.ip_option_ars, 'ARS: importe de la opción de PI', res);
+  check(
+    Math.abs(rates.reduce((sum, r) => sum + r, 0) - 1) < 1e-9 &&
+      payments.length === rates.length &&
+      payments.every((amount, i) => amount === Math.round(total * rates[i]!)) &&
+      payments.reduce((sum, amount) => sum + amount, 0) === total,
+    'ARS: hitos por porcentaje y suma del 100% del precio',
+    res,
+  );
+
+  const money = (n: number) => 'ARS ' + n.toLocaleString('es-AR');
+  const percent = (n: number) => Number((n * 100).toFixed(8)) + '%';
+  const lines = md
+    .replaceAll('*', '')
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  const text = lines.join(' ').replace(/\s+/g, ' ').toLowerCase();
+  // El punto de miles no debe confundirse con un fin de oración.
+  const has = (phrase: string) => (text + ' ').includes(phrase.toLowerCase() + ' ');
+  const rows = lines
+    .filter((line) => line.startsWith('|') && line.endsWith('|'))
+    .map((line) => line.split('|').at(-2)?.trim())
+    .filter((cell) => cell && /^ARS [\d.]+$/.test(cell));
+  const amounts = [...q.modules.map((item) => item.ars), subtotal].map(money);
+  check(
+    rows.length === amounts.length && amounts.every((amount, i) => rows[i] === amount),
+    'ARS: tabla de módulos y subtotal',
+    res,
+  );
+  check(
+    has(`descuento del ${percent(q.discount_rate)}, equivalente a ${money(discount)}.`) &&
+      has(`total del conjunto es ${money(total)}.`),
+    'ARS: descuento y precio del conjunto en el presupuesto',
+    res,
+  );
+  const bullets = lines.filter((line) => /^- [\d.,]+%:/.test(line));
+  check(
+    bullets.length === rates.length &&
+      rates.every((r, i) => bullets[i]?.startsWith(`- ${percent(r)}: ${money(payments[i] ?? 0)},`)),
+    'ARS: porcentajes e importes de los hitos en el presupuesto',
+    res,
+  );
+  check(
+    has(
+      `opción por ${money(option)} adicionales, equivalente al ${percent(q.conditions.ip_option_rate)},`,
+    ) && has(`total de honorarios de ${money(total + option)}.`),
+    'ARS: opción de PI y total en el presupuesto',
+    res,
+  );
+  check(
+    !/\b(?:USD|d[oó]lar(?:es)?)\b/i.test(md + '\n' + plan),
+    'ARS: sin moneda USD en presupuesto y plan',
+    res,
+  );
+  checkPrecioNoVinculadoAHoras(md, 'presupuesto ARS', res);
+}
+
+export function checkClient(slug: string, clientsDir = CLIENTS_DIR): CheckResult {
   const res: CheckResult = { ok: true, messages: [] };
-  const dir = join(CLIENTS_DIR, slug);
+  const dir = join(clientsDir, slug);
   res.messages.push(`\n=== ${slug} ===`);
 
+  if ([ARS_SOURCE, ARS_DOCUMENT].some((file) => existsSync(join(dir, file)))) {
+    checkArsQuote(dir, res);
+    if (!COMMERCIAL_ARTIFACTS.some((file) => file !== PLAN && existsSync(join(dir, file))))
+      return res;
+  }
   if (!isCommercialPackage(dir)) {
     res.messages.push(
       `INFO sin estructura de paquete comercial (${COMMERCIAL_ARTIFACTS.length} artefactos ausentes): no aplica`,
@@ -328,4 +431,4 @@ function main(): void {
   process.exit(allOk ? 0 : 1);
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

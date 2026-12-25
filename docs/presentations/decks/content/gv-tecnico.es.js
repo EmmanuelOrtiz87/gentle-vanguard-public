@@ -77,7 +77,7 @@ export default {
         },
         {
           label: 'skills/',
-          body: '265 capacidades con contrato y frontmatter. Se invocan por descripción de tarea.',
+          body: '266 capacidades con contrato y frontmatter. Se invocan por descripción de tarea.',
           accent: 'fbbf24',
         },
         {

@@ -27,7 +27,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   calibrateDetector,
-  countInvocations,
+  extractInvocations,
   type InvocationFormat,
 } from './mcp-invocation-detector.js';
 import { summarizeCacheStats } from './mcp-cache.js';
@@ -107,6 +107,7 @@ interface HostSpec {
   source: string;
   /** La ruta puede depender del HOME del host y de la raiz del repo. */
   dir: (home: string, root?: string) => string;
+  exactFile?: boolean;
   ext: string;
   limit: number;
 }
@@ -149,6 +150,7 @@ export const HOSTS: HostSpec[] = [
     source: '.runtime/mcp-calls.jsonl',
     dir: (_home, root) => join(root ?? process.cwd(), '.runtime'),
     ext: 'mcp-calls.jsonl',
+    exactFile: true,
     limit: 50,
   },
 ];
@@ -272,7 +274,11 @@ export function scanHost(
     status: 'no-data',
   };
   const hits = new Map<string, { count: number; lastHit: number }>();
-  const files = walkFiles(spec.dir(home, root), spec.ext, spec.limit);
+  const dir = spec.dir(home, root);
+  // The bridge has one canonical log. Never scan snapshots or other runtimes.
+  const files = spec.exactFile
+    ? [join(dir, spec.ext)].filter(existsSync)
+    : walkFiles(dir, spec.ext, spec.limit);
   if (files.length === 0) {
     scan.note = 'sin transcripts legibles en la ruta declarada';
     return { scan, hits };
@@ -285,13 +291,13 @@ export function scanHost(
       continue;
     }
     if (mtime < since) continue;
-    scan.scannedFiles++;
     let text: string;
     try {
       text = readFileSync(file, 'utf-8');
     } catch {
       continue;
     }
+    scan.scannedFiles++;
     for (const line of text.split('\n')) {
       if (!line) continue;
       // Timestamp por LINEA (2026-11-27): un jsonl append-only (el del puente)
@@ -308,8 +314,7 @@ export function scanHost(
           if (parsed < since) continue;
         }
       }
-      const counted = countInvocations(line, () => true);
-      for (const tool of counted.tools) {
+      for (const { tool } of extractInvocations(line)) {
         scan.toolCalls[tool] = (scan.toolCalls[tool] ?? 0) + 1;
         const entry = hits.get(tool) ?? { count: 0, lastHit: 0 };
         entry.count++;
@@ -326,9 +331,12 @@ export function scanHost(
       }
     }
   }
+  if (!scan.scannedFiles) {
+    scan.note = 'sin transcripts legibles en la ventana temporal';
+    return { scan, hits };
+  }
   scan.status = 'measured';
-  if (scan.scannedFiles === 0) scan.note = 'transcripts fuera de la ventana temporal';
-  else if (spec.host === 'Codex' && (scan.toolCalls.exec || scan.toolCalls['functions.exec'])) {
+  if (spec.host === 'Codex' && (scan.toolCalls.exec || scan.toolCalls['functions.exec'])) {
     scan.note = 'exec observado; sus llamadas internas no tienen atribucion MCP en este transcript';
   }
   return { scan, hits };

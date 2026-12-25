@@ -38,6 +38,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { isMonitored, staleReferences, missingCommands } from './retired-references.js';
 export type Severity = 'error' | 'warn';
 
 export interface GuardFinding {
@@ -96,7 +97,7 @@ function git(root: string, args: string[]): string {
     return execFileSync('git', args, {
       cwd: root,
       encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: 160 * 1024 * 1024,
       windowsHide: true,
     });
   } catch {
@@ -275,7 +276,7 @@ function candidateTree(root: string, ref: string) {
       (dirs.has(resolve(path, '..')) || dirs.has(resolve(path, '../..')))
     )
       packages.push(path);
-    else continue;
+    else if (!isMonitored(name)) continue;
     if (mode === '120000') throw new Error('Symlinked declaration: ' + name);
     blobs.push({ path, id });
   }
@@ -330,6 +331,34 @@ export function checkIgnoredSource(
   const rel = (abs: string): string => relative(root, abs).replace(/\\/g, '/');
 
   const snapshot = options.ref !== undefined ? candidateTree(root, options.ref) : undefined;
+  if (snapshot) {
+    const get = (path: string) => snapshot.declarations.get(resolve(root, path));
+    const pkg = get('package.json');
+    if (pkg)
+      for (const path of missingCommands(pkg, get))
+        findings.push({
+          severity: 'error',
+          rule: 'missing-command',
+          source: 'package.json',
+          path,
+          message: 'Script delegado ausente',
+          fix: 'Actualizar la llamada o restaurar el comando.',
+        });
+    for (const [file, source] of snapshot.declarations) {
+      const name = rel(file);
+      if (!isMonitored(name)) continue;
+      for (const path of staleReferences(name, source, snapshot.tracked)) {
+        findings.push({
+          severity: 'error',
+          rule: 'retired-reference',
+          source: name,
+          path,
+          message: 'Revisar referencia o prueba obligatoria en ' + name,
+          fix: 'Restaurar el destino o migrar el consumidor y su prueba.',
+        });
+      }
+    }
+  }
   const trackedSet =
     snapshot?.tracked ??
     options.tracked ??

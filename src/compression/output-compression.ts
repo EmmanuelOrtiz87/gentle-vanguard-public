@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { getTokenUsage } from '../tokens/token-usage-reader.js';
 import { compressStructural } from './structural-compression.js';
+import { printExcerpt } from './source-excerpts.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -733,6 +734,10 @@ Output Compression Engine
 Usage:
   npx tsx src/compression/output-compression.ts --input "response text" [--profile <name>] [--options]
   npx tsx src/compression/output-compression.ts --file response.txt [--profile <name>]
+  node --import tsx src/compression/output-compression.ts --file source.ts --lines 2:8,15 [--max-lines 40] [--json]
+  npm run -s optimize:output -- --file source.ts --locate literal [--show [--around 2]] [--from 1] [--max-lines 40] [--json]
+  --source-bytes N limits UTF-8 numbered source with --lines or --show, excluding cursor and JSON.
+  --recover uses 2048 source bytes and shows literal matches with two surrounding lines by default.
   npx tsx src/compression/output-compression.ts --stats
 
 Profiles:
@@ -794,6 +799,17 @@ function formatResult(result: CompressionResult): string {
 
 function main(): void {
   const args = process.argv.slice(2);
+  if (
+    (args.includes('--recover') ||
+      args.includes('--lines') ||
+      args.includes('--locate') ||
+      args.includes('--show') ||
+      args.includes('--around') ||
+      args.includes('--source-bytes') ||
+      args.some((a) => a.startsWith('--source-bytes='))) &&
+    !args.includes('--input')
+  )
+    return printExcerpt(args);
   const inputIdx = args.indexOf('--input');
   const fileIdx = args.indexOf('--file');
   const profileIdx = args.indexOf('--profile');
