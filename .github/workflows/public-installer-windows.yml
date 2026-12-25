@@ -13,13 +13,7 @@ name: Public Windows Installer Qualification
 
 on:
   push:
-    branches:
-      [
-        main,
-        codex/installer-qualification,
-        feature/public-installer-build,
-        feature/signpath-metadata,
-      ]
+    branches: [main, codex/installer-qualification, feature/public-installer-build, feature/signpath-metadata]
     paths:
       - .github/workflows/public-installer-windows.yml
       - src/cli/verify-installer.ts
@@ -75,9 +69,7 @@ jobs:
           $info | Format-List ProductName,ProductVersion,FileVersion,OriginalFilename
       - name: Test installation, first launch, repair and removal
         shell: bash
-        run:
-          node --import tsx src/cli/verify-installer.ts --json --preserve-data >
-          source-qualification.json
+        run: node --import tsx src/cli/verify-installer.ts --json --preserve-data > source-qualification.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
