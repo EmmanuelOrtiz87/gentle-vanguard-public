@@ -165,6 +165,29 @@ after(() => {
 });
 
 describe('model-inference-probe: contrato de exit codes', () => {
+  it('explica la exclusión local sin sugerir acceso remoto ni acreditar inferencia', async () => {
+    const env = makeProviderEnv(workDir, 'ollama');
+    writeFileSync(env.OPENCODE_CONFIG, JSON.stringify({ disabled_providers: ['ollama'] }));
+    const evidence = join(workDir, 'excluded.json');
+    const result = await runProbe(
+      [
+        '--local-only',
+        '--json',
+        '--no-db',
+        '--model',
+        'ollama/probe-model',
+        '--evidence',
+        evidence,
+      ],
+      env,
+    );
+    assert.equal(result.code, 2);
+    assert.equal(result.json?.status, 'indeterminate');
+    assert.match(String(result.json?.reason), /Ollama.*disabled_providers/);
+    assert.doesNotMatch(String(result.json?.reason), /allow-remote/);
+    assert.equal(loadInferenceEvidence(evidence), null);
+  });
+
   it('POSITIVO: inferencia real exitosa -> exit 0 y veredicto PASS', async () => {
     scenario = {
       status: 200,

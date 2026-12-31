@@ -142,16 +142,15 @@ Linux.
 
 ### Instalador para Windows
 
-Consultá la
+Descargá el instalador y su archivo `.sha256` desde la
+[versión 4.12.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.12.0). El
+mismo instalador pasó trece comprobaciones en cada uno de dos entornos de Windows. Podés consultar
+los informes de [compilación](releases/4.12.0-source-qualification.json) y
+[descarga](releases/4.12.0-windows-qualification.json). Para consultar actualizaciones, visitá la
 [última versión estable](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/latest).
-Para probar la
-[versión preliminar 4.12.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.12.0),
-descargá el instalador y el archivo `.sha256` de esa entrega. La calificación en dos entornos de
-Windows sigue pendiente. Usá una carpeta vacía y conservá tu instalación habitual.
 
-El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
-Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
-versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
+Esta versión no tiene firma Authenticode. Windows puede indicar que desconoce al editor. Desde la
+carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
 Get-FileHash .\Gentle-Vanguard-Setup-4.12.0.exe -Algorithm SHA256

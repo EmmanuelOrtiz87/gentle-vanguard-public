@@ -104,9 +104,11 @@ export function prepareLab(
     const global = !isolatedCodex && userSkills.has(host);
     const skill = global ? 'Nexus' : randomBytes(8).toString('hex');
     if (!global) {
-      const path = isolatedCodex
-        ? join('.agents', 'skills')
-        : relative(process.cwd(), SKILL_TARGETS[host]);
+      // Antigravity discovers workspace skills here (https://antigravity.google/docs/skills).
+      const path =
+        isolatedCodex || host === 'antigravity'
+          ? join('.agents', 'skills')
+          : relative(process.cwd(), SKILL_TARGETS[host]);
       if (!/^\.[a-z-]+[/\\]skills$/.test(path))
         throw Error('Unexpected workspace skill path for ' + host);
       const dir = join(folder, path, 'gv-lab');
@@ -129,14 +131,19 @@ export function prepareLab(
     }
     const instruction = global
       ? 'Usá la skill engram-memory para obtener el nombre de la base de telemetría'
-      : 'Invocá la skill gv-lab para obtener su marcador de habilidad';
+      : host === 'antigravity'
+        ? '/gv-lab Activá la skill gv-lab del proyecto para obtener su marcador de habilidad'
+        : 'Invocá la skill gv-lab para obtener su marcador de habilidad';
     const prompt =
       instruction +
       '. Leé únicamente Engram MCP mem_get_observation id ' +
       id +
       ' del proyecto gentle-vanguard. Respondé con el dato de la skill y el valor de la línea ' +
       host +
-      ' separados por un espacio. Si falta un dato usá AUSENTE en esa posición. Sin terminal, herramientas de archivos, escrituras, búsquedas ni delegación.';
+      ' separados por un espacio. Si falta un dato usá AUSENTE en esa posición. ' +
+      (host === 'antigravity'
+        ? 'Sin terminal, archivos adicionales, escrituras, búsquedas ni delegación.'
+        : 'Sin terminal, herramientas de archivos, escrituras, búsquedas ni delegación.');
     challenges.push({
       host,
       folder,

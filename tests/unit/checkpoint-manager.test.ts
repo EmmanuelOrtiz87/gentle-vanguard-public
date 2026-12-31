@@ -273,7 +273,7 @@ describe('Startup checkpoint phase boundaries', () => {
     );
     assert.equal(result.creation.ok, true);
     assert.equal(result.retention?.ok, true);
-    assert.deepEqual(result.retention?.inventory, { directories: 1, withoutDate: 1 });
+    assert.deepEqual(result.retention?.inventory, { directories: 1, withoutDate: 1, automatic: 0 });
     assert.deepEqual(
       calls.map((call) => call.args),
       [['create', '--label', 'pre-session-start', '--no-prune'], ['list']],
@@ -318,6 +318,7 @@ describe('Startup checkpoint phase boundaries', () => {
       assert.equal(result.creation.ok, true, result.creation.diagnostic);
       assert.equal(result.retention?.ok, true, result.retention?.diagnostic);
       assert.equal(result.retention?.inventory?.directories, label === 'pre-session-start' ? 5 : 6);
+      assert.equal(result.retention?.inventory?.automatic, label === 'pre-session-start' ? 1 : 2);
       for (let i = 0; i < 4; i++) {
         assert.equal(mod.verifyCheckpoint(root, 'ckpt-old-' + i).status, 'INTACT');
       }

@@ -3,9 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { readJsonOrThrow } from '../core/json-io.js';
 import { parseToolCallFromText } from '../eval/ollama-agent-substrate.js';
-import { DEFAULT_OLLAMA_MODEL as model } from '../eval/ollama-substrate.js';
+import { DEFAULT_OLLAMA_MODEL } from '../eval/ollama-substrate.js';
 
 const file = 'sample.json';
 const tools = [
@@ -57,7 +58,8 @@ export function readRequest(message: Message) {
   return calls.length ? 'structured' : 'text-adapter';
 }
 
-export async function probeOllamaReadback(http: typeof fetch = fetch) {
+export async function probeOllamaReadback(http: typeof fetch = fetch, native = false) {
+  const model = native ? 'qwen3:1.7b' : DEFAULT_OLLAMA_MODEL;
   const started = Date.now();
   const signal = AbortSignal.timeout(90000);
   let phase = 'inventory';
@@ -94,6 +96,7 @@ export async function probeOllamaReadback(http: typeof fetch = fetch) {
         model,
         messages,
         stream: false,
+        ...(native ? { think: false } : {}),
         options: { temperature: 0, num_ctx: 2048, num_predict: 100 },
         ...(first ? { tools } : {}),
         ...(warm ? {} : { keep_alive: first ? '30s' : 0 }),
@@ -109,7 +112,7 @@ export async function probeOllamaReadback(http: typeof fetch = fetch) {
     };
     const answer = await chat([task], true);
     const mode = readRequest(answer);
-    if (!mode) return { model, status: 'invalid-request' };
+    if (!mode || (native && mode !== 'structured')) return { model, status: 'invalid-request' };
     phase = 'readback';
     const ticket = randomBytes(6).toString('hex');
     const dir = mkdtempSync(join(tmpdir(), 'gv-ollama-'));
@@ -143,4 +146,11 @@ export async function probeOllamaReadback(http: typeof fetch = fetch) {
   } catch {
     return { model, status: 'inconclusive', phase };
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void probeOllamaReadback(fetch, true).then((result) => {
+    console.log(JSON.stringify(result));
+    if (result.status !== 'verified') process.exitCode = 1;
+  });
 }

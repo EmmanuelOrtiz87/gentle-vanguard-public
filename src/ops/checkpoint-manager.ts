@@ -61,7 +61,7 @@ export interface StartupCheckpointPhaseResult {
   ok: boolean;
   stdout: string;
   diagnostic?: string;
-  inventory?: { directories: number; withoutDate: number };
+  inventory?: { directories: number; withoutDate: number; automatic: number };
 }
 
 export interface StartupCheckpointResult {
@@ -128,6 +128,11 @@ function runCheckpointPhase(
         inventory: {
           directories: entries.length,
           withoutDate: entries.filter((entry) => !entry.createdAt).length,
+          automatic: entries.filter(
+            (entry) =>
+              entry.createdAt &&
+              (entry.label === 'pre-session-start' || entry.label === 'auto-session-start'),
+          ).length,
         },
       };
     }

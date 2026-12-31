@@ -1,0 +1,22 @@
+{
+  "version": "4.12.0",
+  "verifiedAt": "2026-12-31",
+  "privateSourceCommit": "d696aa80d2d8eed604a5de0bab12ae9d7eb78737",
+  "publicSourceCommit": "5af100654d740556378d230c0e3a92fb28bc33c6",
+  "installer": {
+    "name": "Gentle-Vanguard-Setup-4.12.0.exe",
+    "bytes": 124274127,
+    "sha256": "8a2f8db4d078ce982ef3a384cab6ec7a32693af282c49a976a9186edcefc5038",
+    "signing": "unsigned",
+    "sourceReport": "4.12.0-source-qualification.json",
+    "sourceRun": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/actions/runs/52883954912",
+    "qualificationReport": "4.12.0-windows-qualification.json",
+    "qualificationRun": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/actions/runs/52985943005"
+  },
+  "checks": {
+    "publicCI": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/actions/runs/52883167675",
+    "windowsSource": "13/13",
+    "windowsDownload": "13/13",
+    "distribution": "6/6"
+  }
+}

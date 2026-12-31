@@ -5,6 +5,35 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditTools, jsonHasServers } from '../../src/integrations/tool-interoperability-audit.ts';
 import { CRITICAL_SKILLS } from '../../src/integrations/skill-sync.ts';
+import { workspaceSkills } from '../../src/integrations/workspace-skills.ts';
+import { symlinkSync, realpathSync } from 'node:fs';
+
+test('workspace links preserve the canon and a second run is a no-op', () => {
+  const { root } = fixture();
+  addCriticalProjectSkills(root);
+  const pending = workspaceSkills(root);
+  assert.equal(pending.length, CRITICAL_SKILLS.length);
+  assert.equal(existsSync(join(root, '.agents')), false);
+  assert.deepEqual(workspaceSkills(root, true), pending);
+  assert.deepEqual(workspaceSkills(root, true), []);
+  assert.equal(
+    realpathSync(pending[0]),
+    realpathSync(join(root, 'skills', CRITICAL_SKILLS[0].dir)),
+  );
+});
+
+test('workspace conflicts and redirected parents stop before creating links', () => {
+  const { root, home } = fixture();
+  addCriticalProjectSkills(root);
+  const paths = workspaceSkills(root);
+  mkdirSync(paths.at(-1)!, { recursive: true });
+  assert.throws(() => workspaceSkills(root, true), /conflict/);
+  assert.equal(existsSync(paths[0]), false);
+  const other = fixture().root;
+  symlinkSync(home, join(other, '.agents'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => workspaceSkills(other, true), /Invalid workspace directory/);
+  assert.equal(existsSync(join(home, 'skills')), false);
+});
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'gv-skills-repo-'));
   const home = mkdtempSync(join(tmpdir(), 'gv-skills-home-'));

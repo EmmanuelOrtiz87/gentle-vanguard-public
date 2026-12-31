@@ -41,6 +41,7 @@ import { tmpdir } from 'os';
 import { spawn as nodeSpawn } from 'child_process';
 import { join } from 'path';
 import { permittedLocalTarget, requireLocalOllama } from '../ml/local-probe-policy.js';
+import { DEFAULT_OLLAMA_MODEL } from '../eval/ollama-substrate.js';
 import { EXTERNAL_SUBSTRATE_PROVIDERS } from '../ml/external-substrates.js';
 import { discoverLocalModels } from '../ml/local-provider-discovery.js';
 import { dirname } from 'path';
@@ -344,6 +345,7 @@ async function resolveTargets(
   models: string[],
   includeRegistry: boolean,
   checkOnly: boolean,
+  localOnly: boolean,
 ): Promise<Target[]> {
   const config = loadOpenCodeConfig();
   const providers = config?.provider ?? {};
@@ -364,7 +366,13 @@ async function resolveTargets(
   // (cargá cualquier modelo, el probe lo encuentra); ollama aporta su activo.
   // Con modelos explicitos no descubre: el owner pidio exactamente esos.
   if (!explicit) {
-    const activeOllama = active?.provider === 'ollama' ? active.model : null;
+    // El diagnóstico local no cambia el modelo elegido por la sesión del cliente.
+    const activeOllama =
+      active?.provider === 'ollama'
+        ? active.model
+        : localOnly && !checkOnly && providers.ollama?.models?.[DEFAULT_OLLAMA_MODEL]
+          ? DEFAULT_OLLAMA_MODEL
+          : null;
     for (const local of await discoverLocalModels(activeOllama)) {
       push(local.provider, local.modelId, local.provider === 'lm-studio');
     }
@@ -710,7 +718,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     !argv.includes('--local-only') &&
     !args.registry &&
     args.models.length === 1;
-  const resolved = await resolveTargets(args.models, args.registry && args.check, args.check);
+  const resolved = await resolveTargets(
+    args.models,
+    args.registry && args.check,
+    args.check,
+    argv.includes('--local-only'),
+  );
   const config = loadOpenCodeConfig();
   const providers = config?.provider ?? {};
   const targets = resolved.filter((t) => {
@@ -730,21 +743,32 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   });
 
   if (targets.length === 0) {
+    const reason = argv.includes('--local-only')
+      ? [
+          'Sin objetivo local permitido.',
+          ...(config?.disabled_providers?.includes('ollama')
+            ? ['Ollama está deshabilitado por la configuración (disabled_providers).']
+            : []),
+          ...(args.models.length === 0
+            ? [
+                'La detección automática requiere un modelo activo de Ollama o un chat cargado en LM Studio.',
+              ]
+            : ['Revisá el proveedor y la URL local del modelo solicitado.']),
+        ].join(' ')
+      : 'sin objetivo permitido. Remoto manual requiere --model y --allow-remote';
     if (args.json) {
       log(
         JSON.stringify(
           {
             status: 'indeterminate',
-            reason: 'sin objetivo permitido. Remoto manual requiere --model y --allow-remote',
+            reason,
           },
           null,
           2,
         ),
       );
     } else {
-      log(
-        '[model-inference-probe] INDETERMINADO: sin objetivo permitido. Remoto manual requiere --model y --allow-remote',
-      );
+      log(`[model-inference-probe] INDETERMINADO: ${reason}`);
     }
     return 2;
   }

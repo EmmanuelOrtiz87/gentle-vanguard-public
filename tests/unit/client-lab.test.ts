@@ -41,7 +41,7 @@ test('five distinct workspaces, no global configuration, no answers in prompts',
   const paths: Record<string, string> = {
     opencode: '.opencode',
     copilot: '.github',
-    antigravity: '.antigravity',
+    antigravity: '.agents',
   };
   for (const c of challenges) {
     assert.equal(c.folder, join(lab, c.host));

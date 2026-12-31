@@ -40,6 +40,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runSync } from '../core/run-command.js';
+import { DEFAULT_OLLAMA_MODEL as DEFAULT_MODEL } from '../eval/ollama-substrate.js';
 
 export type Status = 'pass' | 'warn' | 'fail' | 'skip';
 
@@ -75,7 +76,6 @@ export interface DiagnoseOptions {
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:11434';
-const DEFAULT_MODEL = 'qwen3-14b-32k';
 
 /** Ollama agrega `:latest` en /api/tags y acepta el nombre corto: normalizar para comparar. */
 const normalize = (name: string): string => name.replace(/:latest$/, '');

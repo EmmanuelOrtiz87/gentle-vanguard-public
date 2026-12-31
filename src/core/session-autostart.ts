@@ -69,7 +69,12 @@ async function checkLoopGuardSoft(): Promise<void> {
 // ─── Auto-Checkpoint Helper ──────────────────────────────────────────────
 function reportCheckpointRetention(result: StartupCheckpointResult, label: string): void {
   if (result.retention?.inventory) {
-    const { directories, withoutDate } = result.retention.inventory;
+    const { directories, withoutDate, automatic } = result.retention.inventory;
+    if (automatic > 5) {
+      LOG.warn(
+        `[CHECKPOINT] ${automatic} automatic checkpoints. After release approval run npm run checkpoint:rotation -- plan <ISO-date>.`,
+      );
+    }
     LOG.info(
       `[CHECKPOINT] ${label}: ${directories} directories, ${withoutDate} without manifest date, no pruning`,
     );
@@ -90,7 +95,13 @@ function reportCheckpointRetention(result: StartupCheckpointResult, label: strin
 
 function hasCheckpointCapacity(label: string): boolean {
   try {
-    assertStartupCheckpointSpace(ROOT);
+    const { available, copy } = assertStartupCheckpointSpace(ROOT);
+    const projected = (available - copy) / 1024 ** 3;
+    if (projected < 100) {
+      LOG.warn(
+        `[CHECKPOINT] ${label} projects ${projected.toFixed(2)} GiB free. Review retention before large downloads.`,
+      );
+    }
     return true;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

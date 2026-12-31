@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { probeOllamaReadback, readRequest } from '../../src/integrations/ollama-local-proof.js';
-import { DEFAULT_OLLAMA_MODEL as model } from '../../src/eval/ollama-substrate.js';
+import { DEFAULT_OLLAMA_MODEL } from '../../src/eval/ollama-substrate.js';
 
 const request = { name: 'read_file', arguments: { path: 'sample.json' } };
 test('only the fixed sample can satisfy the readback request', () => {
@@ -20,7 +20,8 @@ test('only the fixed sample can satisfy the readback request', () => {
     assert.equal(text(bad), null);
 });
 
-function simulate(scenario: string) {
+function simulate(scenario: string, native = false) {
+  const model = native ? 'qwen3:1.7b' : DEFAULT_OLLAMA_MODEL;
   const paths: string[] = [];
   const item = { name: model, digest: 'local' };
   let marker = '';
@@ -39,6 +40,13 @@ function simulate(scenario: string) {
     assert.equal(endpoint, 'chat');
     const body = JSON.parse(String(init?.body));
     assert.equal(body.model, model);
+    if (native) assert.equal(body.think, false);
+    if (body.tools && scenario === 'native')
+      return Response.json({
+        done: true,
+        model,
+        message: { role: 'assistant', tool_calls: [{ function: request }] },
+      });
     assert.equal(body.options.num_ctx, 2048);
     assert.equal(body.keep_alive, scenario === 'warm' ? undefined : body.tools ? '30s' : 0);
     const message = (content: string) =>
@@ -54,6 +62,16 @@ function simulate(scenario: string) {
   };
   return { http, paths, marker: () => marker };
 }
+
+test('native Qwen3 requires a structured request before reading the ticket', async () => {
+  const text = simulate('cold', true);
+  assert.equal((await probeOllamaReadback(text.http, true)).status, 'invalid-request');
+  assert.equal(text.marker(), '');
+  const sim = simulate('native', true);
+  const result = await probeOllamaReadback(sim.http, true);
+  assert.equal(result.status, 'verified');
+  assert.equal(result.mode, 'structured');
+});
 
 for (const scenario of ['cold', 'warm', 'wrong', 'invalid', 'missing', 'cloud']) {
   test('local Ollama readback ' + scenario, async () => {

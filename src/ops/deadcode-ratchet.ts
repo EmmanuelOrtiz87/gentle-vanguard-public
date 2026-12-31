@@ -63,7 +63,13 @@ function countIssues(json: { issues?: KnipIssue[] }): {
 }
 
 function runKnip(): { total: number; byCategory: Record<string, number> } {
-  const result = runSync('npx', ['knip', '--reporter', 'json'], {
+  // La ruta local evita que el lanzador de Windows resuelva .pnpm fuera del repo.
+  const cli = join(ROOT, 'node_modules', 'knip', 'bin', 'knip.js');
+  if (!existsSync(cli)) {
+    console.error(`[deadcode-ratchet] Falta el ejecutable local: ${cli}`);
+    process.exit(2);
+  }
+  const result = runSync(process.execPath, [cli, '--reporter', 'json'], {
     cwd: ROOT,
     timeout: 180_000,
   });
@@ -126,18 +132,24 @@ function main(): void {
   const base = baseline.total;
   if (current.total > base) {
     const delta = current.total - base;
-    console.error(`[deadcode-ratchet] ✗ BLOQUEADO: deadcode creció +${delta} (${base} → ${current.total})`);
+    console.error(
+      `[deadcode-ratchet] ✗ BLOQUEADO: deadcode creció +${delta} (${base} → ${current.total})`,
+    );
     for (const category of CATEGORIES) {
       const diff = (current.byCategory[category] ?? 0) - (baseline[category] ?? 0);
       if (diff > 0) console.error(`  ${category}: +${diff}`);
     }
-    console.error('Opciones: limpiar el deadcode nuevo, o --update-baseline con justificación en el commit.');
+    console.error(
+      'Opciones: limpiar el deadcode nuevo, o --update-baseline con justificación en el commit.',
+    );
     process.exit(1);
   }
 
   if (current.total < base) {
-    console.log(`[deadcode-ratchet] ✓ PASS: ${current.total} issues (baseline ${base}, bajó ${base - current.total})`);
-    console.log('  Podés fijar la nueva marca: npx tsx src/ops/deadcode-ratchet.ts --update-baseline');
+    console.log(
+      `[deadcode-ratchet] ✓ PASS: ${current.total} issues (baseline ${base}, bajó ${base - current.total})`,
+    );
+    console.log('  Podés fijar la nueva marca con npm run deadcode:update');
     return;
   }
 

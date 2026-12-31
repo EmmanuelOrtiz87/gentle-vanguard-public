@@ -1,8 +1,8 @@
 {
-  "version": "4.11.5",
-  "download_url": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/download/v4.11.5/Gentle-Vanguard-Setup-4.11.5.exe",
-  "sha256": "aa5308b797c5b742a0ba6b91ea9ae833bc435e7f2989f31ca938efd8f92e99ca",
-  "release_date": "2026-12-23",
+  "version": "4.12.0",
+  "download_url": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/download/v4.12.0/Gentle-Vanguard-Setup-4.12.0.exe",
+  "sha256": "8a2f8db4d078ce982ef3a384cab6ec7a32693af282c49a976a9186edcefc5038",
+  "release_date": "2026-12-31",
   "minimum_version": "3.0.0",
   "changelog_url": "https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/blob/main/CHANGELOG.md"
 }
