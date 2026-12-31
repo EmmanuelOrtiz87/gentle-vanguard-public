@@ -3,10 +3,6 @@ import Database from 'better-sqlite3';
 export class HousekeepingRepo {
   constructor(private db: Database.Database) {}
 
-  housekeeping(): void {
-    this.runHousekeeping(true);
-  }
-
   /**
    * Rellena `end_time` de spans cerrados que quedaron sin el (2026-11-18: 472
    * trazas `completed` con `end_time` NULL y `duration` valida). Sin esto,
@@ -47,7 +43,8 @@ export class HousekeepingRepo {
     return res.changes;
   }
 
-  private runHousekeeping(vacuum: boolean): void {
+  // Retention runs on the write path. Leave full compaction to explicit maintenance.
+  housekeeping(): void {
     this.backfillTraceEndTimes();
     this.pruneIncompleteSpans();
     this.db.exec("DELETE FROM events WHERE created_at < datetime('now', '-7 days')");
@@ -57,11 +54,6 @@ export class HousekeepingRepo {
     this.db.exec(
       `DELETE FROM alerts WHERE id NOT IN (SELECT id FROM alerts ORDER BY created_at DESC LIMIT 500)`,
     );
-    const count = (this.db.prepare('SELECT COUNT(*) as c FROM metric_snapshots').get() as any).c;
-    if (vacuum && count % 500 === 0 && count > 0) {
-      this.db.exec('VACUUM');
-      console.error('[DB] Vacuum completed');
-    }
     console.error('[DB] Housekeeping done');
   }
 
@@ -83,21 +75,12 @@ export class HousekeepingRepo {
             'DELETE FROM skill_usage WHERE session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = skill_usage.session_id AND tenant_id = skill_usage.tenant_id)',
           )
           .run().changes;
-        this.runHousekeeping(false);
+        this.housekeeping();
       })();
-      this.vacuumIfNeeded();
       console.error(`[DB] PruneAll done: ${JSON.stringify(result)}`);
     } catch (err) {
       console.error('[DB] PruneAll error:', err);
     }
     return result;
-  }
-
-  private vacuumIfNeeded(): void {
-    const count = (this.db.prepare('SELECT COUNT(*) as c FROM metric_snapshots').get() as any).c;
-    if (count % 500 === 0 && count > 0) {
-      this.db.exec('VACUUM');
-      console.error('[DB] Vacuum completed');
-    }
   }
 }

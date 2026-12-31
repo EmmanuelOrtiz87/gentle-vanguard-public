@@ -13,14 +13,10 @@ function sources(root: string, home: string, app: string): Source[] {
     ['OpenCode', 'user', join(home, '.config/opencode/opencode.json'), 'mcp.servers', 'mcp'],
     ['Codex', 'user', join(home, '.codex/config.toml'), 'mcp_servers'],
     ['Codex', 'appdata', join(app, 'codex/config.toml'), 'mcp_servers'],
-    ['ZCode', 'workspace', join(root, '.zcode/config.json'), 'mcp.servers', 'mcpServers'],
     ['MiniMax Code', 'user', join(home, '.minimax/mcp.json'), 'mcpServers'],
     ['GitHub Copilot', 'workspace', join(root, '.vscode/mcp.json'), 'servers'],
     ['GitHub Copilot', 'user', join(app, 'Code/User/mcp.json'), 'servers'],
     ['Antigravity', 'user', join(home, '.gemini/config/mcp_config.json'), 'mcpServers', 'servers'],
-    ['Kimi', 'workspace', join(root, '.kimi-code/mcp.json'), 'mcpServers'],
-    ['Kimi', 'user', join(home, '.kimi-code/mcp.json'), 'mcpServers'],
-    ['Qoder', 'user', join(home, '.qoder/settings.json'), 'mcpServers'],
   ];
 }
 

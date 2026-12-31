@@ -14,9 +14,10 @@
 import { run, runSync, runSyncShell } from '../../adapters/command-runner.js';
 import { existsSync } from 'fs';
 import { join, resolve } from 'path';
+import pkg from '../../package.json' with { type: 'json' };
 
 const ROOT = resolve(process.cwd());
-const VERSION = '3.8.1';
+const VERSION = pkg.version;
 
 const args = process.argv.slice(2);
 const flags = {

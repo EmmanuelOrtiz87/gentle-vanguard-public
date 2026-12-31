@@ -90,14 +90,16 @@ function consumerIndex(root: string): string {
         .map((f) => join(configDir, f))
     : [];
   // Configs fuera de config/: hooks y hosts que invocan módulos por nombre.
-  const dotConfigs = ['.lefthook.yml', '.opencode', '.zcode', '.claude', '.agents'].flatMap((d) => {
-    const abs = join(root, d);
-    if (!existsSync(abs)) return [];
-    if (statSync(abs).isFile()) return [abs];
-    return readdirSync(abs, { withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => join(abs, e.name));
-  });
+  const dotConfigs = ['.lefthook.yml', '.opencode', '.codex', '.antigravity', '.agents'].flatMap(
+    (d) => {
+      const abs = join(root, d);
+      if (!existsSync(abs)) return [];
+      if (statSync(abs).isFile()) return [abs];
+      return readdirSync(abs, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => join(abs, e.name));
+    },
+  );
   // CI (.github/workflows) y READMEs (CLIs manuales documentados) también son consumidores.
   const ciDir = join(root, '.github', 'workflows');
   const ciFiles = existsSync(ciDir)

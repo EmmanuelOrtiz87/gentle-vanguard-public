@@ -75,10 +75,10 @@ void test('lecturas pasivas separan ámbitos y valores sin copiar IDs, modelos n
   assert.equal(report().matchingScopes, 1);
   observeSelection(second, changed, b);
   assert.equal(report().distinctSelections, 2);
-  assert.equal(selectorReadbacks(root).length, 8);
+  assert.equal(selectorReadbacks(root).length, 5);
 });
 
-void test('OpenCode Desktop, Qoder y Copilot conservan el ámbito de dos chats sin decidir permisos', async () => {
+void test('OpenCode Desktop y Copilot conservan el ámbito de dos chats sin decidir permisos', async () => {
   const { default: plugin } = await import('../../.opencode/plugins/model-session.js');
   type Callback = Parameters<Parameters<typeof plugin.setup>[0]['tool']['hook']>[1];
   let before: Callback | undefined;
@@ -96,18 +96,15 @@ void test('OpenCode Desktop, Qoder y Copilot conservan el ámbito de dos chats s
     const request = input(sessionID);
     const shell = { ...request.tool_input };
     before({ tool: 'shell', sessionID, input: shell });
-    const qoder = rewrite({ ...request, tool_name: 'Bash' }, true, 'qoder')?.hookSpecificOutput;
     const copilot = copilotHook({
       sessionId: sessionID,
       toolName: 'powershell',
       toolArgs: JSON.stringify(request.tool_input),
     });
-    assert.ok(qoder && copilot);
-    assert.deepEqual(Object.keys(qoder), ['hookEventName', 'updatedInput']);
+    assert.ok(copilot);
     assert.deepEqual(Object.keys(copilot), ['modifiedArgs']);
     for (const [host, command] of [
       ['opencode', shell.command],
-      ['qoder', qoder.updatedInput.command],
       ['copilot', copilot.modifiedArgs.command],
     ] as const) {
       assert.ok(!command.includes(sessionID));
@@ -121,7 +118,7 @@ void test('OpenCode Desktop, Qoder y Copilot conservan el ámbito de dos chats s
       assert.equal(modelSessionScope({ ...env, ...modelConversationEnv(host, 'next') }).id, 'next');
     }
   }
-  assert.equal(paths.size, 6);
+  assert.equal(paths.size, 4);
   const untouched = { command: 'git status' };
   before({ tool: 'shell', sessionID: 'a', input: untouched });
   assert.equal(untouched.command, 'git status');
@@ -231,10 +228,7 @@ void test('las señales de escritorio y del puente resuelven la misma ruta por c
   for (const [host, signal] of [
     ['copilot', 'COPILOT_AGENT_SESSION_ID'],
     ['codex', 'CODEX_THREAD_ID'],
-    ['kimi', 'KIMI_CODE_SESSION_ID'],
-    ['qoder', 'QODER_SESSION_ID'],
     ['antigravity', 'ANTIGRAVITY_CONVERSATION_ID'],
-    ['zcode', 'ZCODE_SESSION_ID'],
     ['opencode', 'OPENCODE_SESSION_ID'],
   ] as const) {
     const key = (id: string) => modelStatePath(tmpdir(), { [signal]: id });

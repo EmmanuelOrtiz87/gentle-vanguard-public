@@ -35,7 +35,7 @@ overrides:
   # archiver-utils uses glob.sync; flat-cache 4 uses native fs removal.
   'archiver-utils@2': '5.0.2'
   'archiver-utils@3': '5.0.2'
-  'archiver-utils>glob': '14.0.6'
+  'archiver-utils>glob': '15.0.14'
   'flat-cache@3': '4.0.1'
   'whisper-node>shelljs': '0.10.0'
   # GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, critical, inyección de comandos en
@@ -79,11 +79,11 @@ overrides:
   # (high, compile cuadratico en mergeRows), GHSA-c859-jr93-m5j4 y
   # GHSA-hqmv-qgp3-jx75 (moderate). Cadenas: glob propio, exceljs/archiver
   # (export XLSX local) y whisper-node/shelljs.
-  minimatch: '>=11.0.8'
+  minimatch: '>=11.0.26'
   # GHSA-37g9-w4hg-h9qr (ws <8.23.0, high, DoS por respuestas pong sin
   # limite). El lock resolvia 8.21.3 via apps/web-dashboard y
-  # node-edge-tts -> gv-shorts-core. Parcheado en 8.23.0 (mismo major).
-  'ws@<8.23.0': '8.23.0'
+  # node-edge-tts -> gv-shorts-core. GHSA-8862-65x6-997w y GHSA-25qv-j4h4-x525 exigen 8.23.4.
+  'ws@<8.23.4': '8.23.4'
   # Mantener Vitest en el primer parche del mocker vulnerable. Pin del paquete
   # COMPLETO: dejar sólo @vitest/mocker en 4.1.12 mezcla internals (runner 4.1.11
   # vs mocker 4.1.12) y rompe los tests public-web-* con "Cannot read properties
@@ -98,19 +98,19 @@ overrides:
   # en Windows, CVE moderado). Corregido en 8.2.4 (publicada 2026-10-06).
   vite: '8.2.6'
   esbuild: '0.25.12'
-  '@typescript-eslint/typescript-estree>minimatch': '>=11.0.8'
+  '@typescript-eslint/typescript-estree>minimatch': '>=11.0.26'
   # Maintained consumers no longer resolve glob 7.
-  'readdir-glob>minimatch': '>=11.0.8'
+  'readdir-glob>minimatch': '>=11.0.26'
   # GHSA-3g3m-2fjr-6pw4 (glob AbortSignal bypass): c8 es dev-only; test-exclude
   # usa la API de callbacks de glob → mantener major 7/10 no basta, se fuerza
   # >=14.0.2 sólo bajo test-exclude.
   'test-exclude>glob': '>=14.0.2'
-  '@eslint/config-array>minimatch': '>=11.0.8'
-  'eslint@10.12.0>minimatch': '>=11.0.8'
-  'test-exclude>minimatch': '>=11.0.8'
-  'eslint@8.57.1>minimatch': '>=11.0.8'
-  '@eslint/eslintrc>minimatch': '>=11.0.8'
-  '@humanwhocodes/config-array>minimatch': '>=11.0.8'
+  '@eslint/config-array>minimatch': '>=11.0.26'
+  'eslint@10.12.0>minimatch': '>=11.0.26'
+  'test-exclude>minimatch': '>=11.0.26'
+  'eslint@8.57.1>minimatch': '>=11.0.26'
+  '@eslint/eslintrc>minimatch': '>=11.0.26'
+  '@humanwhocodes/config-array>minimatch': '>=11.0.26'
 
   # Audit 2026-10-06 (GHSA-68fv-2mgg-jv7q high, GHSA-jqcg-44mw-7w3h critical)
   source-map-js: '>=1.2.2'

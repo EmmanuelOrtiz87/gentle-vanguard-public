@@ -1,3 +1,4 @@
+import { probeEngramFts } from '../../knowledge/engram-rag-reindex.js';
 // Infrastructure checks (F2.5 split): CodeGraph, Timeout Daemon, Process
 // Hygiene, ML Embeddings, Engram, MCP.
 // Extracted verbatim from src/core/maintenance-watchtower.ts — no logic changes.
@@ -7,13 +8,12 @@ import { join, basename } from 'path';
 import { runNpxTsxSync, runSync } from '../run-command.js';
 import { buildSnapshot, analyzeProcesses, DEFAULT_OPTIONS } from '../process-hygiene.js';
 import { getEffectiveProcessTimeout, getExternalApiTimeouts } from '../timeout-config.js';
-import { addResult, quiet, ROOT, RUNTIME_DIR, CheckResult } from './context.js';
+import { addResult, quiet, ROOT, RUNTIME_DIR } from './context.js';
 import {
   fileExists,
   hasOpenCodeStdioMcpServer,
   hasRepoCanonStdioMcpServer,
   readJson,
-  getFileAgeHours,
   isCodeGraphProcessRunning,
   payloadFileOk,
 } from './helpers.js';
@@ -397,29 +397,14 @@ export async function checkEngram() {
   const ragReindexTs = join(ROOT, 'src', 'knowledge', 'engram-rag-reindex.ts');
   addResult('engram', 'reindex script', fileExists(ragReindexTs) ? 'PASS' : 'FAIL', '', 'manual');
 
-  const ragLog = join(ROOT, '.atl/rag-reindex.log');
-  if (fileExists(ragLog)) {
-    const logAge = getFileAgeHours(ragLog);
-    // Extended threshold to 72 hours since auto-reindex runs every session
-    // and we want to avoid WARN spam during normal operation
-    const status: CheckResult['status'] = logAge <= 72 ? 'PASS' : logAge <= 96 ? 'WARN' : 'FAIL';
-    addResult(
-      'engram',
-      'reindex freshness',
-      status,
-      `${logAge.toFixed(1)} hours (auto-reindex enabled)`,
-      logAge <= 72 ? 'ok' : 'reindex',
-    );
-
-    const content = readFileSync(ragLog, 'utf-8');
-    const tailLines = content.trim().split('\n').slice(-3).join('\n');
-    if (/error|fail|exception/i.test(tailLines)) {
-      addResult('engram', 'reindex errors', 'WARN', 'Errors in last run', 'verify');
-    }
-  } else {
-    addResult('engram', 'reindex log', 'WARN', 'Not found', 'reindex');
-  }
-
+  const probe = probeEngramFts();
+  addResult(
+    'engram',
+    'FTS5',
+    probe.status,
+    probe.reason,
+    probe.status === 'PASS' ? 'ok' : 'verify',
+  );
   const userProfile = process.env.USERPROFILE || process.env.HOME || '';
   const engramDir = join(userProfile, '.engram');
   addResult('engram', 'engram directory', fileExists(engramDir) ? 'PASS' : 'FAIL', '', 'manual');

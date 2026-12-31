@@ -9,7 +9,7 @@
  *     session step).
  *   - `src/orchestration/route-and-delegate.ts` is the only thing that called
  *     `recordRoutingOutcome`, and it has zero callers: the reference to it in
- *     `zcode-sync.ts` is a comment.
+ *     `skill-sync.ts` is a comment.
  *   - The delegation that actually happens is the orchestrator's `task` dispatch, which
  *     is not a Node process and cannot be observed from inside a script.
  *
@@ -61,7 +61,9 @@ function main(): void {
   const args = parseArgs(argv);
 
   if (!args.target) {
-    console.error('usage: record-routing-outcome.ts --pattern <domain> --target <agent> [--success[=false]] [--tenant id]');
+    console.error(
+      'usage: record-routing-outcome.ts --pattern <domain> --target <agent> [--success[=false]] [--tenant id]',
+    );
     process.exit(2);
   }
 
@@ -75,7 +77,12 @@ function main(): void {
   // Signature is (pattern, target, success, tenantId) at the manager level.
   manager.recordRoutingOutcome(args.pattern, args.target, args.success, args.tenantId);
   console.log(
-    JSON.stringify({ recorded: true, pattern: args.pattern, target: args.target, success: args.success }),
+    JSON.stringify({
+      recorded: true,
+      pattern: args.pattern,
+      target: args.target,
+      success: args.success,
+    }),
   );
 }
 

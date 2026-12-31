@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -39,20 +39,22 @@ describe('MCP Skill Server', () => {
     );
 
     // Isolate catalog, invocation statistics and policy from the operator's workspace.
-    await client.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: [
-          '--import',
-          'tsx',
-          resolve(import.meta.dirname, '../../../scripts/mcp/skill-server.ts'),
-        ],
-        cwd: resolve(import.meta.dirname, '../../..'),
-        env: { GENTLE_VANGUARD_BASE_DIR: root },
-        stderr: 'ignore',
-      }),
-    );
+    await client.connect(transport());
   }, 15000);
+
+  function transport() {
+    return new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        '--import',
+        'tsx',
+        resolve(import.meta.dirname, '../../../scripts/mcp/skill-server.ts'),
+      ],
+      cwd: resolve(import.meta.dirname, '../../..'),
+      env: { GENTLE_VANGUARD_BASE_DIR: root },
+      stderr: 'ignore',
+    });
+  }
 
   afterAll(async () => {
     await client.close();
@@ -238,6 +240,48 @@ describe('MCP Skill Server', () => {
   it('recommends QA for a testing task', async () => {
     expect(await prompt('agent_selection_guide', { task: 'test quality' })).toContain('**QA**');
   });
+
+  it('counts only resolved reads and never persists an arbitrary client name', async () => {
+    const dir = join(root, '.atl');
+    const rows = () =>
+      readdirSync(dir)
+        .filter((file) => file.startsWith('skill-reads-'))
+        .flatMap((file) => readFileSync(join(dir, file), 'utf8').trim().split('\n'));
+    const before = rows().length;
+    await tool('list_skills', {});
+    await client.callTool({ name: 'get_skill', arguments: { name: 'missing' } });
+    expect(rows()).toHaveLength(before);
+    await tool('get_skill', { name });
+    expect(rows()).toHaveLength(before + 1);
+    expect(JSON.parse(rows().at(-1)!)).toEqual({
+      day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
+      host: 'unknown',
+      skill: name,
+    });
+  });
+
+  it.each(['codex', 'opencode', 'copilot', 'antigravity', 'minimax'])(
+    'attributes a resolved read to the declared MCP client %s',
+    async (host) => {
+      const reader = new Client({ name: host, version: '1' }, { capabilities: {} });
+      try {
+        await reader.connect(transport());
+        const response = await reader.callTool({ name: 'get_skill', arguments: { name } });
+        expect(response.isError).toBeFalsy();
+        const dir = join(root, '.atl');
+        const entries = readdirSync(dir)
+          .filter((file) => file.startsWith('skill-reads-'))
+          .flatMap((file) => readFileSync(join(dir, file), 'utf8').trim().split('\n'))
+          .map((line) => JSON.parse(line));
+        expect(entries.filter((entry) => entry.host === host && entry.skill === name)).toHaveLength(
+          1,
+        );
+      } finally {
+        await reader.close();
+      }
+    },
+    15000,
+  );
 
   it('rejects a missing document', async () => {
     const result = await client.callTool({ name: 'get_skill', arguments: { name: 'missing' } });

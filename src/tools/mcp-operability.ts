@@ -39,7 +39,8 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { callServer, resolveServer } from './mcp-call.js';
+import { parseArgs } from 'node:util';
+import { callServer, policyRefusal, resolveServer } from './mcp-call.js';
 import { loadDemandMap, type DemandIntent } from './mcp-suggest.js';
 
 const ROOT = resolve(process.cwd());
@@ -246,7 +247,11 @@ export function evidenceOf(content: unknown): string {
   return JSON.stringify(content).slice(0, 220).replace(/\s+/g, ' ');
 }
 
-export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<ProbeOutcome> {
+export async function probeIntent(
+  intent: DemandIntent,
+  root = ROOT,
+  direct = false,
+): Promise<ProbeOutcome> {
   const probe = intent.probe;
   if (!probe) {
     return {
@@ -273,8 +278,22 @@ export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<Pr
       error: 'el servidor no se resuelve (no hay entrada canonica)',
     };
   }
+  const refusal = policyRefusal(spec.name, root);
+  if (refusal) {
+    return {
+      id: intent.id,
+      server: intent.server,
+      tool: probe.tool,
+      status: 'roto',
+      ms: 0,
+      attempts: 1,
+      evidence: '',
+      error: refusal,
+    };
+  }
   const args = expandArgs(probe.args, root);
-  const outcome = await callServer(spec, { tool: probe.tool, args });
+  const request = { tool: probe.tool, args, direct };
+  const outcome = await callServer(spec, request, root);
   const firstStatus = classify(outcome.error, outcome.content, outcome.isError === true);
   const firstError =
     outcome.error ??
@@ -285,7 +304,7 @@ export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<Pr
   // CONFIRMACION: un fallo unico no bloquea. Se reintenta una vez la misma
   // sonda y solo un fallo REPRODUCIBLE se declara `roto`.
   if (firstStatus === 'roto' || firstStatus === 'timeout') {
-    const second = await callServer(spec, { tool: probe.tool, args });
+    const second = await callServer(spec, request, root);
     const secondStatus = classify(second.error, second.content, second.isError === true);
     const secondError =
       second.error ??
@@ -325,14 +344,14 @@ export async function probeIntent(intent: DemandIntent, root = ROOT): Promise<Pr
   };
 }
 
-export async function probeAll(only?: string, root = ROOT): Promise<ProbeReport> {
+export async function probeAll(only?: string, root = ROOT, direct = false): Promise<ProbeReport> {
   const map = loadDemandMap(root);
   const intents = only
     ? map.intents.filter((i) => i.server === only || i.id === only)
     : map.intents;
   const outcomes: ProbeOutcome[] = [];
   for (const intent of intents) {
-    outcomes.push(await probeIntent(intent, root));
+    outcomes.push(await probeIntent(intent, root, direct));
   }
   const byStatus: Record<string, number> = {};
   for (const outcome of outcomes) byStatus[outcome.status] = (byStatus[outcome.status] ?? 0) + 1;
@@ -344,20 +363,42 @@ export async function probeAll(only?: string, root = ROOT): Promise<ProbeReport>
   };
 }
 
-function argOf(name: string): string | undefined {
-  const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
-  if (hit) return hit.slice(name.length + 3);
-  const idx = process.argv.indexOf(`--${name}`);
-  if (idx >= 0 && process.argv[idx + 1] && !process.argv[idx + 1].startsWith('--')) {
-    return process.argv[idx + 1];
-  }
-  return undefined;
+const usage = 'npm run mcp:probe -- [--server <servidor o intención>] [--direct] [--json]';
+
+function invalidSelection(error: string): void {
+  if (process.argv.includes('--json')) console.log(JSON.stringify({ error, usage }));
+  else console.error(error + '\n' + usage);
+  process.exitCode = 2;
 }
 
 async function main(): Promise<void> {
-  const asJson = process.argv.includes('--json');
-  const only = argOf('server');
-  const report = await probeAll(only);
+  let options;
+  try {
+    options = parseArgs({
+      options: {
+        server: { type: 'string', multiple: true },
+        direct: { type: 'boolean' },
+        json: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    }).values;
+  } catch {
+    return invalidSelection('Argumentos de sonda inválidos.');
+  }
+  if (options.help) {
+    console.log(
+      usage + '\n--direct consulta los servidores sin leer ni escribir la caché del puente.',
+    );
+    return;
+  }
+  const only = options.server?.[0]?.trim();
+  if (options.server && (options.server.length !== 1 || !only)) {
+    return invalidSelection('Indicá un único servidor o intención.');
+  }
+  const asJson = options.json;
+  const report = await probeAll(only, ROOT, options.direct);
+  if (!report.total)
+    return invalidSelection('Ninguna sonda coincide. Revisá el nombre y el mapa de demanda.');
 
   if (asJson) {
     console.log(JSON.stringify(report, null, 2));

@@ -1,5 +1,31 @@
 # Real Token Tracking Integration Guide
 
+## Medir el arranque de Codex
+
+En un repo con `AGENTS.md`, guardá una copia local del manual anterior y comparala con el manual de
+trabajo. El ejemplo usa la versión anterior al último cambio de ese archivo.
+
+```powershell
+$cambio = git log -1 --format=%H -- AGENTS.md
+git show "${cambio}^:AGENTS.md" | Set-Content -Encoding utf8 .runtime/manual-anterior.md
+node --import tsx src/tokens/codex-tasks.ts --startup=.runtime/manual-anterior.md
+```
+
+Por defecto se observan siete días. Para repetir una medición, agregá después del comando el corte
+UTC y las horas, por ejemplo `2026-12-25T14:45:17.004Z 168`. El reporte compacto evita volcar las
+conversaciones o el desglose completo de herramientas al contexto.
+
+- Cada sesión aporta como máximo la primera llamada de su primer turno completo. El cuerpo del
+  manual debe coincidir con una de las dos versiones. Las demás quedan fuera de la comparación.
+- `firstCallFresh` suma la entrada sin caché por versión. Un valor nulo indica que falta muestra.
+  Los totales dependen del número de sesiones.
+- `matchedRequests` compara pedidos iniciales idénticos con el mismo modelo y esfuerzo, sin mensajes
+  adicionales. `freshSaved` resta la media actual de la anterior. Un valor negativo indica mayor
+  consumo. Una lista vacía deja el ahorro sin determinar.
+- El arranque y la recuperación después de compactar son eventos distintos. Usá
+  `--recovery --reinjection` por separado para el segundo caso. Los importes requieren datos de
+  facturación.
+
 ## Overview
 
 Gentle-Vanguard ahora soporta **Real Token Tracking** integrando los tokens reales de las APIs del

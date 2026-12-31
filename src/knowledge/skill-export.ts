@@ -25,7 +25,6 @@ const SKILLS_DIR = join(ROOT, 'skills');
 const OUTPUT_DIRS: Record<string, string> = {
   antigravity: '.antigravity/skills',
   codex: '.codex/skills',
-  windsurf: '.windsurf/plugins',
 };
 
 interface CliArgs {
@@ -66,8 +65,6 @@ async function main(): Promise<number> {
   if (adapters.antigravityAdapter)
     available.push({ name: 'antigravity', adapter: adapters.antigravityAdapter });
   if (adapters.codexAdapter) available.push({ name: 'codex', adapter: adapters.codexAdapter });
-  if (adapters.windsurfAdapter)
-    available.push({ name: 'windsurf', adapter: adapters.windsurfAdapter });
 
   if (available.length === 0) {
     console.error('[skill-export] No format adapters available. Check adapters/ directory.');
@@ -96,12 +93,7 @@ async function main(): Promise<number> {
         if (dryRun) {
           console.log(`  [dry-run] ${toolName}: ${skillName}`);
         } else {
-          // codex/antigravity converters write a single JSON file; windsurf
-          // creates a plugin directory. Pass the right output target per tool.
-          const output =
-            toolName === 'windsurf'
-              ? outDir
-              : join(outDir, `${skillName.replace(/\s+/g, '-')}.json`);
+          const output = join(outDir, `${skillName.replace(/\s+/g, '-')}.json`);
           adapter.convert(skillPath, output);
           converted++;
         }

@@ -34,11 +34,9 @@ export function findConflictMarkers(contents: string): number[] {
 }
 
 function stagedFiles(): string[] {
-  const r = runSync(
-    'git',
-    ['diff', '--cached', '--name-only', '--diff-filter', 'ACMR'],
-    { timeout: 15000 },
-  );
+  const r = runSync('git', ['diff', '--cached', '--name-only', '--diff-filter', 'ACMR'], {
+    timeout: 15000,
+  });
   return (r.stdout || '')
     .split('\n')
     .map((s) => s.trim())
@@ -67,13 +65,11 @@ export function main(): number {
     );
     return 1;
   }
-  console.log(
-    `conflict-marker-gate -> ${files.length} archivos staged, 0 conflict markers`,
-  );
+  console.log(`conflict-marker-gate -> ${files.length} archivos staged, 0 conflict markers`);
   return 0;
 }
 
-// CLI Guard pattern (normalizado para rutas Windows — ver src/integrations/zcode-sync.ts)
+// CLI Guard pattern (normalizado para rutas Windows — ver src/integrations/skill-sync.ts)
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === resolve(import.meta.filename ?? process.argv[1])

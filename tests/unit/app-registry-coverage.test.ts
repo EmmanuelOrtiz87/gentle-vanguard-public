@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { checkCoverage } from '../../src/ops/app-registry-coverage.ts';
+import { runSync } from '../../src/core/run-command.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -47,10 +48,48 @@ function fixture(appDirs: string[], registered: string[], excluded: string[]): s
 
 test('C1 · el repo real tiene cobertura completa del registro de apps', () => {
   const report = checkCoverage(ROOT);
+  assert.deepEqual(report.quarantineViolations, []);
   assert.deepEqual(report.uncovered, [], 'ningún dir de apps/ queda sin clasificar');
   assert.deepEqual(report.missingDirs, [], 'toda app declarada existe');
   assert.deepEqual(report.overlaps, [], 'ningún dir está registrado y excluido a la vez');
   assert.ok(report.registered >= 20, `${report.registered} apps registradas`);
+});
+
+test('cuarentena local opcional, nunca versionable ni registrable', (t) => {
+  const path = 'apps/artex-report';
+  const root = fixture(['apps/a'], ['apps/a'], []);
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  function git(...args: string[]) {
+    const result = runSync('git', args, { cwd: root });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  git('init', '-q');
+  assert.deepEqual(checkCoverage(root).quarantined, []);
+  mkdirSync(join(root, path));
+  const draft = checkCoverage(root);
+  assert.deepEqual(draft.quarantined, [path]);
+  assert.deepEqual(draft.quarantineViolations, []);
+  assert.deepEqual(draft.uncovered, []);
+  assert.deepEqual(draft.missingDirs, []);
+  mkdirSync(join(root, path + '-otra'));
+  assert.deepEqual(checkCoverage(root).uncovered, [path + '-otra']);
+  writeFileSync(join(root, path, 'sample.txt'), 'datos sintéticos');
+  git('add', '--', path + '/sample.txt');
+  assert.deepEqual(checkCoverage(root).quarantineViolations, [path]);
+});
+
+test('la cuarentena no se convierte en alta ni en exclusión ordinaria', (t) => {
+  const path = 'apps/artex-report';
+  for (const [registered, excluded] of [
+    [[path], []],
+    [[], [path]],
+  ]) {
+    const root = fixture([path], registered, excluded);
+    t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+    const git = runSync('git', ['init', '-q'], { cwd: root });
+    assert.equal(git.status, 0, git.stderr);
+    assert.deepEqual(checkCoverage(root).quarantineViolations, [path]);
+  }
 });
 
 test('C2 · dir sin registrar ni excluir se reporta como uncovered', () => {

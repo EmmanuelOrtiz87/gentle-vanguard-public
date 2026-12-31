@@ -38,6 +38,9 @@
  *   npm run mcp:call -- --server harness --tool harness_loop_run --args '{}' --json
  */
 
+import { publicDestination } from '../mcp/fetch-destination.js';
+import type { ToolDefinition } from '../mcp/security-gateway/mcp-security-gateway.js';
+import { approvedHash, reviewDefinitions, verifyCall } from './mcp-tool-pins.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -283,14 +286,20 @@ export function formatCatalog(server: string, names: string[]) {
 }
 
 /** Only summarize top-level inputs. Never print the raw schema, defaults or examples. */
-export async function inspectCatalog(list: ListPage, describe?: string) {
+export async function inspectCatalog(
+  list: ListPage,
+  describe?: string,
+  visit?: (definition: ToolDefinition) => void,
+) {
   let description: InputSummary | undefined;
   const names = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await list(cursor);
-    for (const { name, inputSchema } of page.tools) {
+    for (const definition of page.tools) {
+      visit?.(definition);
+      const { name, inputSchema } = definition;
       names.add(name);
       if (name !== describe) continue;
       const required = new Set(inputSchema?.required);
@@ -324,6 +333,7 @@ export async function listedNames(list: ListPage) {
 }
 
 export interface CallOutcome {
+  candidate?: Record<string, string>;
   server: string;
   tool?: string;
   tools?: number;
@@ -407,7 +417,11 @@ export async function callServer(
     args?: Record<string, unknown>;
     timeoutMs?: number;
     oauthHome?: string;
+    /** Sonda directa. No consume ni sustituye lecturas en caché. */
+    direct?: boolean;
+    review?: boolean;
   },
+  root = ROOT,
 ): Promise<CallOutcome> {
   const started = Date.now();
   if (
@@ -421,18 +435,22 @@ export async function callServer(
       error: 'Usá --describe con un nombre y sin --tool ni --args',
     };
   }
-  // Cache read-only (2026-11-27): la misma llamada idéntica a una tool de
-  // LECTURA declarada en la política no re-ejecuta el server — su resultado
-  // vuelve a entrar al contexto del agente y re-pagarlo es tokens + latencia.
-  // Deny-by-default: sin entrada en config/mcp-cache-policy.json, cero cache.
-  const args = canonicalToolArgs(spec.name, options.tool ?? '', options.args ?? {});
-  if (options.tool) {
-    const cached = lookupCached<CallOutcome>(spec.name, options.tool, args, ROOT);
-    if (cached) {
-      recordCacheEvent('hit', spec.name, options.tool, cached.outcome.ms ?? 0, ROOT);
-      return { ...cached.outcome, fromCache: true, cacheAgeMs: cached.ageMs, ms: 0 };
-    }
+  const refusal = policyRefusal(spec.name, root);
+  const fingerprint = options.tool ? approvedHash(root, spec.name, options.tool) : undefined;
+  if (refusal || (options.tool !== undefined && (!fingerprint || options.review))) {
+    return {
+      server: spec.name,
+      tool: options.tool,
+      ok: false,
+      ms: 0,
+      error: refusal ?? 'Herramienta MCP sin aprobación',
+    };
   }
+  const args = canonicalToolArgs(
+    spec.name,
+    options.tool ?? '',
+    options.args === undefined ? {} : options.args,
+  );
   const oauthToken =
     spec.transport === 'http'
       ? await resolveRemoteOAuthToken(spec.name, { serverUrl: spec.url, home: options.oauthHome })
@@ -456,19 +474,44 @@ export async function callServer(
   const client = new Client({ name: 'gv-mcp-call', version: '1.0.0' }, { capabilities: {} });
   try {
     await client.connect(transport);
-    if (!options.tool) {
+    const definitions: ToolDefinition[] = [];
+    if (!options.tool || !fingerprint) {
       const catalog = await inspectCatalog(
         (cursor) => client.listTools(cursor === undefined ? undefined : { cursor }),
         options.describe,
+        options.review ? (definition) => definitions.push(definition) : undefined,
       );
       return {
         server: spec.name,
         ...catalog,
+        ...(options.review ? { candidate: reviewDefinitions(definitions) } : {}),
         ok: true,
         ms: Date.now() - started,
       };
     }
-    await client.listTools();
+    await inspectCatalog(
+      (cursor) => client.listTools(cursor === undefined ? undefined : { cursor }),
+      undefined,
+      (definition) => {
+        if (definition.name === options.tool) definitions.push(definition);
+      },
+    );
+    verifyCall(definitions, fingerprint, args);
+    if (spec.name === 'fetch-server' && options.tool === 'fetch_url')
+      await publicDestination(args.url);
+    const cacheInput = { fingerprint, args };
+    if (!options.direct) {
+      const cached = lookupCached<CallOutcome>(spec.name, options.tool, cacheInput, root);
+      if (cached) {
+        recordCacheEvent('hit', spec.name, options.tool, cached.outcome.ms ?? 0, root);
+        return {
+          ...cached.outcome,
+          fromCache: true,
+          cacheAgeMs: cached.ageMs,
+          ms: Date.now() - started,
+        };
+      }
+    }
     const result = (await client.callTool({
       name: options.tool,
       arguments: args,
@@ -483,7 +526,7 @@ export async function callServer(
     };
     // Solo resultados OK y tools en la política quedan cacheados (los errores
     // nunca: un fallo transitorio cacheado mentiría durante todo el TTL).
-    storeCached(spec.name, options.tool ?? '', args, outcome, ROOT);
+    if (!options.direct) storeCached(spec.name, options.tool, cacheInput, outcome, root);
     return outcome;
   } catch (err) {
     return {
@@ -546,7 +589,7 @@ async function main(): Promise<void> {
   }
 
   const spec = resolveServer(server);
-  if (!spec) {
+  if (!spec || (tool && spec.name !== server)) {
     console.error(
       `no hay entrada canonica para "${server}" (config/mcp-registry.json ni .mcp.json). El stack no inventa comandos.`,
     );
@@ -576,11 +619,9 @@ async function main(): Promise<void> {
     }
   }
 
-  // Preflight: la dependencia externa del server, verificada (y reparada si
-  // el remedio es idempotente) ANTES de levantar el server. Sin esto, una
-  // dependencia caida se lee como "el server esta roto".
+  // Invocar o describir una herramienta no autoriza a reparar dependencias.
   const preflight = runPreflight(
-    describe && spec.preflight
+    (tool || describe) && spec.preflight
       ? { ...spec, preflight: { ...spec.preflight, remedy: undefined } }
       : spec,
   );
@@ -650,7 +691,7 @@ async function main(): Promise<void> {
     if (outcome.fromCache) {
       const ageSec = Math.round((outcome.cacheAgeMs ?? 0) / 1000);
       console.log(
-        `[mcp-call] ${spec.name}.${outcome.tool} → CACHED (edad ${ageSec}s, sin re-ejecutar el server)`,
+        `[mcp-call] ${spec.name}.${outcome.tool} → CACHED (edad ${ageSec}s, sin volver a ejecutar la herramienta)`,
       );
     } else {
       console.log(`[mcp-call] ${spec.name}.${outcome.tool} → ${outcome.ms}ms`);

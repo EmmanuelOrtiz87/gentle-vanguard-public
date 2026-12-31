@@ -59,7 +59,7 @@ function runSessionRetention(apply: boolean): { removed: number; kept: number } 
   try {
     const retentionScript = join(ROOT, 'src/session/session-retention.ts');
     if (existsSync(retentionScript)) {
-      runNpxTsxSync(retentionScript, apply ? ['prune'] : ['status'], {
+      runNpxTsxSync(retentionScript, apply ? ['prune', '--keep-checkpoints'] : ['status'], {
         cwd: ROOT,
         stdio: 'pipe',
         timeout: 30000,
@@ -633,12 +633,12 @@ export function phaseBackup(): PhaseResult[] {
     detail: eb.status === 0 ? 'Engram backed up' : 'Engram backup script skipped',
   });
 
-  // 3.4 Prune old checkpoints
-  const pp = runScript('src/ops/checkpoint-manager.ts', ['prune'], 15000);
+  // 3.4 Inventory only, including when other retention has been authorized.
+  const pp = runScript('src/ops/checkpoint-manager.ts', ['list'], 15000);
   results.push({
-    phase: 'checkpoint-prune',
-    status: pp.status === 0 ? 'PASS' : 'SKIP',
-    detail: pp.status === 0 ? 'Old checkpoints pruned' : 'Prune skipped',
+    phase: 'checkpoint-inventory',
+    status: pp.status === 0 ? 'PASS' : 'FAIL',
+    detail: pp.status === 0 ? 'Checkpoints listed' : 'Checkpoint inventory failed',
   });
 
   return results;
@@ -898,7 +898,7 @@ export async function phaseCleanup(
     });
   }
 
-  // Legacy cleanup includes unmanifested files and checkpoint pruning. Closing a
+  // Legacy cleanup includes unmanifested files. Closing a
   // session alone does not authorize deletion: use the same explicit retention
   // authorization as the manifest-based path above.
   if (retentionAuthorized) {
@@ -976,7 +976,7 @@ export async function phaseCleanup(
       detail: cr.status === 0 ? 'Caches flushed' : `Exit: ${cr.status}`,
     });
 
-    // 5.6 Session retention - prune old sessions, checkpoints, backups
+    // 5.6 Authorized session retention excludes checkpoints.
     const retentionResult = runSessionRetention(true);
     results.push({
       phase: 'session-retention',

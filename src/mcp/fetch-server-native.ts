@@ -7,8 +7,8 @@
  * (Jina Reader + DDG + Bing) como proveedores de contenido.
  *
  * Usage:
- *   npx tsx src/mcp/fetch-server-native.ts          # Servidor MCP stdio
- *   npx tsx src/mcp/fetch-server-native.ts --test   # Test unitario
+ *   node --import tsx src/mcp/fetch-server-native.ts          # Servidor MCP stdio
+ *   node --import tsx src/mcp/fetch-server-native.ts --test   # Test unitario
  *
  * Tools expuestas:
  *   fetch_url      - Obtener contenido de una URL (scrape)
@@ -18,13 +18,14 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createHash } from 'node:crypto';
+import { publicDestination } from './fetch-destination.js';
 import { z } from 'zod';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 
 const ROOT = resolve(process.cwd());
 const CACHE_DIR = join(ROOT, '.runtime', 'fetch-cache');
-mkdirSync(CACHE_DIR, { recursive: true });
 
 // ─── Configuration ─────────────────────────────────────────────────────────────
 const CONFIG = {
@@ -46,14 +47,7 @@ function log(
 
 // ─── Cache Helpers ─────────────────────────────────────────────────────────────
 function cacheKey(url: string): string {
-  // SHA256 hash simplificado del URL
-  let hash = 0;
-  for (let i = 0; i < url.length; i++) {
-    const char = url.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
+  return createHash('sha256').update(url).digest('hex');
 }
 
 function getFromCache(url: string): string | null {
@@ -71,6 +65,7 @@ function getFromCache(url: string): string | null {
 
 function saveToCache(url: string, content: string): void {
   try {
+    mkdirSync(CACHE_DIR, { recursive: true });
     writeFileSync(join(CACHE_DIR, cacheKey(url) + '.txt'), content, 'utf-8');
   } catch {
     // cache non-fatal
@@ -85,6 +80,7 @@ async function fetchViaJinaReader(url: string): Promise<string> {
 
   try {
     const response = await fetch(target, {
+      redirect: 'error',
       headers: { 'User-Agent': CONFIG.userAgent },
       signal: controller.signal,
     });
@@ -119,8 +115,8 @@ async function searchViaNativeCrawler(
         snippet: r.description || r.content || '',
       }),
     );
-  } catch (err) {
-    log('ERROR', 'Native crawler search failed', { error: String(err) });
+  } catch {
+    log('ERROR', 'Native crawler search failed');
     return [];
   }
 }
@@ -143,20 +139,13 @@ server.tool(
   },
   async ({ url, useCache }) => {
     try {
-      // Validate URL
-      const parsed = new URL(url);
-      if (!['http:', 'https:'].includes(parsed.protocol)) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `Unsupported protocol: ${parsed.protocol}` }],
-        };
-      }
+      url = await publicDestination(url);
 
       // Check cache
       if (useCache !== false) {
         const cached = getFromCache(url);
         if (cached) {
-          log('INFO', 'Cache HIT', { url });
+          log('INFO', 'Cache HIT');
           return {
             content: [{ type: 'text', text: `[CACHED CONTENT]\n\n${cached}` }],
           };
@@ -164,18 +153,18 @@ server.tool(
       }
 
       // Fetch
-      log('INFO', 'Fetching URL', { url });
+      log('INFO', 'Fetching URL');
       const content = await fetchViaJinaReader(url);
       saveToCache(url, content);
 
       return {
         content: [{ type: 'text', text: content }],
       };
-    } catch (err) {
-      log('ERROR', 'fetch_url failed', { url, error: String(err) });
+    } catch {
+      log('ERROR', 'fetch_url failed');
       return {
         isError: true,
-        content: [{ type: 'text', text: `Error fetching ${url}: ${String(err)}` }],
+        content: [{ type: 'text', text: 'Fetch failed or destination denied' }],
       };
     }
   },
@@ -192,7 +181,7 @@ server.tool(
   },
   async ({ query, limit }) => {
     try {
-      log('INFO', 'Searching web', { query, limit });
+      log('INFO', 'Searching web', { limit });
       const results = await searchViaNativeCrawler(query, limit || 5);
 
       if (results.length === 0) {
@@ -208,11 +197,11 @@ server.tool(
       return {
         content: [{ type: 'text', text: text }],
       };
-    } catch (err) {
-      log('ERROR', 'search_web failed', { query, error: String(err) });
+    } catch {
+      log('ERROR', 'search_web failed');
       return {
         isError: true,
-        content: [{ type: 'text', text: `Error searching: ${String(err)}` }],
+        content: [{ type: 'text', text: 'Search failed' }],
       };
     }
   },
@@ -285,4 +274,4 @@ main().catch((err) => {
   process.exit(1);
 });
 
-export { fetchViaJinaReader, searchViaNativeCrawler };
+export { searchViaNativeCrawler };

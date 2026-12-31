@@ -40,7 +40,7 @@ Before importing, install these on the new machine:
 | Engram DB       | `~/.engram/`              | `engram.db`, WAL files, `global/`, `instances.json` |
 | Master Key      | `keys/master.key`         | AES-256 key for decrypting protected scripts        |
 | OpenCode Config | `~/.config/opencode/`     | `opencode.json`, `tui.json`, `plugins/`             |
-| Binaries        | `~/bin/`                  | `engram.exe`, `opencode`, `gga`, `lib/`             |
+| Binaries        | `~/bin/`                  | `engram.exe`, `opencode`, `lib/`                    |
 | Go Binaries     | `~/go/bin/`               | `engram.exe` (Go build)                             |
 | PS Profile      | `~/Documents/TypeScript/` | `Microsoft.TypeScript_profile.ps1`                  |
 | Manifest        | Generated                 | `manifest.json` with timestamp and metadata         |

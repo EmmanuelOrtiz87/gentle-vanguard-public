@@ -47,7 +47,7 @@ async function checkPnpmAudit(): Promise<CheckResult> {
 async function checkJsonConfigs(): Promise<CheckResult> {
   const details: string[] = [];
   let allPassed = true;
-  for (const file of ['opencode.json', '.windsurf/config.json']) {
+  for (const file of ['opencode.json']) {
     const fp = path.resolve(ROOT, file);
     if (!fs.existsSync(fp)) {
       details.push(`${file}: Not found`);
@@ -68,7 +68,7 @@ async function checkJsonConfigs(): Promise<CheckResult> {
 async function checkFileSizes(): Promise<CheckResult> {
   const details: string[] = [];
   let allPassed = true;
-  for (const file of ['opencode.json', '.windsurf/config.json', 'package.json']) {
+  for (const file of ['opencode.json', 'package.json']) {
     const fp = path.resolve(ROOT, file);
     if (!fs.existsSync(fp)) {
       details.push(`${file}: Not found`);

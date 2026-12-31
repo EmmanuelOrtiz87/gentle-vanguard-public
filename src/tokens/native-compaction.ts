@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import Database from 'better-sqlite3';
 
-type NativeTool = 'OpenCode' | 'ZCode' | 'MiniMax Code';
+type NativeTool = 'OpenCode' | 'MiniMax Code';
 export interface CompactionEvidence {
   tool: NativeTool;
   status: 'observed' | 'not-observed' | 'unknown';
@@ -133,11 +133,6 @@ export function nativeCompaction(
       for (const id of ids) {
         for (const row of parts.iterate(id) as Iterable<Record<string, unknown>>) {
           if (row.type === 'compaction') result.requested++;
-          if (tool === 'ZCode' && row.timeline === 'context_compaction') {
-            if (row.status === 'completed') complete(row.at, row.before_tokens, row.after_tokens);
-            if (row.status === 'failed') result.failed++;
-            if (row.status === 'interrupted') result.interrupted++;
-          }
         }
         if (summaries)
           for (const row of summaries.iterate(id) as Iterable<{ at: unknown }>) complete(row.at);

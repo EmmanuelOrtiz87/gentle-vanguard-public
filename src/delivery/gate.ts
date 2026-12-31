@@ -11,16 +11,16 @@
  * remains the fast path; this gate is the authoritative CI/PR/release gate.
  *
  * Usage:
- *   npx tsx src/delivery/gate.ts [--stage pre-pr|release|pre-commit|pre-push]
+ *   node --import tsx src/delivery/gate.ts [--stage pre-pr|release|pre-commit|pre-push]
  *                                [--json] [--quiet] [--force] [--only <name>]
- *   npx tsx src/delivery/gate.ts --list
+ *   node --import tsx src/delivery/gate.ts --list
  */
 
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { GateCheckResult, DeliveryGateReport, CheckStatus } from './types.js';
-import { gitStatus, diffNameOnly } from './git-adapter.js';
-import { runSync } from '../core/run-command.js';
+import { gitStatus } from './git-adapter.js';
+import { runNpxTsxSync, runSync } from '../core/run-command.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -44,8 +44,8 @@ const GATES: GateDef[] = [
   // ── Pre-commit (fast, local — mirrors lefthook) ───────────────────────────
   {
     name: 'json-lint',
-    command: 'npx',
-    args: ['tsx', 'src/tools/json-lint.ts'],
+    command: 'tsx',
+    args: ['src/tools/json-lint.ts'],
     timeoutMs: 60_000,
     stage: 'pre-commit',
     blocking: true,
@@ -53,8 +53,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'workflow-lint',
-    command: 'npx',
-    args: ['tsx', 'src/review/workflow-lint.ts', '.github/workflows'],
+    command: 'tsx',
+    args: ['src/review/workflow-lint.ts', '.github/workflows'],
     timeoutMs: 60_000,
     stage: 'pre-commit',
     blocking: true,
@@ -62,8 +62,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'lockfile-lint',
-    command: 'npx',
-    args: ['tsx', 'src/infrastructure/lockfile-lint-pre-commit.ts'],
+    command: 'tsx',
+    args: ['src/infrastructure/lockfile-lint-pre-commit.ts'],
     timeoutMs: 60_000,
     stage: 'pre-commit',
     blocking: true,
@@ -80,8 +80,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'secret-scanner',
-    command: 'npx',
-    args: ['tsx', 'src/security/secret-scanner-cli.ts', '--scan', '.', '--redact'],
+    command: 'tsx',
+    args: ['src/security/secret-scanner-cli.ts', '--scan', '.', '--redact'],
     timeoutMs: 120_000,
     stage: 'pre-commit',
     blocking: true,
@@ -109,8 +109,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'npm-audit',
-    command: 'npx',
-    args: ['tsx', 'src/infrastructure/npm-audit-pre-push.ts', '--AuditLevel', 'moderate'],
+    command: 'tsx',
+    args: ['src/infrastructure/npm-audit-pre-push.ts', '--AuditLevel', 'moderate'],
     timeoutMs: 120_000,
     stage: 'pre-push',
     blocking: true,
@@ -237,8 +237,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'scan-secrets',
-    command: 'npx',
-    args: ['tsx', 'src/security/secret-scanner-cli.ts', '--scan', '.'],
+    command: 'tsx',
+    args: ['src/security/secret-scanner-cli.ts', '--scan', '.'],
     timeoutMs: 120_000,
     stage: 'pre-pr',
     blocking: true,
@@ -246,8 +246,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'workflow-lint',
-    command: 'npx',
-    args: ['tsx', 'src/review/workflow-lint.ts', '.github/workflows'],
+    command: 'tsx',
+    args: ['src/review/workflow-lint.ts', '.github/workflows'],
     timeoutMs: 60_000,
     stage: 'pre-pr',
     blocking: true,
@@ -286,8 +286,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'sbom-generate',
-    command: 'npx',
-    args: ['tsx', 'src/security/generate-sbom.ts', '--output', 'sbom.json', '--format', 'json'],
+    command: 'tsx',
+    args: ['src/security/generate-sbom.ts', '--output', 'sbom.json', '--format', 'json'],
     timeoutMs: 120_000,
     stage: 'pre-pr',
     blocking: false,
@@ -295,8 +295,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'container-scan',
-    command: 'npx',
-    args: ['tsx', 'src/security/container-scan.ts', 'scan', '--fail-on', 'high', '--json'],
+    command: 'tsx',
+    args: ['src/security/container-scan.ts', 'scan', '--fail-on', 'high', '--json'],
     timeoutMs: 180_000,
     stage: 'pre-pr',
     blocking: true,
@@ -315,8 +315,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'publication-gate-check',
-    command: 'npx',
-    args: ['tsx', 'src/review/publication-gates.ts', '--check', 'release'],
+    command: 'tsx',
+    args: ['src/review/publication-gates.ts', '--check', 'release'],
     timeoutMs: 30_000,
     stage: 'release',
     blocking: true,
@@ -324,8 +324,8 @@ const GATES: GateDef[] = [
   },
   {
     name: 'rdd-release-gate',
-    command: 'npx',
-    args: ['tsx', 'src/rdd/rdd-gates.ts', 'validate', 'release'],
+    command: 'tsx',
+    args: ['src/rdd/rdd-gates.ts', 'validate', 'release'],
     timeoutMs: 60_000,
     stage: 'release',
     blocking: true,
@@ -346,10 +346,11 @@ const GATES: GateDef[] = [
 
 function runGate(gate: GateDef): GateCheckResult {
   const start = Date.now();
-  const r = runSync(gate.command, gate.args, {
-    cwd: ROOT,
-    timeout: gate.timeoutMs,
-  });
+  const options = { cwd: ROOT, timeout: gate.timeoutMs };
+  const r =
+    gate.command === 'tsx'
+      ? runNpxTsxSync(gate.args[0], gate.args.slice(1), options)
+      : runSync(gate.command, gate.args, options);
   const durationMs = Date.now() - start;
   const ok = r.status === 0;
   const status: CheckStatus = ok ? 'pass' : 'fail';
@@ -403,11 +404,12 @@ export async function runDeliveryGate(opts: {
   const startedAt = new Date().toISOString();
   const stage = opts.stage;
   let applicable = GATES.filter((g) => g.stage === stage || g.stage === 'all');
-  if (opts.only) {
+  if (opts.only !== undefined) {
     applicable = applicable.filter((g) => g.name === opts.only);
   }
 
-  const results = await runParallel(applicable, 4);
+  const empty = applicable.length === 0;
+  const results = empty ? [] : await runParallel(applicable, 4);
 
   const blockingFails = results.filter(
     (r) =>
@@ -418,16 +420,18 @@ export async function runDeliveryGate(opts: {
       r.status === 'fail' && (r.degraded || !applicable.find((g) => g.name === r.name)?.blocking),
   );
 
-  const passed = blockingFails.length === 0;
-  const blocked = blockingFails.length > 0;
+  const blocked = empty || blockingFails.length > 0;
+  const passed = !blocked;
   const degraded = !blocked && nonBlockingFails.length > 0;
 
   const finishedAt = new Date().toISOString();
-  const summary = blocked
-    ? `BLOCKED: ${blockingFails.length} blocking check(s) failed`
-    : degraded
-      ? `DEGRADED: ${nonBlockingFails.length} non-blocking check(s) failed`
-      : `PASS: all ${results.length} check(s) passed`;
+  const summary = empty
+    ? 'BLOCKED: no matching checks for this stage and filter'
+    : blocked
+      ? `BLOCKED: ${blockingFails.length} blocking check(s) failed`
+      : degraded
+        ? `DEGRADED: ${nonBlockingFails.length} non-blocking check(s) failed`
+        : `PASS: all ${results.length} check(s) passed`;
 
   const report: DeliveryGateReport = {
     runId: `gate-${Date.now().toString(36)}`,
@@ -465,18 +469,44 @@ export async function runDeliveryGate(opts: {
 
 // ─── CLI ─────────────────────────────────────────────────────────────────────
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
+class InvalidGateArguments extends Error {}
+export async function runDeliveryGateCli(args: string[], internal = false): Promise<number> {
+  try {
+    return await dispatchGate(args, internal);
+  } catch (err) {
+    console.error(`Gate error: ${(err as Error).message}`);
+    return err instanceof InvalidGateArguments ? 2 : 3;
+  }
+}
+async function dispatchGate(args: string[], internal: boolean): Promise<number> {
   let stage: GateStage | 'release-clean' = 'pre-pr';
   let json = false;
   let quiet = false;
   let force = false;
-  let only = '';
+  let only: string | undefined;
+  let stageSpecified = false;
+  function invalid(): never {
+    throw new InvalidGateArguments(
+      'Invalid delivery gate arguments. Use --list to inspect available checks.',
+    );
+  }
+  function valueAt(i: number): string {
+    const value = args[i];
+    if (!value?.trim() || value.startsWith('-')) invalid();
+    return value;
+  }
+  if (args.length === 1 && args[0] === '--list') {
+    console.log('Available gates:');
+    for (const g of GATES) console.log(`  ${g.name.padEnd(28)} [${g.stage}] ${g.description}`);
+    return 0;
+  }
 
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--stage':
-        stage = (args[++i] ?? 'pre-pr') as GateStage | 'release-clean';
+        if (stageSpecified) invalid();
+        stageSpecified = true;
+        stage = valueAt(++i) as GateStage | 'release-clean';
         break;
       case '--json':
         json = true;
@@ -488,46 +518,31 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         force = true;
         break;
       case '--only':
-        only = args[++i] ?? '';
+        if (only !== undefined) invalid();
+        only = valueAt(++i);
         break;
-      case '--list':
-        console.log('Available gates:');
-        for (const g of GATES) console.log(`  ${g.name.padEnd(28)} [${g.stage}] ${g.description}`);
-        process.exit(0);
-        break;
+      default:
+        invalid();
     }
   }
 
   // Special internal stage: release-clean (worktree check)
-  if (args.includes('--stage') && args[args.indexOf('--stage') + 1] === 'release-clean') {
+  if (stage === 'release-clean') {
+    if (!internal || only !== undefined) invalid();
     const status = gitStatus();
     if (!status.clean) {
       console.error(
         `Worktree not clean. Dirty: ${status.dirty.join(', ')}. Untracked: ${status.untracked.join(', ')}`,
       );
-      process.exit(1);
+      return 1;
     }
     console.log('Worktree clean');
-    process.exit(0);
+    return 0;
   }
 
-  // Collect changed paths for classification
-  let changedPaths: string[] = [];
-  try {
-    const base = process.env.GITHUB_BASE_REF
-      ? `origin/${process.env.GITHUB_BASE_REF}`
-      : 'origin/main';
-    changedPaths = diffNameOnly(base, 'HEAD');
-  } catch {
-    changedPaths = [];
-  }
-
-  runDeliveryGate({ stage: stage as GateStage, json, quiet, force, changedPaths, only })
-    .then((report) => {
-      process.exit(report.blocked ? 1 : 0);
-    })
-    .catch((err) => {
-      console.error(`Gate error: ${(err as Error).message}`);
-      process.exit(3);
-    });
+  const report = await runDeliveryGate({ stage, json, quiet, force, only });
+  return report.blocked ? 1 : 0;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void runDeliveryGateCli(process.argv.slice(2), true).then((code) => process.exit(code));
 }

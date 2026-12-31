@@ -7,11 +7,49 @@ import {
   buildAppAuditArgs,
   buildPerfBaselineArgs,
   hashWorkingTreeChanges,
+  runChecks,
   runOne,
 } from '../../src/git/prepush-gate.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const GATE = resolve(ROOT, 'src', 'git', 'prepush-gate.ts');
+
+it('finishes universal quality before parallel checks and preserves every result on failure', async () => {
+  const names = [
+    'unit-suite',
+    'audit-check',
+    'universal-quality',
+    'dashboard-build',
+    'coverage-gate',
+    'runtime-retention',
+  ];
+  const checks = names.map((name) => ({
+    name,
+    command: 'test',
+    args: [],
+    timeoutMs: 180_000,
+    description: name,
+  }));
+  const started: string[] = [];
+  let finished = false;
+  const results = await runChecks(checks, async (check) => {
+    started.push(check.name);
+    const isolated = check.name === 'universal-quality';
+    if (isolated) {
+      assert.deepEqual(started, ['universal-quality']);
+      assert.equal(check.timeoutMs, 180_000);
+      await Promise.resolve();
+      finished = true;
+    } else assert.ok(finished);
+    return { name: check.name, status: isolated ? 'error' : 'pass', durationMs: 1, tail: '' };
+  });
+  assert.deepEqual(started.sort(), [...names].sort());
+  assert.deepEqual(
+    results.map((r) => r.name),
+    names,
+  );
+  assert.equal(results[2].status, 'error');
+});
 
 it('fails a gate that exceeds its timeout and preserves the last started check', async () => {
   const check = {

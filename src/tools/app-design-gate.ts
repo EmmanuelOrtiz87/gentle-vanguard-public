@@ -34,6 +34,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isQuarantinedApp } from '../core/local-quarantine.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const EXCLUDED = new Set(['node_modules', '.git', '.runtime', '.session', 'dist', 'build']);
@@ -69,7 +70,7 @@ function appDirs(root = ROOT): string[] {
     return [];
   }
   return (entries as unknown as Array<{ name: string; isDirectory(): boolean }>)
-    .filter((e) => e.isDirectory() && !EXCLUDED.has(e.name))
+    .filter((e) => e.isDirectory() && !EXCLUDED.has(e.name) && !isQuarantinedApp(`apps/${e.name}`))
     .map((e) => e.name)
     .sort();
 }

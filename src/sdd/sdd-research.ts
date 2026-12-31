@@ -32,7 +32,7 @@ import { resolve, join } from 'path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { runSync } from '../core/run-command.js';
 import { createWebCrawler, type SearchResult } from '../web/web-crawler.js';
-import { gradeRetrieval } from '../retrieval/retrieval-grader.js';
+import { gradeRetrieval, RETRIEVAL_VERSION } from '../retrieval/retrieval-grader.js';
 import { cached } from '../resilience/response-cache/cached.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -246,7 +246,7 @@ async function researchQuestion(
   const { value } = await cached(
     {
       context: 'sdd-research',
-      input: JSON.stringify({ question, ...opts }),
+      input: JSON.stringify({ question, ...opts, grader: RETRIEVAL_VERSION }),
     },
     async () => {
       const crawler = createWebCrawler();

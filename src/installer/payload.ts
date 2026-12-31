@@ -84,6 +84,7 @@ export const PUBLIC_EXCLUDED_SOURCE_PATHS = [
   'src/ops/voice-private-map.ts',
   'tests/unit/private-apps-import.test.ts',
   'tests/unit/private-apps-sync.test.ts',
+  'tests/unit/windows-exe.test.ts',
   // These suites import Command Center, Alexandria or private host configuration.
   'tests/unit/command-center-stop.test.ts',
   'tests/unit/rovo-brief.test.ts',
@@ -121,6 +122,8 @@ export function finalizePublicRuntime(root: string, target: string): void {
         'apps:import',
         'apps:sync',
         'apps:private',
+        'exe:build',
+        'exe:verify',
         'qa:monitor',
         'qa:products',
         'atlassian:report',
@@ -191,8 +194,15 @@ export const PUBLIC_VISUAL_ASSETS = [
   'docs/assets/diagrams/gv-publication-pipeline.png',
 ] as const;
 
+/** Generated monitor config is an output only, never a private input. */
+export function isPublicConfigOutput(path: string): boolean {
+  return path === 'config/upstream-watch.json' || PUBLIC_CONFIG_INPUTS.has(path);
+}
+
 export function isPublicDocumentation(relativePath: string): boolean {
   const path = relativePath.replaceAll('\\', '/');
+  if (/\.ps1$/i.test(path)) return false;
+  if (/^docs\/marketing\/archive(?:\/|$)/i.test(path)) return false;
   if (path === 'docs') return true;
   if (path === 'docs/presentations/public-presence.html') return false;
   if (

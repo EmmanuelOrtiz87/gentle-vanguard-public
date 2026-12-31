@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Audit Workflow - Gentle-Vanguard v2.1
 
 Unified audit system combining **gentle-vanguard-audit** (batch validation) and **judgment-day**
@@ -146,6 +148,6 @@ For use in projects without Gentle-Vanguard:
 
 ## Related Documentation
 
-- [gentle-vanguard-audit-skill/SKILL.md](../../skills/gentle-vanguard-audit-skill/SKILL.md)
-- [judgment-day/SKILL.md](../../skills/judgment-day/SKILL.md)
+- gentle-vanguard-audit-skill/SKILL.md (referencia interna)
+- judgment-day/SKILL.md (referencia interna)
 - [SKILL-RESOLVER-PROTOCOL](../reference/SKILL-RESOLVER-PROTOCOL.md)

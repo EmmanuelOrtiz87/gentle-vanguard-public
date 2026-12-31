@@ -51,6 +51,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, unlinkSync, mkdir
 import { join, resolve, dirname } from 'path';
 import { pathToFileURL } from 'url';
 import { spawnSync } from 'node:child_process';
+import { isSea } from 'node:sea';
+import pkg from '../../package.json' with { type: 'json' };
 
 import { printBanner } from './banner.js';
 import { readDashboardPorts } from '../ops/dashboard-common.js';
@@ -67,7 +69,7 @@ const args = process.argv.slice(2);
 const command = args[0] || 'help';
 
 function header(): void {
-  printBanner('CLI v8.0');
+  printBanner(`CLI v${pkg.version}`);
 }
 
 function footer(): void {
@@ -1575,14 +1577,14 @@ Uso:
         process.exit(1);
       }
       try {
-        const r = runSync('npx', ['tsx', 'src/web/web-crawler-cli.ts', ...webArgs], {
+        const r = runNpxTsxSync('src/web/web-crawler-cli.ts', webArgs, {
           timeout: 30000,
           cwd: ROOT,
         });
         const out = (r.stdout ?? '').toString().trim();
         if (out) console.log(out);
         if (r.stderr) console.error((r.stderr ?? '').toString().trim());
-        process.exit(r.status ?? 0);
+        process.exit(r.status ?? 1);
       } catch (e) {
         console.error(`[WEB] FAILED: ${e instanceof Error ? e.message : String(e)}`);
         process.exit(1);
@@ -1601,14 +1603,14 @@ Uso:
         process.exit(0);
       }
       try {
-        const r = runSync('npx', ['tsx', 'src/eval/continuous-eval-cli.ts', ...evalArgs], {
+        const r = runNpxTsxSync('src/eval/continuous-eval-cli.ts', evalArgs, {
           timeout: 120000,
           cwd: ROOT,
         });
         const out = (r.stdout ?? '').toString().trim();
         if (out) console.log(out);
         if (r.stderr) console.error((r.stderr ?? '').toString().trim());
-        process.exit(r.status ?? 0);
+        process.exit(r.status ?? 1);
       } catch (e) {
         console.error(`[EVAL] FAILED: ${e instanceof Error ? e.message : String(e)}`);
         process.exit(1);
@@ -1626,14 +1628,14 @@ Uso:
         process.exit(0);
       }
       try {
-        const r = runSync('npx', ['tsx', 'src/telemetry/correlation-cli.ts', ...tArgs], {
+        const r = runNpxTsxSync('src/telemetry/correlation-cli.ts', tArgs, {
           timeout: 60000,
           cwd: ROOT,
         });
         const out = (r.stdout ?? '').toString().trim();
         if (out) console.log(out);
         if (r.stderr) console.error((r.stderr ?? '').toString().trim());
-        process.exit(r.status ?? 0);
+        process.exit(r.status ?? 1);
       } catch (e) {
         console.error(`[TELEMETRY] FAILED: ${e instanceof Error ? e.message : String(e)}`);
         process.exit(1);
@@ -1719,7 +1721,7 @@ Uso:
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isSea() || (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)) {
   main().catch((err) => {
     console.error('FATAL:', err.message);
     process.exit(1);

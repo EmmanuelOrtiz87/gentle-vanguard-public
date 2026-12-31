@@ -65,7 +65,7 @@ describe('censo de MCPs', () => {
         },
       }) + '\n',
     );
-    const surfaces = [surface('kimi', { rea: { command: 'node', args: ['rea.mjs', 'mcp'] } })];
+    const surfaces = [surface('codex', { rea: { command: 'node', args: ['rea.mjs', 'mcp'] } })];
     const full = buildCensus(root, root, 365, { surfaces });
     const policyOnly = buildCensus(root, root, 365, { surfaces, includeUsage: false });
     assert.deepEqual(policyOnly.drift, full.drift);
@@ -111,10 +111,10 @@ describe('censo de MCPs', () => {
 
   it('always-on ausente en una superficie: deriva', () => {
     const root = fixtureRoot({ engram: { activation: 'always-on' } });
-    const census = buildCensus(root, root, 365, { surfaces: [surface('kimi', {})] });
+    const census = buildCensus(root, root, 365, { surfaces: [surface('codex', {})] });
     assert.equal(census.drift.length, 1);
     assert.equal(census.drift[0].server, 'engram');
-    assert.equal(census.drift[0].surface, 'kimi');
+    assert.equal(census.drift[0].surface, 'codex');
   });
 
   it('on-demand habilitado en una superficie: deriva', () => {
@@ -131,7 +131,7 @@ describe('censo de MCPs', () => {
     const census = buildCensus(root, root, 365, {
       surfaces: [
         surface('codex', { rea: { command: 'node', args: ['rea.mjs', 'mcp'], enabled: false } }),
-        surface('kimi', {}),
+        surface('codex', {}),
       ],
     });
     assert.equal(census.drift.length, 0);
@@ -152,9 +152,9 @@ describe('censo de MCPs', () => {
   it('el override por superficie manda sobre la activacion global', () => {
     const entry = {
       activation: 'on-demand' as const,
-      surfaces: { cursor: 'always-on' as const },
+      surfaces: { vscode: 'always-on' as const },
     };
-    assert.equal(expectedActivation(entry, 'cursor'), 'always-on');
+    assert.equal(expectedActivation(entry, 'vscode'), 'always-on');
     assert.equal(expectedActivation(entry, 'repo'), 'on-demand');
   });
 });

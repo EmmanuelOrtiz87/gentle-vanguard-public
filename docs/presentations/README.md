@@ -1,11 +1,13 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Presentations
 
 Material de presentación del stack GentleVanguard. Versión vigente: package.json (4.11.5 al
 2026-12-23). Versiones antiguas quedan fuera de la documentación viva.
 
 > **Nota de alcance**: este material es la documentación de presentación del stack. La ruta canónica
-> de instalación y uso vive en [`GETTING-STARTED.md`](../../GETTING-STARTED.md),
-> [`docs/OPERATIONS.md`](../OPERATIONS.md) y [`docs/GOVERNANCE-USERS.md`](../GOVERNANCE-USERS.md).
+> de instalación y uso vive en `GETTING-STARTED.md` (referencia interna),
+> `docs/OPERATIONS.md` (referencia interna) y `docs/GOVERNANCE-USERS.md` (referencia interna).
 > No usar conteos de salud, pruebas o pasos como valores permanentes: consultar evidencia fechada y
 > ejecutar los checks actuales antes de cada decisión de entrega.
 
@@ -37,8 +39,8 @@ proveedores o conectores. La operación de contenidos real sigue en `apps/conten
 certifica todas las acciones ni traducciones. La validación hosted no se presume aprobada por checks
 locales; consultar el estado de CI por separado.
 
-[Web, marca y difusión](public-presence.html) reúne avances, evidencias y pendientes. Fuente:
-[ficha de estado](../status/PRESENCIA-PUBLICA-Y-DISENO.md). `npm run docs:presence:sync` genera
+Web, marca y difusión (referencia interna) reúne avances, evidencias y pendientes. Fuente:
+ficha de estado (referencia interna). `npm run docs:presence:sync` genera
 HTML, accesos y snapshots canónicos; `npm run docs:presence:check` detecta drift. La web está
 publicada; la campaña está en revisión.
 
@@ -97,7 +99,7 @@ footer. `presentation-shell.css` vincula los aliases históricos con tokens can�
 tipografía y corrige paneles móviles sin rediseñar canvases. El registro editorial permanece en
 JSON: los carteles se eliminan del generador, no se ocultan con CSS. La ficha de estado conserva su
 cuerpo documental en español aunque comparta navegación multilingüe. Autoridad:
-[Brand Kit](../brand/BRAND-KIT.md) y [Motion & UX Standard](../design/07-motion-ux-standard.md).
+[Brand Kit](../brand/BRAND-KIT.md) y Motion & UX Standard (referencia interna).
 
 Convenciones existentes, a verificar por superficie:
 

@@ -43,6 +43,7 @@ export async function complete(
   task: string,
   format: 'json' | Record<string, unknown> = 'json',
   timeoutMs: number = 90_000,
+  onObserved?: (name: string) => void,
 ): Promise<string> {
   const local = localEditorialOnly();
   if (local || model === LOCAL_EDITORIAL_MODEL) {
@@ -125,6 +126,13 @@ export async function complete(
   const result = await response.json();
   if (!result.done || result.done_reason !== 'stop' || typeof result.message?.content !== 'string')
     throw new Error('Ollama no entregó una respuesta completa.');
+  if (
+    result.done === true &&
+    result.message.role === 'assistant' &&
+    !result.message.tool_calls?.length &&
+    result.model === model.slice('ollama/'.length)
+  )
+    onObserved?.('ollama/' + result.model);
   return result.message.content;
 }
 

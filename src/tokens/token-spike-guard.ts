@@ -456,10 +456,14 @@ async function createCheckpoint(reason: string): Promise<boolean> {
     // carga tardaba mas de 30s, dejando el checkpoint en timeout.
     // stdio 'ignore': create imprime el manifiesto (~850KB) y con 'pipe' nadie
     // lo drenaba: el hijo se bloqueaba al llenar el buffer y moria por timeout.
-    const checkpoint = runNpxTsx(join(ROOT, 'src', 'ops', 'checkpoint-manager.ts'), ['create'], {
-      cwd: ROOT,
-      stdio: 'ignore',
-    });
+    const checkpoint = runNpxTsx(
+      join(ROOT, 'src', 'ops', 'checkpoint-manager.ts'),
+      ['create', '--no-prune'],
+      {
+        cwd: ROOT,
+        stdio: 'ignore',
+      },
+    );
 
     return await new Promise((resolve) => {
       let settled = false;

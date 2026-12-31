@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readJsonOrThrow } from '../../src/core/json-io.js';
 import { isExcludedPath, stagePayload, PAYLOAD_ENTRIES } from '../../src/installer/payload.ts';
 
 import { renderPrivacyNotice } from '../../src/installer/privacy-notice.ts';
@@ -145,7 +146,16 @@ test('stagePayload copies required entries and never copies secret paths', () =>
   const repo = makeFakeRepo();
   const stage = join(repo, '_stage');
   try {
+    writeFileSync(
+      join(repo, 'package.json'),
+      JSON.stringify({
+        scripts: { 'exe:build': 'private', 'exe:verify': 'private', 'gv:installer': 'public' },
+      }),
+    );
     const result = stagePayload(repo, stage);
+    assert.deepEqual(readJsonOrThrow<{ scripts: unknown }>(join(stage, 'package.json')).scripts, {
+      'gv:installer': 'public',
+    });
     assert.ok(result.copiedEntries.includes('src'));
     assert.ok(existsSync(join(stage, 'src', 'core', 'demo.ts')));
     assert.ok(existsSync(join(stage, 'package.json')));
@@ -252,6 +262,8 @@ test('staged distribution includes shared runtime and adapters but excludes priv
       'docs/clientes/proposal.md',
       'docs/sessions/local.md',
       'docs/status/private.md',
+      'docs/marketing/archive/internal.md',
+      'docs/presentations/decks/build/internal.ps1',
       'docs/presentations/public-presence.html',
     ]) {
       mkdirSync(join(repo, path, '..'), { recursive: true });
@@ -270,6 +282,8 @@ test('staged distribution includes shared runtime and adapters but excludes priv
       'docs/clientes',
       'docs/sessions',
       'docs/status',
+      'docs/marketing/archive',
+      'docs/presentations/decks/build/internal.ps1',
       'docs/presentations/public-presence.html',
     ]) {
       assert.equal(existsSync(join(stage, path)), false, path);

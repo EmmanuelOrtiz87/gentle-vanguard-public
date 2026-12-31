@@ -352,10 +352,29 @@ function loadHistory(minutes: number = 60): PerformanceMetrics[] {
 }
 
 // ─── HTTP API Server ─────────────────────────────────────────────────────────────
-function startServer(): void {
+export function startServer(port = CONFIG.port) {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Vary', 'Origin');
+    const origin = req.headers.origin;
+    const localPort = req.socket.localPort;
+    if (origin !== undefined) {
+      if (
+        origin !== `http://127.0.0.1:${localPort}` &&
+        origin !== `http://localhost:${localPort}`
+      ) {
+        res.statusCode = 403;
+        res.end(JSON.stringify({ error: 'Origen no autorizado' }));
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET');
+      res.writeHead(204);
+      res.end();
+      return;
+    }
 
     try {
       if (req.url === '/metrics/current') {
@@ -410,8 +429,11 @@ function startServer(): void {
     }
   });
 
-  server.listen(CONFIG.port, () => {
-    log('INFO', `Performance Metrics API listening on http://localhost:${CONFIG.port}`);
+  return server.listen(port, '127.0.0.1', () => {
+    const address = server.address();
+    if (address && typeof address === 'object') {
+      log('INFO', `Performance Metrics API listening on http://127.0.0.1:${address.port}`);
+    }
   });
 }
 

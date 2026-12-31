@@ -31,7 +31,8 @@
  *   node --import tsx src/tools/harness-doctor.ts --json     # machine-readable
  *   node --import tsx src/tools/harness-doctor.ts --strict   # exit 1 si hay errores
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { isQuarantinedApp } from '../core/local-quarantine.js';
+import { existsSync, readFileSync, readdirSync, type Dirent } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import {
   GV_SURFACE,
@@ -119,10 +120,6 @@ function declaredName(fm: string): string | null {
 }
 
 /** Relativo al repo, con separadores POSIX. */
-function rel(abs: string): string {
-  return relative(ROOT, abs).replace(/\\/g, '/');
-}
-
 /**
  * Nombres de skills que el stack puede descubrir.
  *
@@ -219,29 +216,60 @@ const SKIP_DIRS = new Set([
  * Se construye una vez por corrida: sirve para distinguir "este script no
  * existe" de "existe pero la referencia no es resoluble desde la skill".
  */
-function scriptIndex(): Map<string, string[]> {
+type Entries = (dir: string) => Dirent[];
+
+function scriptIndex(root: string, read: Entries): Map<string, string[]> {
   const index = new Map<string, string[]>();
   const visit = (dir: string, depth: number): void => {
     if (depth > 6) return;
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = read(dir);
     } catch {
       return;
     }
     for (const entry of entries) {
       if (SKIP_DIRS.has(entry.name)) continue;
       const full = join(dir, entry.name);
-      if (entry.isDirectory()) visit(full, depth + 1);
-      else if (entry.isFile() && /\.(ts|mts|cts|js|mjs|cjs|py|sh)$/i.test(entry.name)) {
+      if (entry.isDirectory()) {
+        if (!eligibleScriptPath(root, full)) continue;
+        visit(full, depth + 1);
+      } else if (entry.isFile() && /\.(ts|mts|cts|js|mjs|cjs|py|sh)$/i.test(entry.name)) {
         const list = index.get(entry.name) ?? [];
-        list.push(rel(full));
+        list.push(relative(root, full).replaceAll('\\', '/'));
         index.set(entry.name, list);
       }
     }
   };
-  visit(ROOT, 0);
+  visit(root, 0);
   return index;
+}
+
+function eligibleScriptPath(root: string, path: string): boolean {
+  const parts = relative(root, path).replaceAll('\\', '/').split('/');
+  return (
+    !parts.some(
+      (part) =>
+        part === '..' || part.includes(':') || ['.tmp', '.session'].includes(part.toLowerCase()),
+    ) && !isQuarantinedApp(parts.slice(0, 2).join('/'))
+  );
+}
+
+/** Resolve exact references first. Only missing references need a repository index. */
+export function createScriptLookup(
+  root: string,
+  read: Entries = (dir) => readdirSync(dir, { withFileTypes: true }),
+) {
+  let scripts: Map<string, string[]> | undefined;
+  return (candidates: string[]): string | boolean => {
+    for (const candidate of candidates) {
+      const path = join(root, candidate);
+      if (eligibleScriptPath(root, path) && existsSync(path)) return true;
+    }
+    const name = candidates[0].split('/').pop() ?? '';
+    scripts ??= scriptIndex(root, read);
+    return scripts.get(name)?.[0] ?? false;
+  };
 }
 
 /**
@@ -383,7 +411,7 @@ export function diagnose(surface: HarnessSurface, tree: HarnessTree): DoctorRepo
   const { router, other } = indexedSkills();
   const indexed = new Set<string>([...router, ...other]);
   const onDisk = invokableSkillNames();
-  const scripts = scriptIndex();
+  const lookupScript = createScriptLookup(ROOT);
 
   // --- V0: entradas stale en el indice del router -------------------------
   // El router puede devolver un nombre que no corresponde a ninguna skill.
@@ -500,16 +528,14 @@ export function diagnose(surface: HarnessSurface, tree: HarnessTree): DoctorRepo
   const checkScriptRefs = (skillFile: string, dirName: string, body: string): void => {
     for (const ref of scriptRefs(body)) {
       const candidates = scriptCandidates(surface, dirName, ref);
-      if (candidates.some((c) => existsSync(join(ROOT, c)))) continue;
-
-      const base = ref.split('/').pop() ?? '';
-      const elsewhere = scripts.get(base) ?? [];
-      if (elsewhere.length > 0) {
+      const elsewhere = lookupScript(candidates);
+      if (elsewhere === true) continue;
+      if (elsewhere) {
         findings.push({
           rule: 'skill/script-ref-ambiguous',
           severity: 'warn',
           path: skillFile,
-          message: `invoca \`${ref}\` pero el archivo vive en ${elsewhere[0]} y no es resoluble desde la skill`,
+          message: `invoca \`${ref}\` pero el archivo vive en ${elsewhere} y no es resoluble desde la skill`,
           fix: 'usar la ruta real o adjuntar el script a la skill; tal como esta escrita, la invocacion falla',
         });
       } else {

@@ -5,7 +5,6 @@
  * Lee los datos de uso que CADA herramienta persiste en disco (sin depender
  * de plugins de ninguna tool) y los consolida en el stack:
  *   - opencode : SQLite  ~/.local/share/opencode/opencode.db  (tabla `session`)
- *   - zcode    : JSONL   ~/.zcode/cli/rollout/model-io-sess_*.jsonl (usage por request)
  *   - codex    : JSONL   ~/.codex/sessions/ (rollout-*.jsonl anidados por fecha, eventos token_count)
  *   - minimax  : SQLite  ~/.minimax/v2/sqlite/runtime-state.sqlite (tabla local_runtime_token_usage)
  *   - claude   : JSONL   ~/.claude/projects/<encoded-proj>/<session-uuid>.jsonl (usage por turno;

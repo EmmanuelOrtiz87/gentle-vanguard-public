@@ -19,7 +19,7 @@
 
 import { existsSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { runSync } from '../../adapters/command-runner.js';
+import { runNpxTsxSync, runSync } from '../../adapters/command-runner.js';
 
 const ROOT = resolve(process.cwd());
 
@@ -60,7 +60,7 @@ interface Command {
 }
 
 function runNpxTsx(script: string, args: string[] = []): void {
-  const result = runSync('npx', ['tsx', script, ...args], {
+  const result = runNpxTsxSync(script, args, {
     cwd: ROOT,
     stdio: 'inherit',
     timeout: 120000,

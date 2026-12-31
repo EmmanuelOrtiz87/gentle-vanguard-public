@@ -81,32 +81,6 @@ hooks:
         - '{{file}}'
 ```
 
-### Claude Code
-
-Add to `.claude/skills/` or project-level hook:
-
-```json
-// .claude/hooks/pre-tool-format.json
-{
-  "name": "auto-format",
-  "description": "Format files before agent access",
-  "triggers": [
-    {
-      "tool": "Edit",
-      "file_patterns": ["*.ps1", "*.ts", "*.js", "*.py", "*.go"]
-    }
-  ],
-  "command": "pwsh",
-  "args": [
-    "-NoProfile",
-    "-Command",
-    "C:/Workspace_local/gentle-vanguard/hooks/pre-tool-format.ps1",
-    "-FilePath",
-    "{{file}}"
-  ]
-}
-```
-
 ### VS Code Copilot
 
 Create VS Code task in `.vscode/tasks.json`:

@@ -29,8 +29,7 @@ import {
   type SpawnSyncOptions,
   type ChildProcess,
 } from 'child_process';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { planCommand } from './windows-command.js';
 import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
 import { modelSessionScope } from '../ml/model-session-state.js';
@@ -90,71 +89,12 @@ export function run(command: string, args: string[] = [], options: RunOptions = 
     stdio: options.stdio ?? 'pipe',
   };
 
-  let cmd = command;
-  let cmdArgs = args;
-  if (isWindowsScript(command)) {
-    const w = windowsScriptSpawn(command, args);
-    cmd = w.command;
-    cmdArgs = w.args;
-    spawnOpts.shell = w.shell;
-  } else if (process.platform === 'win32') {
-    // Bare command may resolve to a .cmd/.bat shim via PATHEXT — route through shell
-    const resolved = resolveWindowsCommand(command);
-    if (resolved !== command && isWindowsScript(resolved)) {
-      const w = windowsScriptSpawn(resolved, args);
-      cmd = w.command;
-      cmdArgs = w.args;
-      spawnOpts.shell = w.shell;
-    }
-  }
-
-  return spawn(cmd, cmdArgs, spawnOpts);
-}
-
-// ─── Windows .cmd/.bat support ────────────────────────────────────────
-// On Windows, `.cmd`/`.bat` shims cannot be spawned directly (EINVAL) and
-// passing args with `shell:true` triggers DEP0190. We build the command line
-// ourselves and run it via the shell with NO args array — portable and warning-free.
-
-const WINDOWS_SCRIPT_RE = /\.(cmd|bat)$/i;
-
-function isWindowsScript(command: string): boolean {
-  return process.platform === 'win32' && WINDOWS_SCRIPT_RE.test(command);
-}
-
-/**
- * On Windows, a bare command like `codegraph` may resolve via PATHEXT to a
- * `.cmd`/`.bat` shim (e.g. npm global shims). Node's spawnSync cannot execute
- * `.cmd`/`.bat` directly without a shell, so we resolve the real shim path and
- * route it through the shell wrapper. Returns the resolved command (unchanged
- * if it's a real executable or not found).
- */
-function resolveWindowsCommand(command: string): string {
-  if (process.platform !== 'win32' || WINDOWS_SCRIPT_RE.test(command)) return command;
-  if (command.includes('\\') || command.includes('/')) return command; // explicit path
-
-  const pathext = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
-  const pathDirs = (process.env.PATH ?? '').split(';').filter(Boolean);
-
-  for (const dir of pathDirs) {
-    const base = join(dir, command);
-    for (const ext of pathext) {
-      const candidate = base + ext;
-      if (existsSync(candidate)) return candidate;
-    }
-  }
-  return command;
-}
-
-function quoteArg(a: string): string {
-  return /[\s"]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a;
-}
-
-function windowsScriptSpawn(
-  command: string,
-  args: string[],
-): { command: string; args: string[]; shell: boolean } {
-  return { command: [command, ...args].map(quoteArg).join(' '), args: [], shell: true };
+  const {
+    command: exe,
+    args: argv,
+    ...flags
+  } = planCommand(command, args, options.cwd, options.env);
+  return spawn(exe, argv, { ...spawnOpts, ...flags });
 }
 
 // ─── Sync spawn ───────────────────────────────────────────────────────
@@ -187,7 +127,8 @@ function shouldRouteRtk(command: string, args: string[], options: RunOptions): b
   const readOnly = command === 'git' ? RTK_GIT_SUBCOMMANDS.has(first) : RTK_READ_ONLY.has(command);
   if (!readOnly) return false;
   if (rtkAvailable === null) {
-    rtkAvailable = spawnSync('rtk', ['--version'], { windowsHide: true, timeout: 5_000 }).status === 0;
+    rtkAvailable =
+      spawnSync('rtk', ['--version'], { windowsHide: true, timeout: 5_000 }).status === 0;
   }
   return rtkAvailable;
 }
@@ -220,26 +161,13 @@ function runSyncDirect(
     maxBuffer: options.maxBuffer ?? 1024 * 1024,
   };
 
-  let cmd = command;
-  let cmdArgs = args;
-  if (isWindowsScript(command)) {
-    const w = windowsScriptSpawn(command, args);
-    cmd = w.command;
-    cmdArgs = w.args;
-    spawnOpts.shell = w.shell;
-  } else if (process.platform === 'win32') {
-    // Bare command may resolve to a .cmd/.bat shim via PATHEXT — route through shell
-    const resolved = resolveWindowsCommand(command);
-    if (resolved !== command && isWindowsScript(resolved)) {
-      const w = windowsScriptSpawn(resolved, args);
-      cmd = w.command;
-      cmdArgs = w.args;
-      spawnOpts.shell = w.shell;
-    }
-  }
-
   try {
-    const result = spawnSync(cmd, cmdArgs, spawnOpts);
+    const {
+      command: exe,
+      args: argv,
+      ...flags
+    } = planCommand(command, args, options.cwd, options.env);
+    const result = spawnSync(exe, argv, { ...spawnOpts, ...flags });
     return {
       stdout: (result.stdout ?? '') as string,
       stderr: (result.stderr ?? '') as string,

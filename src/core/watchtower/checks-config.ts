@@ -202,23 +202,16 @@ export async function checkToolConfigs() {
   if (!quiet) logger.info('  [Tool Configs] Checking...');
 
   const files = [
-    'CLAUDE.md',
     'AGENTS.md',
-    '.clinerules',
-    '.cursorrules',
+    ...['opencode', 'codex', 'minimax', 'vscode', 'antigravity'].map(
+      (t) => 'config/tool-' + t + '.json',
+    ),
     'SECURITY.md',
     '.nvmrc',
     '.node-version',
   ];
   for (const f of files) {
     addResult('tool-configs', f, fileExists(join(ROOT, f)) ? 'PASS' : 'WARN', '', 'manual');
-  }
-
-  const windsurfCfg = join(ROOT, '.windsurf/config.json');
-  if (fileExists(windsurfCfg)) {
-    payloadFileOk('tool-configs', '.windsurf/config.json', windsurfCfg, 'fix');
-  } else {
-    addResult('tool-configs', '.windsurf/config.json', 'WARN', 'Not found', 'manual');
   }
 }
 

@@ -90,7 +90,7 @@ function checkJson(root: string, id: string, relativePath: string, action: strin
 }
 
 function checkToolProfiles(root: string): DoctorCheck {
-  const tools = ['opencode', 'codex', 'zcode', 'minimax', 'vscode', 'antigravity'];
+  const tools = ['opencode', 'codex', 'minimax', 'vscode', 'antigravity'];
   const missing = tools.filter((tool) => !existsSync(join(root, 'config', `tool-${tool}.json`)));
   return missing.length === 0
     ? {

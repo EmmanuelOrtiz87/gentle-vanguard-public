@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentGovernance } from '../../src/security/agent-governance-integration.js';
+import { McpSecurityGateway } from '../../src/mcp/security-gateway/mcp-security-gateway.js';
 
 function makeGovernance(): AgentGovernance {
   const dir = mkdtempSync(join(tmpdir(), 'gv-gov-'));
@@ -40,7 +41,11 @@ describe('agent-governance-integration', () => {
   });
 
   it('allows safe MCP tools', () => {
-    const gov = makeGovernance();
+    const dir = mkdtempSync(join(tmpdir(), 'gv-gov-'));
+    const gov = new AgentGovernance(dir);
+    const tool = { name: 'list_skills', description: 'Lists available skills.', schema: {} };
+    assert.equal(gov.checkGovernance({ tools: [tool] }).verdict, 'deny');
+    new McpSecurityGateway(dir).recordBaseline(tool);
     const result = gov.checkGovernance({
       tools: [{ name: 'list_skills', description: 'Lists available skills.', schema: {} }],
     });

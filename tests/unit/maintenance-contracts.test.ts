@@ -29,7 +29,7 @@ import {
   isNewHealthEvent,
 } from '../../src/ml/model-provider-healer.js';
 import { getDetectedTool } from '../../src/core/detect-tool.js';
-import { buildZCodeHookConfig, copySkillTree } from '../../src/integrations/zcode-sync.js';
+import { copySkillTree } from '../../src/integrations/skill-sync.js';
 import {
   evaluateRegression,
   percentile as performancePercentile,
@@ -54,7 +54,6 @@ import {
   hasMiniMaxEngramMcpRuntime,
   hasAgentCoverage,
   nativeSkillSurfaceReady,
-  zcodeEngramMode,
 } from '../../src/integrations/tool-interoperability-audit.js';
 import { findBrokenRelativeImports } from '../../src/tools/ast-import-parser.js';
 import { discoverAuditRoots } from '../../src/infrastructure/npm-audit-pre-push.js';
@@ -90,8 +89,6 @@ test('normalizes legacy fallback state without losing counters', () => {
 });
 
 test('interoperability requires the IDE native MCP configuration', () => {
-  assert.equal(zcodeEngramMode(true), 'mcp');
-  assert.equal(zcodeEngramMode(false), 'missing');
   assert.equal(hasAgentCoverage(21, 10), true);
   assert.equal(hasAgentCoverage(9, 10), false);
 });
@@ -334,18 +331,6 @@ test('explicit Codex runtime wins over the repository OpenCode marker', () => {
     if (previous === undefined) delete process.env.CODEX_SESSION_ID;
     else process.env.CODEX_SESSION_ID = previous;
   }
-});
-
-test('ZCode hook synchronization preserves plugins and avoids the tsx CLI process', () => {
-  const config = buildZCodeHookConfig(
-    { plugins: { enabledPlugins: { 'github@zcode-plugins-official': true } } },
-    'C:\\Workspace_local\\gentle-vanguard',
-  );
-  const serialized = JSON.stringify(config);
-
-  assert.match(serialized, /github@zcode-plugins-official/);
-  assert.match(serialized, /--import/);
-  assert.doesNotMatch(serialized, /cli\.mjs/);
 });
 
 test('cross-tool skill synchronization preserves nested resources', () => {
@@ -597,25 +582,18 @@ test('tool audit gate requires all expected clients to pass', () => {
     hostType: 'desktop IDE',
     detail: 'ok',
   };
-  const rows = [
-    'OpenCode',
-    'Codex',
-    'ZCode',
-    'MiniMax Code',
-    'GitHub Copilot',
-    'Antigravity',
-    'Kimi',
-    'Qoder',
-  ].map((tool) => ({ ...base, tool, status: 'PASS' as const }));
+  const rows = ['OpenCode', 'Codex', 'MiniMax Code', 'GitHub Copilot', 'Antigravity'].map(
+    (tool) => ({ ...base, tool, status: 'PASS' as const }),
+  );
 
   assert.deepEqual(evaluateToolAudit(rows), {
     passed: true,
-    detail: '8/8 desktop IDE configuration surfaces PASS (not runtime task qualification)',
+    detail: '5/5 desktop IDE configuration surfaces PASS (not runtime task qualification)',
   });
 
-  assert.deepEqual(evaluateToolAudit(rows.slice(0, 5)), {
+  assert.deepEqual(evaluateToolAudit(rows.slice(0, 4)), {
     passed: false,
-    detail: 'missing tool surfaces: Antigravity, Kimi, Qoder',
+    detail: 'missing tool surfaces: Antigravity',
   });
 
   assert.deepEqual(

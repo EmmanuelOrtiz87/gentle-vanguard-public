@@ -24,9 +24,9 @@ test('collectDeclaredServers: lee mcpServers, mcp.servers y aplica shimWaiver', 
     join(root, '.mcp.json'),
     JSON.stringify({ mcpServers: { codegraph: { command: 'codegraph' } } }),
   );
-  mkdirSync(join(root, '.zcode'), { recursive: true });
+  mkdirSync(join(root, '.opencode'), { recursive: true });
   writeFileSync(
-    join(root, '.zcode', 'config.json'),
+    join(root, '.opencode', 'mcp.json'),
     JSON.stringify({ mcp: { servers: { stack: { command: 'node' } } } }),
   );
   writeFileSync(

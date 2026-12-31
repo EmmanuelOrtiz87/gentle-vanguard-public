@@ -311,13 +311,6 @@ const CHECKS: GateCheck[] = [
     description: 'Nomenclatura portable sin drift respecto del glosario del sitio',
   },
   {
-    name: 'claude-surface',
-    command: 'node',
-    args: ['--import', 'tsx', 'src/tools/claude-surface-sync.ts', '--check'],
-    timeoutMs: 60_000,
-    description: 'Superficie .claude (Claude Code): sin rutas muertas, sin junctions rotos',
-  },
-  {
     name: 'gates-selftest',
     // UNA sola fuente de verdad: el script npm `gates:selftest`.
     // Antes el composite mantenia su propia lista de archivos y ya habia
@@ -456,7 +449,7 @@ const CHECKS: GateCheck[] = [
     args: ['run', 'quality:universal'],
     timeoutMs: 180_000,
     description:
-      'Calidad universal (6 s). Espejo local del job universal-quality del CI: con Actions caido, este check no se ejecutaba en absoluto',
+      'Calidad universal. Se ejecuta antes del bloque paralelo para evitar competir con la suite unitaria.',
   },
   {
     name: 'runtime-retention',
@@ -615,7 +608,7 @@ export function checksSignature(checks: GateCheck[]): string {
 // correr los checks y aparecen modificados después. Los checks del gate son
 // todos de solo-lectura sobre el árbol fuente, así que cualquier cambio nuevo
 // proviene de un agente concurrente (otra sesión/editor) — se reporta con la
-// hora para poder correlacionar contra token-ingest (zcode/codex/minimax).
+// hora para poder correlacionar contra token-ingest (codex/minimax).
 // Bloqueante: los checks dejan de acreditar el árbol actual si este cambia.
 
 export function treeFence(
@@ -652,7 +645,7 @@ function printFence(mutations: string[]): void {
   for (const m of mutations.slice(0, 10)) console.log(`   ${m}`);
   console.log(
     `   Los checks del gate no editan código fuente — un agente concurrente` +
-      ` (otra sesión zcode/codex/minimax) está editando el repo AHORA.` +
+      ` (otra sesión codex/minimax) está editando el repo AHORA.` +
       ` Correlacionar con: node -e (token-ingest timestamps) o witr process.`,
   );
 }
@@ -859,14 +852,22 @@ export function runOne(
   });
 }
 
-/** Bounded concurrency pool — parallel but avoids CPU thrashing. */
-async function runChecks(checks: GateCheck[], concurrency = 4): Promise<CheckResult[]> {
+/** Keep the original report order and timeouts, even when the isolated check fails. */
+export async function runChecks(
+  checks: GateCheck[],
+  execute: typeof runOne = runOne,
+): Promise<CheckResult[]> {
   const results: CheckResult[] = new Array(checks.length);
+  const pending: number[] = [];
+  for (const [i, check] of checks.entries()) {
+    if (check.name === 'universal-quality') results[i] = await execute(check);
+    else pending.push(i);
+  }
   let index = 0;
-  const workers = Array.from({ length: Math.min(concurrency, checks.length) }, async () => {
-    while (index < checks.length) {
-      const i = index++;
-      results[i] = await runOne(checks[i]);
+  const workers = Array.from({ length: Math.min(4, pending.length) }, async () => {
+    while (index < pending.length) {
+      const i = pending[index++];
+      results[i] = await execute(checks[i]);
     }
   });
   await Promise.all(workers);

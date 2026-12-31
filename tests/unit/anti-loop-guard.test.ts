@@ -13,6 +13,8 @@ import assert from 'node:assert';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+// Load the delegator before switching cwd. Module initialization must not own a test directory.
+import { delegateWithAntiLoop } from '../../src/orchestration/agent-delegator.ts';
 import {
   registerAttempt,
   detectLoop,
@@ -188,7 +190,6 @@ test('delegateWithAntiLoop: blocks delegation when task is in a change_strategy 
       registerAttempt(goal, strategy, 'failed');
     }
     // Now delegateWithAntiLoop should block BEFORE calling delegate().
-    const { delegateWithAntiLoop } = await import('../../src/orchestration/agent-delegator.ts');
     const result = await delegateWithAntiLoop({ agent: 'sdd-apply', task: goal });
     assert.strictEqual(result.success, false);
     assert.match(result.error || '', /ANTI-LOOP.*Change strategy/i);
@@ -202,7 +203,6 @@ test('delegateWithAntiLoop: escalates when task is in an escalate loop', async (
     for (let i = 0; i < ESCALATE_AFTER; i++) {
       registerAttempt(goal, strategy, 'failed');
     }
-    const { delegateWithAntiLoop } = await import('../../src/orchestration/agent-delegator.ts');
     const result = await delegateWithAntiLoop({ agent: 'sdd-apply', task: goal });
     assert.strictEqual(result.success, false);
     assert.match(result.error || '', /ANTI-LOOP.*Escalating/i);
@@ -216,7 +216,6 @@ test('delegateWithAntiLoop: un health probe no consume ni consulta el anti-loop'
     for (let i = 0; i < ESCALATE_AFTER; i++) {
       registerAttempt(goal, strategy, 'failed');
     }
-    const { delegateWithAntiLoop } = await import('../../src/orchestration/agent-delegator.ts');
     // Aun en loop, un probe debe intentar la delegación real (el agente inexistente
     // falla, pero NO con el veredicto de anti-loop).
     const result = await delegateWithAntiLoop({

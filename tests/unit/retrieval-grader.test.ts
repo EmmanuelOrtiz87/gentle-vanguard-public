@@ -57,3 +57,19 @@ describe('Retrieval Grader (CRAG)', () => {
     assert.ok(result.chunks[0].score <= 1);
   });
 });
+
+import { gradeRetrievedChunks, filterRelevantChunks } from '../../src/retrieval/rag-retrieval.js';
+it('caps isolated repeated terms without changing a custom threshold', () => {
+  const result = gradeRetrievedChunks('sesión sesión carga segura', ['sesión sesión sesión']);
+  assert.equal(result.chunks[0].score, 1 / 3);
+  assert.equal(result.correctiveAction, 'keyword-fallback');
+  assert.deepEqual(filterRelevantChunks(result), []);
+  assert.equal(
+    gradeRetrievedChunks('alpha beta gamma', ['alpha beta'], { threshold: 0.7 }).relevantCount,
+    0,
+  );
+  assert.equal(
+    gradeRetrievedChunks('alpha beta gamma', ['alpha beta'], { threshold: 0.6 }).relevantCount,
+    1,
+  );
+});

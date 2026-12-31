@@ -30,8 +30,9 @@ test('MigrationRunner applies migrations atomically', () => {
   db.close();
 });
 
-test('pruneAll vacuums after its transaction completes', () => {
-  const db = new Database(':memory:');
+test('pruneAll completes its transaction without automatic compaction', () => {
+  const statements: string[] = [];
+  const db = new Database(':memory:', { verbose: (sql) => statements.push(String(sql)) });
   new MigrationRunner(db).runMigrations();
   db.prepare('INSERT INTO metric_snapshots (timestamp) VALUES (?)').run('2000-01-01');
   for (let index = 0; index < 499; index += 1) {
@@ -40,6 +41,8 @@ test('pruneAll vacuums after its transaction completes', () => {
 
   const result = new HousekeepingRepo(db).pruneAll();
 
+  assert.equal(db.inTransaction, false);
+  assert.ok(!statements.some((sql) => /^\s*VACUUM\b/i.test(sql)));
   assert.deepEqual(result, { events: 0, cache: 0, tokenUsage: 0, skillUsage: 0 });
   const row = db.prepare('SELECT COUNT(*) as count FROM metric_snapshots').get() as {
     count: number;

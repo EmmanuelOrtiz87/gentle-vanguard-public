@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { join, resolve, dirname } from 'path';
+import { dirname } from 'path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { containedPath } from '../core/contained-path.js';
 import { fileURLToPath } from 'url';
 import { runSync } from '../core/run-command.js';
 
@@ -25,176 +27,94 @@ interface HealthResult {
   Reason?: string;
 }
 
-function parseArgs(): { server: string; retry: boolean } {
-  const args = process.argv.slice(2);
-  let server = '';
-  let retry = false;
-
-  for (let i = 0; i < args.length; i++) {
-    switch (args[i]) {
-      case '--server':
-        server = args[++i] || '';
-        break;
-      case '--retry':
-        retry = true;
-        break;
-      case '-Server':
-        server = args[++i] || '';
-        break;
-      case '-Retry':
-        retry = true;
-        break;
-    }
-  }
-
-  if (!server) {
-    console.error('Usage: gateguard-mcp.ts --server <name> [--retry]');
-    process.exit(1);
-  }
-
-  return { server, retry };
+function probeCodegraph(): number | null {
+  const result = runSync('codegraph', ['status'], { stdio: 'pipe', timeout: 10000 });
+  return result.error || result.signal ? null : result.status;
 }
 
-function getStateFilePath(): string {
-  return join(__dirname, '.gateguard-state.json');
-}
-
-function getState(): GateGuardState {
-  const stateFile = getStateFilePath();
-  if (existsSync(stateFile)) {
-    try {
-      const raw = readFileSync(stateFile, 'utf-8');
-      return JSON.parse(raw) as GateGuardState;
-    } catch {
-      return {};
-    }
-  }
-  return {};
-}
-
-function saveState(state: GateGuardState): void {
-  writeFileSync(getStateFilePath(), JSON.stringify(state, null, 2), 'utf-8');
-}
-
-function getProjectRoot(): string {
-  return resolve(__dirname, '..', '..');
-}
-
-function sleep(ms: number): void {
-  const target = Date.now() + ms;
-  while (Date.now() < target) {
-    /* busy-wait */
+/** Health checks must validate the receipt, even for a successful CLI exit. */
+export function healthyCodegraph(output: string): boolean {
+  try {
+    const data = JSON.parse(output);
+    return data?.Server === 'codegraph' && data.Status === 'healthy';
+  } catch {
+    return false;
   }
 }
 
-function main(): void {
-  const { server, retry } = parseArgs();
-  const state = getState();
-  let serverState: ServerState = state[server];
-
-  if (!serverState) {
-    serverState = { ConsecutiveFailures: 0, LastFailure: null };
-    state[server] = serverState;
-  }
-
-  if (serverState.ConsecutiveFailures >= 3) {
-    const result: HealthResult = {
+export async function checkCodegraph(
+  server: string,
+  retry: boolean,
+  probe: () => number | null = probeCodegraph,
+  root = __dirname,
+): Promise<HealthResult> {
+  if (server !== 'codegraph')
+    throw new Error('GateGuard solo admite codegraph. Usá mcp:probe para otros servidores.');
+  const stateFile = () => containedPath(root, '.gateguard-state.json', 'file');
+  const state: GateGuardState = existsSync(stateFile())
+    ? JSON.parse(readFileSync(stateFile(), 'utf8'))
+    : {};
+  if (!state || typeof state !== 'object' || Array.isArray(state))
+    throw new Error('Estado de GateGuard inválido');
+  const previous = state.codegraph ?? { ConsecutiveFailures: 0, LastFailure: null };
+  if (!Number.isSafeInteger(previous.ConsecutiveFailures) || previous.ConsecutiveFailures < 0)
+    throw new Error('Contador de GateGuard inválido');
+  if (previous.ConsecutiveFailures >= 3) {
+    return {
       Server: server,
       Status: 'unhealthy',
       LatencyMs: 0,
-      LastFailure: serverState.LastFailure,
-      Reason: `Marked unhealthy after ${serverState.ConsecutiveFailures} consecutive failures`,
+      LastFailure: previous.LastFailure,
+      Reason: 'Marked unhealthy after 3 consecutive failures',
     };
-    console.log(JSON.stringify(result));
-    process.exit(0);
   }
-
   const start = Date.now();
-  let healthy = false;
-  let failureReason: string | null = null;
-  let latency = 0;
-
-  try {
-    if (server === 'codegraph') {
-      const proc = runSync('codegraph', ['status'], { stdio: 'pipe' });
-      if (proc.status === 0) {
-        healthy = true;
-      } else {
-        throw new Error(`codegraph status returned exit code ${proc.status}`);
-      }
-    } else {
-      const serverDir = join(getProjectRoot(), 'scripts', 'mcp');
-      const serverJs = join(serverDir, `${server}-server.js`);
-      if (existsSync(serverJs)) {
-        const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
-        const proc = runSync('node', [serverJs], { input, stdio: 'pipe' });
-        if (proc.status === 0 || proc.status === null) {
-          healthy = true;
-        } else {
-          throw new Error(`Server process exited with code ${proc.status}`);
-        }
-      } else {
-        healthy = true;
-      }
-    }
-    latency = Date.now() - start;
-  } catch (e) {
-    latency = Date.now() - start;
-    failureReason = e instanceof Error ? e.message : String(e);
-
-    if (retry && serverState.ConsecutiveFailures === 0) {
-      sleep(500);
-      try {
-        const retryStart = Date.now();
-        if (server === 'codegraph') {
-          const proc = runSync('codegraph', ['status'], { stdio: 'pipe' });
-          if (proc.status === 0) healthy = true;
-        } else {
-          const serverJs = join(getProjectRoot(), 'scripts', 'mcp', `${server}-server.js`);
-          if (existsSync(serverJs)) {
-            const input = JSON.stringify({
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'tools/list',
-              params: {},
-            });
-            runSync('node', [serverJs], { input, stdio: 'pipe' });
-            healthy = true;
-          }
-        }
-        latency = Date.now() - retryStart;
-        failureReason = null;
-      } catch (retryErr) {
-        failureReason = `Retry failed: ${retryErr instanceof Error ? retryErr.message : String(retryErr)}`;
-      }
+  let reason: string | null = null;
+  const attempts = retry && previous.ConsecutiveFailures === 0 ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt) await delay(500);
+    try {
+      const status = probe();
+      reason = status === 0 ? null : `codegraph status returned exit code ${status}`;
+      if (reason === null) break;
+    } catch {
+      reason = 'No se pudo ejecutar codegraph status';
     }
   }
-
-  if (healthy) {
-    serverState.ConsecutiveFailures = 0;
-    serverState.LastFailure = null;
-  } else {
-    serverState.ConsecutiveFailures++;
-    serverState.LastFailure = { Timestamp: new Date().toISOString(), Reason: failureReason! };
-  }
-
-  state[server] = serverState;
-  saveState(state);
-
-  const result: HealthResult = {
-    Server: server,
-    Status: healthy ? 'healthy' : 'unhealthy',
-    LatencyMs: latency,
-    LastFailure: serverState.LastFailure,
+  const failure = reason === null ? null : { Timestamp: new Date().toISOString(), Reason: reason };
+  state.codegraph = {
+    ConsecutiveFailures: failure ? previous.ConsecutiveFailures + 1 : 0,
+    LastFailure: failure,
   };
-
-  console.log(JSON.stringify(result));
+  writeFileSync(stateFile(), JSON.stringify(state, null, 2), 'utf8');
+  return {
+    Server: server,
+    Status: failure ? 'unhealthy' : 'healthy',
+    LatencyMs: Date.now() - start,
+    LastFailure: failure,
+  };
 }
 
-if (
-  process.argv[1] &&
-  (process.argv[1] === fileURLToPath(import.meta.url) ||
-    process.argv[1].endsWith('gateguard-mcp.ts'))
-) {
-  main();
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const flags = args.filter((a) => a === '--retry' || a === '-Retry');
+  const positional = args.filter((a) => a !== '--retry' && a !== '-Retry');
+  if (
+    flags.length > 1 ||
+    positional.length !== 2 ||
+    !['--server', '-Server'].includes(positional[0])
+  )
+    throw new Error('Uso: gateguard-mcp.ts --server codegraph [--retry]');
+  const result = await checkCodegraph(positional[1], flags.length === 1);
+  console.log(JSON.stringify(result));
+  if (result.Status !== 'healthy') process.exitCode = 1;
+}
+
+if (process.argv[1] === __filename) {
+  void main().catch(() => {
+    console.error(
+      'GateGuard requiere --server codegraph y estado local válido. Para otros servidores usá mcp:probe.',
+    );
+    process.exitCode = 2;
+  });
 }

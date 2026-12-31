@@ -30,7 +30,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { createWebCrawler } from './web-crawler.js';
-import { gradeRetrieval } from '../retrieval/retrieval-grader.js';
+import { gradeRetrieval, RETRIEVAL_VERSION } from '../retrieval/retrieval-grader.js';
 import { cached } from '../resilience/response-cache/cached.js';
 
 const ROOT = resolve(process.cwd());
@@ -101,7 +101,14 @@ async function main(): Promise<void> {
   // 0-5. Response cache: identical (query, limit, threshold, deep, deepLimit)
   // combos re-run across sessions; the search+grade pipeline is deterministic
   // and network-bound, so a 24h exact-key cache skips both fetches and grading.
-  const cacheInput = JSON.stringify({ query, limit, threshold, deep, deepLimit });
+  const cacheInput = JSON.stringify({
+    query,
+    limit,
+    threshold,
+    deep,
+    deepLimit,
+    grader: RETRIEVAL_VERSION,
+  });
   const { value: output, cache: cacheState } = await cached<SelectOutput>(
     { context: 'web-research-select', input: cacheInput },
     async (): Promise<SelectOutput> => {

@@ -20,6 +20,8 @@ import {
 import { dispatchAlert } from '../monitor/alert-dispatcher.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
+import { text } from 'node:stream/consumers';
+import { parseArgs as parseCliArgs } from 'node:util';
 import { writeFileSync } from 'fs';
 import { compressStructural, estimateTokens } from '../compression/structural-compression.js';
 import { DatabaseManager, DEFAULT_TENANT_ID } from '../database/nexus/manager.js';
@@ -46,6 +48,8 @@ interface DelegationRequest {
   agent: string;
   task: string;
   context?: string;
+  /** GGA context is piped to the deterministic child, never passed on the OS command line. */
+  pipeContext?: boolean;
   model?: string;
   codexEffort?: string;
   /** M6: quality-tier override from domainTiering. Falls back to config default. */
@@ -551,13 +555,13 @@ function loadAgents(): Record<string, AgentConfig> {
 }
 
 /**
- * GB-20261120 — ADR-0027 + HUMAN-IN-THE-LOW cableados en la ruta real.
+ * GB-20261120 — ADR-0027 + HUMAN-IN-THE-LOOP cableados en la ruta real.
  * Evalúa la delegación contra el motor de política fail-closed
  * (config/policies/gv-core-tool-safety.yaml, regla allow-agent-delegation como
  * base). Devuelve null si la política permite; un mensaje de bloqueo honesto
  * (deny o require_approval con aprobadores) si no. Motor inyectable para tests.
- * Comportamiento declarado del motor: sin políticas cargadas → allow (compat);
- * error de infraestructura del motor → deny (fail-closed).
+ * Una política ausente, inválida o incompleta invalida todo el conjunto.
+ * Cualquier fallo de carga o evaluación bloquea la delegación (ADR-0027).
  */
 let delegationPolicyEngine: PolicyEngine | undefined;
 export function setDelegationPolicyEngine(engine: PolicyEngine | undefined): void {
@@ -962,26 +966,42 @@ async function runNativeAgent(
 
     const args = ['--task', taskCompressed?.text ?? boundedTask, '--model', model];
 
-    if (boundedContext) {
+    if (boundedContext && !request.pipeContext) {
       args.push('--context', contextCompressed?.text ?? boundedContext);
     }
 
-    const child = runNpxTsx(scriptPath, args, {
-      env: {
-        // Propagate model to subprocess
-        AGENT_MODEL: model,
-        ...(editorial &&
-        request.codexEffort &&
-        model === request.model &&
-        !process.env.ORCHESTRATOR_REASONING_EFFORT
-          ? { ORCHESTRATOR_REASONING_EFFORT: request.codexEffort }
-          : {}),
-        AGENT_TEMPERATURE: String(effectiveTemperature),
-        // Track that this is a delegator spawn for fallback purposes
-        DELEGATOR_SPAWN: 'true',
-        ORIGINAL_AGENT_MODEL: config.model,
+    // Static preload adapts legacy helpers that parse process.argv. The context
+    // stays in the pipe and child memory, never in loader source or environment.
+    const pipeContext = request.pipeContext && boundedContext;
+    const preload =
+      "import {text} from 'node:stream/consumers'; process.argv.push('--context',await text(process.stdin));";
+    const child = runNpxTsx(
+      pipeContext ? '--import' : scriptPath,
+      pipeContext
+        ? ['data:text/javascript,' + encodeURIComponent(preload), scriptPath, ...args]
+        : args,
+      {
+        env: {
+          // Propagate model to subprocess
+          AGENT_MODEL: model,
+          ...(editorial &&
+          request.codexEffort &&
+          model === request.model &&
+          !process.env.ORCHESTRATOR_REASONING_EFFORT
+            ? { ORCHESTRATOR_REASONING_EFFORT: request.codexEffort }
+            : {}),
+          AGENT_TEMPERATURE: String(effectiveTemperature),
+          // Track that this is a delegator spawn for fallback purposes
+          DELEGATOR_SPAWN: 'true',
+          ORIGINAL_AGENT_MODEL: config.model,
+        },
       },
-    });
+    );
+    if (pipeContext) {
+      // Early process exit may close the pipe before write completes.
+      child.stdin?.on('error', () => child.kill());
+      child.stdin?.end(contextCompressed?.text ?? boundedContext);
+    }
 
     // ── Timeout de delegación (antes sin límite: un subagente colgado
     // retenía el slot MAX_ACTIVE_DELEGATIONS indefinidamente). Al vencer:
@@ -1167,9 +1187,32 @@ main().catch(console.error);
   console.log(`✓ Generated agent template: ${outputPath}`);
 }
 
-/**
- * CLI interface
- */
+// Only these native helpers consume --context locally. The existing programmatic
+// editorial path has its own provider policy and is unaffected by the CLI.
+const localContextAgents = new Set([
+  'sdd-explore',
+  'sdd-design',
+  'sdd-apply',
+  'sdd-verify',
+  'doc-agent',
+  'ops-agent',
+  'gov-agent',
+  'session-agent',
+  'self-diag-agent',
+  'premortem-agent',
+  'maintenance-agent',
+  'mkt-agent',
+  'sales-agent',
+  'finance-agent',
+  'hr-agent',
+  'legal-agent',
+  'bus-tele-agent',
+  'gitflow-agent',
+  'knowledge-agent',
+  'sia-agent',
+]);
+
+/** CLI interface */
 function main(): void {
   const args = process.argv.slice(2);
   const command = args[0];
@@ -1189,25 +1232,45 @@ function main(): void {
       break;
 
     case '--agent':
-      const agentName = args[1];
-      const taskIndex = args.indexOf('--task');
-      const task = taskIndex > -1 ? args[taskIndex + 1] : '';
-
-      if (!agentName || !task) {
-        console.error('Usage: --agent <name> --task "description"');
-        process.exit(1);
-      }
-
       void (async () => {
+        const { values } = parseCliArgs({
+          args,
+          options: {
+            agent: { type: 'string' },
+            task: { type: 'string' },
+            model: { type: 'string' },
+            temperature: { type: 'string' },
+            context: { type: 'string' },
+            'context-stdin': { type: 'boolean' },
+            'gga-id': { type: 'string' },
+          },
+        });
+        const { agent, task, model: requestedModel, 'gga-id': requestId } = values;
+        if (!agent || !task || (values['context-stdin'] && values.context !== undefined)) {
+          throw new Error('Usage: --agent <name> --task "description" [--context-stdin]');
+        }
+        const context = values['context-stdin'] ? await text(process.stdin) : values.context;
+        // CLI context was previously dropped. Do not turn it into a new path
+        // for sending private material to external providers or unknown helpers.
+        if (context && !localContextAgents.has(agent)) {
+          throw new Error('CLI context is restricted to deterministic local helpers');
+        }
         // Use delegateWithGuardrail so CLI failures are classified, recorded as
         // incidents, and surfaced with corrective guidance (not blind retry).
-        const result = await delegateWithGuardrail({ agent: agentName, task });
+        // Keep the existing environment, budget and editorial selection rules.
+        const result = await delegateWithGuardrail({ agent, task, context, pipeContext: true });
         console.log('\n=== Delegation Result ===\n');
-        console.log(JSON.stringify(result, null, 2));
+        const receipt = requestId
+          ? { ...result, requestId, agent, requestedModel, contextChars: context?.length ?? 0 }
+          : result;
+        console.log(JSON.stringify(receipt, null, 2));
         // Exit code must mirror the declared result: consumers that only look
         // at the process status were seeing 0 for template/plan helpers.
         if (!result.success) process.exitCode = 1;
-      })();
+      })().catch((error: unknown) => {
+        console.error(error instanceof Error ? error.message : 'Delegation failed');
+        process.exitCode = 1;
+      });
       break;
 
     case '--generate':

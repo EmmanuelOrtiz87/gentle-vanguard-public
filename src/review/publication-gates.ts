@@ -14,7 +14,7 @@
  *   - TOCTOU check: compara hash actual con hash al momento de aprobación
  *
  * Flags:
- *   --check <target>    Check if publication gate is open for target
+ *   --check <target>    Exit 0 only for a verified open gate on an existing target
  *   --approve <target>  Approve publication for target
  *   --revoke <target>   Revoke approval for target
  *   --list              List all active approvals
@@ -238,8 +238,12 @@ export function checkGate(target: string): GateCheck {
   }
 
   const latest = activeApprovals[0];
-  const isExpired = new Date(latest.expiresAt) < now;
-  const isStale = config.requireHashMatch && latest.hash !== currentHash;
+  const issued = Date.parse(latest.approvedAt);
+  const expires = Date.parse(latest.expiresAt);
+  const isExpired = !(issued <= now.getTime() && now.getTime() < expires);
+  // Missing or unreadable targets produce markers, never evidence of matching content.
+  const unavailable = currentHash === 'NOT_FOUND' || currentHash === 'ERROR';
+  const isStale = unavailable || (config.requireHashMatch && latest.hash !== currentHash);
 
   let status: GateStatus;
   if (isExpired) {
@@ -257,8 +261,10 @@ export function checkGate(target: string): GateCheck {
   }
 
   const details: string[] = [];
-  if (isExpired) details.push(`Approval expired at ${latest.expiresAt}`);
-  if (isStale)
+  if (isExpired)
+    details.push(`Approval outside its validity period (expires: ${latest.expiresAt})`);
+  if (unavailable) details.push(`Cannot verify target: ${currentHash}`);
+  else if (isStale)
     details.push(`Target content changed since approval (hash: ${latest.hash} → ${currentHash})`);
   if (!isExpired && !isStale) details.push('Gate is open — approval is valid');
 
@@ -366,7 +372,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
   if (dryRun) {
     console.log(`[DRY-RUN] Would run action=${action} target=${target}`);
-    process.exit(0);
+    process.exit(action === 'check' ? 1 : 0);
   }
 
   switch (action) {
@@ -391,6 +397,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       );
       console.log(`Expires: ${result.expiresAt ?? 'N/A'}`);
       console.log(`Approved: ${result.approvedAt ?? 'N/A'}`);
+      if (result.status !== 'open') process.exitCode = 1;
       break;
     }
     case 'approve': {

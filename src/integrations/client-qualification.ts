@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { runSync, runNpxTsxSync } from '../core/run-command.js';
+import { assessBinding } from '../knowledge/codex-binding.js';
 import { auditTools } from './tool-interoperability-audit.js';
 import {
   freshProbe,
@@ -17,7 +18,7 @@ import {
 import Database from 'better-sqlite3';
 import { EventRepo } from '../database/nexus/repositories/EventRepo.js';
 import { writeSessionConfig } from '../tools/opencode-session-scope.js';
-import { probeQoderRead } from './qoder-readonly-probe.js';
+import { activeId, activeClients, verifySurfaces } from './active-qualification.js';
 import { probeLocalClient } from './local-client-probe.js';
 import { passiveClientEvidence } from './passive-client-evidence.js';
 
@@ -134,16 +135,7 @@ export function surfaceQualification(status: string) {
       'Installation/configuration only; host model and tools need separate observed operations',
   };
 }
-export function assessBinding(status: number | null, stdout: string): boolean {
-  try {
-    const parsed = JSON.parse(stdout);
-    return (
-      status === 0 && typeof parsed.session_id === 'string' && parsed.session_id.trim().length > 0
-    );
-  } catch {
-    return false;
-  }
-}
+export { assessBinding };
 /** Chat connectivity is independent of SDD delegation and tool qualification. */
 export function assessChatProbe(status: number | null, stdout: string) {
   const scope = 'Explicit executable/model chat only; excludes SDD and tools';
@@ -258,6 +250,7 @@ export function assessModelProbe(
 }
 
 async function main(): Promise<void> {
+  const labId = activeId(process.argv.slice(2));
   const root = process.cwd();
   const dir = join(root, '.runtime/client-qualification');
   mkdirSync(dir, { recursive: true });
@@ -307,7 +300,9 @@ async function main(): Promise<void> {
     tool: row.tool,
     configuration: row.status,
     ...surfaceQualification(row.status),
-    ...(probeLocal ? { local: probeLocalClient(row.tool) } : {}),
+    ...(probeLocal || (labId && activeClients.has(row.tool))
+      ? { local: probeLocalClient(row.tool) }
+      : {}),
   }));
   const hostArg = process.argv.indexOf('--host-session');
   const explicitHostId = hostArg < 0 ? undefined : process.argv[hostArg + 1];
@@ -322,7 +317,7 @@ async function main(): Promise<void> {
         timeout: 5000,
       })
     : null;
-  const identityConfirmed = binding ? assessBinding(binding.status, binding.stdout) : null;
+  const identityConfirmed = binding ? assessBinding(binding.status, binding.stdout, hostId) : null;
   // A cached v1 task fixture is not evidence about native v2 delegation.
   let probe: ProbeRecord['result'] | null = v2 ? null : (cached?.result ?? null);
   let probeRecordedAt = v2 ? null : (cached?.recordedAt ?? null);
@@ -422,12 +417,16 @@ async function main(): Promise<void> {
     ),
     attempts: memoryProbeAttempts,
   };
+  const active = labId ? await verifySurfaces(labId) : undefined;
   const report = {
+    ...(active ? { active } : {}),
     generatedAt: new Date().toISOString(),
     clients,
     ...(process.argv.includes('--observe') ? { passive: passiveClientEvidence(root) } : {}),
     codex: {
       ...bindingObservation(identityConfirmed),
+      identitySource: explicitHostId ? 'explicit' : hostId ? 'environment' : 'unavailable',
+      automaticBindingConfirmed: !explicitHostId && identityConfirmed === true,
       resolverExit: binding?.status ?? null,
     },
     opencodeVersion: version,
@@ -438,7 +437,6 @@ async function main(): Promise<void> {
       ? 'Native subagent history readback; v1 task fixture does not apply'
       : 'Selected CLI only; does not certify other IDE executables or provider routes',
     opencodeFixture: probe,
-    qoderRead: process.argv.includes('--probe-qoder') ? probeQoderRead() : null,
     probeRecordedAt,
     configFingerprint,
     memoryTransport,
@@ -477,11 +475,14 @@ async function main(): Promise<void> {
   }
   console.log(JSON.stringify({ ...report, report: path, telemetryRecorded }, null, 2));
   // An unqualified host must not become a green task gate.
-  process.exitCode = qualificationExit({
-    complete: report.qualificationComplete,
-    observe: process.argv.includes('--observe'),
-    collected: true,
-  });
+  process.exitCode =
+    active && !active.allLabChecksPassed
+      ? 1
+      : qualificationExit({
+          complete: report.qualificationComplete,
+          observe: process.argv.includes('--observe'),
+          collected: true,
+        });
 }
 if (
   ['client-qualification.ts', 'client-qualification.js'].includes(

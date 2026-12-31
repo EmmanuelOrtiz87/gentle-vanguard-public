@@ -18,7 +18,7 @@ function terminal(bindings: ChatBindings, sessionId: string) {
   return Object.fromEntries(params.env.map(({ name, value }) => [name, value]));
 }
 
-for (const host of ['minimax', 'kimi', 'antigravity', 'copilot', 'qoder', 'opencode'] as const) {
+for (const host of ['minimax', 'antigravity', 'copilot', 'opencode'] as const) {
   void test(host + ' vincula terminales ACP solo con la sesión confirmada', () => {
     const b = new ChatBindings(host);
     b.request({ id: 1, method: 'session/new' });
@@ -37,7 +37,7 @@ for (const host of ['minimax', 'kimi', 'antigravity', 'copilot', 'qoder', 'openc
 }
 
 void test('una respuesta fallida, repetida o sin solicitud no identifica un chat', async () => {
-  const b = new ChatBindings('kimi');
+  const b = new ChatBindings('antigravity');
   b.request({ id: 1, method: 'session/new' });
   b.response({ id: 1, error: { code: 401 } });
   b.response({ id: 1, result: { sessionId: 'a' } });
@@ -49,14 +49,14 @@ void test('una respuesta fallida, repetida o sin solicitud no identifica un chat
   }
   b.request({ id: 4, method: 'session/resume', params: { sessionId: 'ok' } });
   b.response({ id: 4, result: {} });
-  assert.equal(terminal(b, 'ok').KIMI_SESSION_ID, 'ok');
+  assert.equal(terminal(b, 'ok').ANTIGRAVITY_SESSION_ID, 'ok');
   await assert.rejects(b.selection('.', { sessionId: 'ok', model: '--watch-agent' }), /inválido/);
 });
 
 void test('las respuestas de app-server no se mezclan con ACP', async () => {
-  for (const host of ['codex', 'zcode'] as const) {
+  for (const host of ['codex'] as const) {
     const b = new ChatBindings(host);
-    b.request({ id: 1, method: host === 'codex' ? 'thread/start' : 'session/create' });
+    b.request({ id: 1, method: 'thread/start' });
     b.response({ id: 1, result: { sessionId: 'wrong' } });
     await assert.rejects(b.selection('.', { sessionId: 'wrong' }), /sin confirmar/);
   }

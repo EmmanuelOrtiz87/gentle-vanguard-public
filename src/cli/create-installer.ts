@@ -10,32 +10,37 @@
  *   - Version is read from package.json (single source of truth).
  *
  * Usage:
- *   npx tsx src/cli/create-installer.ts              # Full build
- *   npx tsx src/cli/create-installer.ts --dry-run    # Stage + generate NSI only
+ *   npm run gv:installer
+ *   npm run gv:installer -- --dry-run
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { runSync } from '../core/run-command.js';
+import { readJsonOrThrow } from '../core/json-io.js';
 import { inventory } from '../installer/remove-dependencies.js';
 import { renderPrivacyNotice } from '../installer/privacy-notice.js';
 import { stagePayload } from '../installer/payload.js';
 import { finalizeInstaller } from '../installer/finalize.js';
+import { findMakensis } from '../installer/nsis.js';
 
 const ROOT = resolve(process.cwd());
-const BUILD_DIR = join(ROOT, 'build');
-const STAGE_DIR = join(BUILD_DIR, 'installer-payload');
-const DIST_DIR = join(ROOT, 'dist');
-
 const args = process.argv.slice(2);
+const outputIndex = args.indexOf('--isolated');
+const dest = args[outputIndex + 1];
+if (outputIndex >= 0 && (!dest || dest.startsWith('-')))
+  throw Error('Expected --isolated <new directory>');
+const output = outputIndex < 0 ? ROOT : resolve(dest);
+if (outputIndex >= 0 && !output.startsWith(join(ROOT, '.runtime') + sep)) {
+  throw Error('Use a new directory under .runtime for --isolated');
+}
+if (outputIndex >= 0) mkdirSync(output);
+const BUILD_DIR = join(output, 'build');
+const STAGE_DIR = join(BUILD_DIR, 'installer-payload');
+const DIST_DIR = join(output, 'dist');
 const dryRun = args.includes('--dry-run') || args.includes('-DryRun');
 if (args.includes('--skip-encrypt') || args.includes('-SkipEncrypt')) {
   console.log('[WARN] --skip-encrypt is deprecated: the bootstrapper installer never encrypts.');
-}
-
-interface PkgJson {
-  version: string;
-  name: string;
 }
 
 function step(msg: string): void {
@@ -43,23 +48,6 @@ function step(msg: string): void {
 }
 function ok(msg: string): void {
   console.log(`  [OK] ${msg}`);
-}
-
-function findMakensis(): string | null {
-  const candidates = [
-    'makensis.exe',
-    'C:\\Program Files (x86)\\NSIS\\makensis.exe',
-    'C:\\Program Files\\NSIS\\makensis.exe',
-  ];
-  for (const candidate of candidates) {
-    try {
-      const probe = runSync(candidate, ['/VERSION'], { timeout: 10000 });
-      if (probe.status === 0) return candidate;
-    } catch {
-      // keep probing
-    }
-  }
-  return null;
 }
 
 interface SignOutcome {
@@ -173,6 +161,7 @@ Unicode true
 VIProductVersion "${version}.0"
 VIFileVersion "${version}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${product}"
+VIAddVersionKey /LANG=1033 "CompanyName" "${product}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${version}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${version}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${product} Setup"
@@ -331,7 +320,7 @@ SectionEnd
 }
 
 function main(): void {
-  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as PkgJson;
+  const pkg = readJsonOrThrow<{ version: string }>(join(ROOT, 'package.json'));
   const version = pkg.version;
   if (
     !/^\d+\.\d+\.\d+$/.test(version) ||
@@ -340,6 +329,8 @@ function main(): void {
   ) {
     throw new Error('Expected a Windows-compatible release version matching VERSION');
   }
+  const makensis = dryRun ? null : findMakensis();
+  if (!dryRun && !makensis) throw Error('NSIS 3+ is required to build the installer');
   mkdirSync(DIST_DIR, { recursive: true });
 
   console.log('');
@@ -371,23 +362,19 @@ function main(): void {
   generateNsi({ version, stageDir: STAGE_DIR, nsiPath });
   ok(`NSI generated: ${nsiPath}`);
 
-  if (dryRun) {
+  if (!makensis) {
     step('DRY RUN: skipping makensis');
     return;
   }
 
   // Phase 4: Compile
   step('Phase 4: Compiling installer');
-  const makensis = findMakensis();
-  if (!makensis) {
-    console.error(
-      '  [ERROR] makensis not found. Install NSIS 3+ from https://nsis.sourceforge.io/',
-    );
-    process.exit(1);
-  }
-  const build = runSync(makensis, [nsiPath], { timeout: 300000 });
+  const build = runSync(makensis, ['/V2', nsiPath], { timeout: 300000 });
   if (build.status !== 0) {
-    console.error('  [ERROR] NSIS build failed');
+    console.error(
+      '  [ERROR] NSIS build failed',
+      build.error?.message || build.stderr || build.stdout,
+    );
     process.exit(1);
   }
 

@@ -266,8 +266,12 @@ export class DeliveryStateMachine {
     return this.checkpoint;
   }
 
+  static canTransition(from: DeliveryState, to: DeliveryState): boolean {
+    return Object.hasOwn(TRANSITIONS, from) && TRANSITIONS[from].includes(to);
+  }
+
   canTransition(to: DeliveryState): boolean {
-    return TRANSITIONS[this.checkpoint.state]?.includes(to) ?? false;
+    return DeliveryStateMachine.canTransition(this.checkpoint.state, to);
   }
 
   transition(

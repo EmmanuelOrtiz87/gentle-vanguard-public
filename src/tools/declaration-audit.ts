@@ -43,6 +43,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readJsonOrNull } from '../core/json-io.js';
 
 export type ArtifactKind = 'derived' | 'runtime';
 
@@ -69,12 +70,12 @@ export interface GateDeclaration {
   id: string;
   /**
    * Dónde se ejecuta de verdad:
-   *  - `local`   → en lefthook o en el gate de pre-push (command obligatorio)
+   *  - `local`   → en lefthook, pre-push o session-autostart (command obligatorio)
    *  - `workflow`→ en un workflow de CI (workflow obligatorio)
    *  - `none`   → NO se ejecuta: el catálogo lo declara pero nadie lo corre
    */
   executor: 'local' | 'workflow' | 'none';
-  /** Token que debe aparecer en .lefthook.yml o en el gate de pre-push. */
+  /** Token del hook o composite. Para runtime, id exacto del paso de session-autostart. */
   command?: string;
   /** Archivo de workflow (si executor = workflow). */
   workflow?: string;
@@ -149,8 +150,6 @@ const DERIVED_ROOTS = [
   '.opencode',
   '.codex',
   '.github/skills',
-  '.qoder',
-  '.kimi-code',
   'graphify-out',
 ];
 
@@ -309,6 +308,25 @@ export function loadGateCatalogue(root = ROOT): CatalogueGate[] {
   } catch {
     return [];
   }
+}
+
+/** Los pasos de inicio se vinculan por id y comando, sin aceptar menciones en hooks. */
+function hasSessionStep(root: string, id: string, command?: string): boolean {
+  type Step = { id?: string; enabled?: boolean; script?: string; args?: string };
+  const config = readJsonOrNull<{ pipeline?: { steps?: Step[] } }>(
+    join(root, 'config', 'session-autostart.config.json'),
+  );
+  const steps = config?.pipeline?.steps;
+  if (!Array.isArray(steps)) return false;
+  const matches = steps.filter((step) => step?.id === id);
+  const step = matches[0];
+  if (matches.length !== 1 || step?.enabled !== true || typeof step.script !== 'string')
+    return false;
+  if (step.args !== undefined && typeof step.args !== 'string') return false;
+  return (
+    command === ['node --import tsx', step.script, step.args].filter(Boolean).join(' ') &&
+    statSync(join(root, step.script), { throwIfNoEntry: false })?.isFile() === true
+  );
 }
 
 /**
@@ -536,6 +554,22 @@ export function auditDeclarations(options: AuditOptions = {}): AuditReport {
           subject: check.id,
           message: 'gate aspiracional (enforced: false) sin nota: nadie sabe por qué no corre',
           fix: 'explicar en la nota por qué no se ejecuta y qué lo cubre',
+        });
+      }
+      continue;
+    }
+    if (check.stage === 'runtime') {
+      if (
+        declaration.executor !== 'local' ||
+        !declaration.command ||
+        !hasSessionStep(root, declaration.command, check.command)
+      ) {
+        findings.push({
+          rule: 'declaration/gate-not-executed',
+          severity: 'error',
+          subject: check.id,
+          message: 'no se acredita un único paso local habilitado con el id y comando declarados',
+          fix: 'comprobar id, enabled, script y args en config/session-autostart.config.json',
         });
       }
       continue;

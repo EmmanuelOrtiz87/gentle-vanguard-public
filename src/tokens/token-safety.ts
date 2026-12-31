@@ -14,16 +14,7 @@
  *   npm run token:safety -- --strict  # exit 1 si una superficie auditable está en WARN
  */
 
-import {
-  closeSync,
-  fstatSync,
-  existsSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  statSync,
-} from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -92,29 +83,6 @@ export function codexTokenSafetyProblems(scalars: Record<string, TomlScalar>): s
     problems.push('auto-compact >= 90% del contexto (no compacta a tiempo)');
   if (!(Number(scalars.project_doc_max_bytes) > 0)) problems.push('project_doc_max_bytes ausente');
   return problems;
-}
-
-function tomlSectionScalars(raw: string, section: string): Record<string, number | string> {
-  const out: Record<string, number | string> = {};
-  let current = '';
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      current = trimmed.slice(1, -1).trim();
-      continue;
-    }
-    if (current !== section) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    if (!/^[A-Za-z0-9_]+$/.test(key)) continue;
-    let value = trimmed.slice(eq + 1).trim();
-    const comment = value.indexOf('#');
-    if (comment >= 0) value = value.slice(0, comment).trim();
-    if (value !== '' && Number.isFinite(Number(value))) out[key] = Number(value);
-    else if (value.length >= 2) out[key] = value.slice(1, -1);
-  }
-  return out;
 }
 
 /** Claves de seguridad que deben coincidir entre el perfil del repo y el host. */
@@ -208,37 +176,6 @@ export function auditCodexTokenSafety(configPath: string): TokenSafetyReport {
   };
 }
 
-export function auditKimiTokenSafety(configPath: string): TokenSafetyReport {
-  const raw = readText(configPath);
-  if (raw === null) {
-    return {
-      tool: 'Kimi',
-      surface: 'server-managed',
-      status: 'INFO',
-      checks: [],
-      notes: [
-        'sin ~/.kimi-code/config.toml: aplican defaults del CLI; la app de escritorio compacta server-side',
-        'si se usa Kimi Code CLI, declarar [loop_control] reserved_context_size para compactar antes del límite',
-      ],
-    };
-  }
-  const loop = tomlSectionScalars(raw, 'loop_control');
-  const reserved = Number(loop.reserved_context_size);
-  const checks: string[] = [];
-  if (!Number.isFinite(reserved) || reserved <= 0)
-    checks.push('[loop_control] reserved_context_size ausente (sin gatillo de compactación)');
-  if (!/max_context_size\s*=/.test(raw)) checks.push('ningún modelo declara max_context_size');
-  if (Number.isFinite(reserved) && reserved > 0 && reserved < 16000)
-    checks.push(`reserved_context_size=${reserved} deja margen corto para el resumen`);
-  return {
-    tool: 'Kimi',
-    surface: 'config-local',
-    status: checks.length === 0 ? 'PASS' : 'WARN',
-    checks,
-    notes: checks.length === 0 ? [`reserved_context_size=${reserved}`] : [],
-  };
-}
-
 interface MinimaxProfile {
   models: number;
   missingContext: number;
@@ -314,60 +251,6 @@ export function auditMinimaxTokenSafety(configPath: string): TokenSafetyReport {
     status: checks.length === 0 ? 'PASS' : 'WARN',
     checks,
     notes,
-  };
-}
-
-interface ZcodeProfile {
-  models: number;
-  missingContext: number;
-  maxContext: number;
-}
-
-export function parseZcodeConfig(raw: string): ZcodeProfile {
-  const profile: ZcodeProfile = { models: 0, missingContext: 0, maxContext: 0 };
-  try {
-    const parsed = JSON.parse(raw) as {
-      provider?: Record<string, { models?: Record<string, { limit?: { context?: unknown } }> }>;
-    };
-    for (const provider of Object.values(parsed.provider ?? {})) {
-      for (const model of Object.values(provider.models ?? {})) {
-        profile.models += 1;
-        const context = Number(model.limit?.context);
-        if (!Number.isFinite(context) || context <= 0) profile.missingContext += 1;
-        else profile.maxContext = Math.max(profile.maxContext, context);
-      }
-    }
-  } catch {
-    return { models: 0, missingContext: 0, maxContext: 0 };
-  }
-  return profile;
-}
-
-export function auditZcodeTokenSafety(configPath: string): TokenSafetyReport {
-  const raw = readText(configPath);
-  if (raw === null) {
-    return {
-      tool: 'ZCode',
-      surface: 'server-managed',
-      status: 'INFO',
-      checks: [],
-      notes: ['sin ~/.zcode/v2/config.json local'],
-    };
-  }
-  const profile = parseZcodeConfig(raw);
-  const checks: string[] = [];
-  if (profile.models === 0) checks.push('config.json ilegible o sin providers/modelos');
-  if (profile.missingContext > 0)
-    checks.push(`${profile.missingContext} modelo(s) sin limit.context`);
-  return {
-    tool: 'ZCode',
-    surface: 'config-local',
-    status: checks.length === 0 ? 'PASS' : 'WARN',
-    checks,
-    notes: [
-      ...(profile.maxContext > 0 ? [`contexto máximo declarado=${profile.maxContext}`] : []),
-      'umbral de compactación no expuesto: gestión de la app (verificar comportamiento con GLM-5.3)',
-    ],
   };
 }
 
@@ -565,158 +448,6 @@ export function minimaxEffectiveness(root: string, dbPath = minimaxDbPath()): Ef
   );
 }
 
-export function zcodeEffectiveness(root: string, dbPath: string | null): EffectivenessReport {
-  const workspace = sqliteLatest(
-    dbPath,
-    'SELECT workspace_path FROM tasks ORDER BY updated_at DESC LIMIT 1',
-    'workspace_path',
-  );
-  return effectiveness('ZCode', root, workspace, 'info', 'tasks.workspace_path');
-}
-
-export interface QoderSessionEvidence {
-  file: string;
-  workspace: string | null;
-  compactions: number;
-  lastCompaction: { preTokens: number; postTokens: number } | null;
-  /**
-   * Uso medido SOLO en eventos de compactación (`compactUsage`). Es evidencia
-   * parcial: Qoder no emite usage por request y sumarlo como total sería una
-   * cifra falsa (el owner rechazó esa práctica).
-   */
-  compactionUsage: {
-    events: number;
-    inputTokens: number;
-    outputTokens: number;
-    cacheReadTokens: number;
-    credits: number;
-  } | null;
-}
-
-/**
- * Transcript más reciente de Qoder (~/.qoder/projects/<slug>/*.jsonl).
- * Qoder no emite usage por request, pero cada entrada registra `cwd` y los
- * eventos de compactación (`compactMetadata.preTokens/postTokens`): alcanza
- * para probar en qué workspace corrió y si la compactación se disparó.
- */
-export function latestQoderSession(home = homedir()): QoderSessionEvidence | null {
-  const base = join(home, '.qoder', 'projects');
-  if (!existsSync(base)) return null;
-  let latest: { path: string; mtime: number } | null = null;
-  let dirs: string[];
-  try {
-    dirs = readdirSync(base);
-  } catch {
-    return null;
-  }
-  for (const dir of dirs) {
-    let files: string[];
-    try {
-      files = readdirSync(join(base, dir)).filter((f) => f.endsWith('.jsonl'));
-    } catch {
-      continue;
-    }
-    for (const name of files) {
-      const path = join(base, dir, name);
-      try {
-        const mtime = statSync(path).mtimeMs;
-        if (!latest || mtime > latest.mtime) latest = { path, mtime };
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-  if (!latest) return null;
-  let lines: string[];
-  try {
-    lines = readFileSync(latest.path, 'utf8').split('\n');
-  } catch {
-    return null;
-  }
-  let workspace: string | null = null;
-  let compactions = 0;
-  let lastCompaction: QoderSessionEvidence['lastCompaction'] = null;
-  const usage = { events: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, credits: 0 };
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (!line || !/"(cwd|compactMetadata|compactUsage)"/.test(line)) continue;
-    let entry: {
-      cwd?: unknown;
-      compactMetadata?: { preTokens?: unknown; postTokens?: unknown };
-      compactUsage?: {
-        input_tokens?: unknown;
-        output_tokens?: unknown;
-        cache_read_input_tokens?: unknown;
-        credits?: unknown;
-      };
-    };
-    try {
-      entry = JSON.parse(line) as typeof entry;
-    } catch {
-      continue;
-    }
-    if (workspace === null && typeof entry.cwd === 'string' && entry.cwd.length > 0) {
-      workspace = entry.cwd;
-    }
-    const meta = entry.compactMetadata;
-    if (meta && typeof meta === 'object') {
-      compactions++;
-      const pre = typeof meta.preTokens === 'number' ? meta.preTokens : null;
-      const post = typeof meta.postTokens === 'number' ? meta.postTokens : null;
-      if (lastCompaction === null && pre !== null && post !== null) {
-        lastCompaction = { preTokens: pre, postTokens: post };
-      }
-    }
-    const u = entry.compactUsage;
-    if (u && typeof u === 'object') {
-      usage.events++;
-      usage.inputTokens += typeof u.input_tokens === 'number' ? u.input_tokens : 0;
-      usage.outputTokens += typeof u.output_tokens === 'number' ? u.output_tokens : 0;
-      usage.cacheReadTokens +=
-        typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : 0;
-      usage.credits += typeof u.credits === 'number' ? u.credits : 0;
-    }
-  }
-  return {
-    file: latest.path,
-    workspace,
-    compactions,
-    lastCompaction,
-    compactionUsage: usage.events > 0 ? usage : null,
-  };
-}
-
-export function qoderEffectiveness(root: string, home = homedir()): EffectivenessReport {
-  const evidence = latestQoderSession(home);
-  if (!evidence?.workspace) {
-    return {
-      tool: 'Qoder',
-      status: 'unknown',
-      workspace: null,
-      detail: 'transcripts sin cwd en ~/.qoder/projects',
-      severity: 'info',
-    };
-  }
-  const applied = workspaceMatchesRoot(evidence.workspace, root);
-  const compact =
-    evidence.lastCompaction !== null
-      ? `; ${evidence.compactions} compactación(es), última ${evidence.lastCompaction.preTokens}→${evidence.lastCompaction.postTokens} tokens`
-      : '';
-  const usage = evidence.compactionUsage;
-  const usageNote = usage
-    ? `; uso medido en ${usage.events} compactación(es): ${usage.inputTokens} in / ${usage.outputTokens} out, ${usage.credits.toFixed(2)} créditos (parcial, no es el total de la sesión)`
-    : '';
-  return {
-    tool: 'Qoder',
-    status: applied ? 'applied' : 'not-applied',
-    workspace: evidence.workspace,
-    detail: applied
-      ? `última sesión dentro del repo (transcript cwd${compact}${usageNote})`
-      : `última sesión fuera del repo: ${evidence.workspace} (transcript cwd${compact}${usageNote})`,
-    severity: 'info',
-  };
-}
-
 function datedSource(source: string, timestamp: unknown) {
   const date = typeof timestamp === 'string' && timestamp.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
   return date ? `${source}, ${date}` : source;
@@ -778,45 +509,12 @@ export function copilotEffectiveness(root: string, dbPath: string) {
   );
 }
 
-export function kimiEffectiveness(root: string, index: string) {
-  let workspace: string | null = null;
-  let fd: number | undefined;
-  try {
-    // The index has no activity timestamps. Read only the last indexed entry.
-    fd = openSync(index, 'r');
-    const size = fstatSync(fd).size;
-    const buf = Buffer.alloc(Math.min(size, 65536));
-    const n = readSync(fd, buf, 0, buf.length, size - buf.length);
-    const tail = buf.subarray(0, n).toString('utf8').trimEnd();
-    const split = tail.lastIndexOf('\n');
-    if (n === buf.length && (size === n || split >= 0)) {
-      const row = JSON.parse(tail.slice(split + 1)) as { workDir?: unknown };
-      if (typeof row?.workDir === 'string' && row.workDir.trim()) workspace = row.workDir;
-    }
-  } catch {
-    // Missing or incomplete index, including a concurrent append.
-    workspace = null;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-  return effectiveness(
-    'Kimi',
-    root,
-    workspace,
-    'info',
-    'session_index.workDir, última entrada indexada',
-  );
-}
-
 export function auditEffectiveness(env: TokenSafetyEnv): EffectivenessReport[] {
   const home = env.home ?? homedir();
   return [
     codexEffectiveness(env.root, home),
     opencodeEffectiveness(env.root),
     minimaxEffectiveness(env.root),
-    zcodeEffectiveness(env.root, join(home, '.zcode', 'v2', 'tasks-index.sqlite')),
-    qoderEffectiveness(env.root, home),
-    kimiEffectiveness(env.root, join(home, '.kimi-code', 'session_index.jsonl')),
     copilotEffectiveness(env.root, join(home, '.copilot', 'session-store.db')),
     antigravityEffectiveness(
       env.root,
@@ -859,15 +557,8 @@ export function auditAllTokenSafety(env: TokenSafetyEnv): TokenSafetyReport[] {
   }
   return [
     codex,
-    auditKimiTokenSafety(join(home, '.kimi-code', 'config.toml')),
     auditMinimaxTokenSafety(join(home, '.minimax', 'config.yaml')),
-    auditZcodeTokenSafety(join(home, '.zcode', 'v2', 'config.json')),
     auditOpencodeTokenSafety(join(env.root, 'opencode.json')),
-    serverManaged('Qoder', [
-      'compactación automática + /compact manual; sin umbral configurable local',
-      'no emite usage por request; los transcripts locales registran cwd, compactaciones (preTokens→postTokens) y compactUsage (input/output/créditos solo de los eventos de compactación — evidencia parcial, no consumo total)',
-      'hábito: /compact en cambios de fase y hilo nuevo por tarea (no hilos eternos)',
-    ]),
     serverManaged('GitHub Copilot', [
       'contexto y compactación gestionados por el servicio; sin claves de compactación en VS Code',
       `settings locales en ${join(appData, 'Code', 'User', 'settings.json')}`,
@@ -923,7 +614,6 @@ function main(): void {
       minimaxDbPath(),
       join(home, '.minimax', 'v2', 'sessions'),
     ),
-    nativeCompaction('ZCode', env.root, join(home, '.zcode', 'cli', 'db', 'db.sqlite')),
   ];
   const configWarn = reports.some((report) => report.status === 'WARN');
   const unapplied = effectiveness.filter(

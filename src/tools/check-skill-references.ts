@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
+import { CRITICAL_SKILLS } from '../integrations/skill-sync.js';
 
 const ROOT = resolve(process.cwd());
 const SKILLS_DIR = join(ROOT, 'skills');
@@ -213,7 +213,14 @@ function main(): void {
   if (asJson) {
     console.log(
       JSON.stringify(
-        { ...report, ratchet: { violations: violations.length, fixed: fixed.length, baselined: baseline !== null } },
+        {
+          ...report,
+          ratchet: {
+            violations: violations.length,
+            fixed: fixed.length,
+            baselined: baseline !== null,
+          },
+        },
         null,
         2,
       ),
@@ -227,12 +234,16 @@ function main(): void {
     `[DEBT] ${report.broken.length} dead link(s) in ${new Set(report.broken.map((b) => b.skill)).size} skill(s) | ${report.broken.filter((b) => b.critical).length} in CRITICAL skills`,
   );
   if (fixed.length > 0) {
-    console.log(`[PROGRESS] ${fixed.length} link(s) fixed since the baseline — run --update-baseline to tighten.`);
+    console.log(
+      `[PROGRESS] ${fixed.length} link(s) fixed since the baseline — run --update-baseline to tighten.`,
+    );
   }
 
   if (violations.length === 0) {
     if (!baseline) {
-      console.error('[FAIL] No reference baseline on record. Run --update-baseline to adopt the current debt.');
+      console.error(
+        '[FAIL] No reference baseline on record. Run --update-baseline to adopt the current debt.',
+      );
       process.exitCode = 1;
       return;
     }
@@ -241,13 +252,17 @@ function main(): void {
   }
 
   const criticalCount = violations.filter((b) => b.critical).length;
-  console.error(`[BROKEN] ${violations.length} new dead link(s), ${criticalCount} in CRITICAL skills:`);
+  console.error(
+    `[BROKEN] ${violations.length} new dead link(s), ${criticalCount} in CRITICAL skills:`,
+  );
   const grouped = new Map<string, BrokenLink[]>();
   for (const broken of violations) {
     grouped.set(broken.skill, [...(grouped.get(broken.skill) ?? []), broken]);
   }
   for (const [skill, entries] of [...grouped.entries()].sort()) {
-    console.error(`  ${entries[0].critical ? 'CRITICAL' : '        '} ${skill}: ${entries.length} new`);
+    console.error(
+      `  ${entries[0].critical ? 'CRITICAL' : '        '} ${skill}: ${entries.length} new`,
+    );
     for (const entry of entries.slice(0, 4)) {
       console.error(`      line ${entry.line}: ${entry.target} (${entry.reason})`);
     }

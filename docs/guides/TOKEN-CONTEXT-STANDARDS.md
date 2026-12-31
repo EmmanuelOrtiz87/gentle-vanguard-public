@@ -51,7 +51,7 @@
 - Tool Output: 12,500 tokens (25%)
 - Buffer: 7,500 tokens (15%)
 
-**Tools**: Cline, comprehensive tasks
+**Tools**: codex, comprehensive tasks
 
 ---
 
@@ -213,7 +213,7 @@ $response_style = 'exhaustive'
     "priority": "normal|high|critical"
   },
   "context": {
-    "tool": "cline|copilot|continue|claude",
+    "tool": "opencode|codex|copilot|antigravity|minimax",
     "mode": "compact|balanced|comprehensive|maximum",
     "token_budget": 50000,
     "efficiency_target": 0.8
@@ -260,7 +260,7 @@ $response_style = 'exhaustive'
     "execution_time": 1.234
   },
   "metadata": {
-    "tool": "cline|copilot|continue|claude",
+    "tool": "opencode|codex|copilot|antigravity|minimax",
     "mode": "compact|balanced|comprehensive|maximum",
     "next_steps": ["step1", "step2"]
   }
@@ -289,7 +289,7 @@ $response_style = 'exhaustive'
 {
   "action": "session_start",
   "session_id": "uuid",
-  "tool": "cline",
+  "tool": "codex",
   "token_budget": 50000,
   "efficiency_mode": "balanced",
   "context_level": "workspace",
@@ -376,7 +376,7 @@ $response_style = 'exhaustive'
   "error": {
     "code": "TOOL_ERROR",
     "message": "Tool execution failed",
-    "tool": "cline",
+    "tool": "codex",
     "details": "error details",
     "recovery": "retry|fallback_tool|manual_action",
     "recommended_action": "Retry or switch tool"
@@ -434,22 +434,6 @@ $response_style = 'exhaustive'
 
 ## Configuration Examples
 
-### Cline Configuration
-
-```TypeScript
-$config = @{
-    tool = 'cline'
-    token_budget = 100000
-    efficiency_mode = 'balanced'
-    context_level = 'workspace'
-    features = @{
-        file_operations = $true
-        terminal_execution = $true
-        git_integration = $true
-    }
-}
-```
-
 ### Copilot Configuration
 
 ```TypeScript
@@ -462,23 +446,6 @@ $config = @{
         code_completion = $true
         chat = $true
         suggestións = $true
-    }
-}
-```
-
-### Continue.dev Configuration
-
-```TypeScript
-$config = @{
-    tool = 'continue'
-    token_budget = 50000
-    efficiency_mode = 'balanced'
-    context_level = 'project'
-    backends = @('claude', 'gpt4', 'local')
-    features = @{
-        chat = $true
-        code_editing = $true
-        multiple_backends = $true
     }
 }
 ```

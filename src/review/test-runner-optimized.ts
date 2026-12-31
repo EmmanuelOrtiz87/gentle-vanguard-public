@@ -1,116 +1,11 @@
 #!/usr/bin/env node
 
-/**
- * Test Runner Optimized v2 — parallel execution with reduced timeouts
- *
- * Improvements:
- *   - Parallel test execution (max 4 concurrent)
- *   - Reduced default timeout from 120s to 60s
- *   - Quick mode: only critical tests (--quick flag)
- *   - Better progress reporting
- *
- * Usage:
- *   npx tsx src/review/test-runner-optimized.ts [--all] [--quick] [--verbose] [--parallel 4]
- */
-
-import { run } from '../core/run-command.js';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
-import * as os from 'os';
-import { join } from 'path';
-
-interface Suite {
-  name: string;
-  cmd: string;
-  args: string[];
-  required: boolean;
-  timeout?: number;
-  quick?: boolean; // Run in quick mode
-  exclusiveGroup?: string;
-}
-
-const UNIT_TEST_FILES = readdirSync('tests/unit')
-  .filter((file) => file.endsWith('.test.ts') && file !== 'secret-scanner.test.ts')
-  .sort()
-  .map((file) => `tests/unit/${file}`);
-
-// Core suites - always run
-const CORE_SUITES: Suite[] = [
-  {
-    name: 'Config Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/config/*.test.ts'],
-    required: true,
-    timeout: 60_000,
-    quick: true,
-  },
-  {
-    name: 'Workflow Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/workflows/*.test.ts'],
-    required: true,
-    timeout: 60_000,
-    quick: true,
-  },
-];
-
-// Extended suites - run in normal mode
-const EXTENDED_SUITES: Suite[] = [
-  {
-    name: 'Secret Scanner Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/unit/secret-scanner.test.ts'],
-    required: true,
-    timeout: 90_000,
-  },
-  {
-    name: 'Unit Tests (isolated from secret scanner)',
-    cmd: 'npx',
-    args: ['tsx', '--test', ...UNIT_TEST_FILES],
-    required: true,
-    timeout: 90_000,
-    exclusiveGroup: 'process-heavy',
-  },
-  {
-    name: 'Security Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/security/*.test.ts'],
-    required: true,
-    timeout: 90_000,
-    exclusiveGroup: 'process-heavy',
-  },
-  {
-    name: 'Integration Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/integration/*.test.ts'],
-    required: true,
-    timeout: 120_000,
-  },
-];
-
-// Optional suites
-const OPTIONAL_SUITES: Suite[] = [
-  {
-    name: 'Eval Tests (vitest)',
-    cmd: 'npx',
-    args: ['vitest', 'run', '--config', 'vitest.eval.config.ts'],
-    required: false,
-    timeout: 180_000,
-  },
-  {
-    name: 'Skills Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/skills/*.test.ts'],
-    required: false,
-    timeout: 120_000,
-  },
-  {
-    name: 'E2E Release Workflow Tests',
-    cmd: 'npx',
-    args: ['tsx', '--test', 'tests/e2e/release-workflow.test.ts'],
-    required: false,
-    timeout: 120_000,
-  },
-];
+/** node --import tsx src/review/test-runner-optimized.ts [--all] [--quick] [--verbose] [--parallel 4] */
+import { run, runNpxTsx } from '../core/run-command.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import * as os from 'node:os';
+import { join } from 'node:path';
+import { discoverSuites, type Suite } from './test-suite-discovery.js';
 
 interface RunOptions {
   all: boolean;
@@ -147,10 +42,20 @@ function runSuite(
     const label = `[${suite.name}]`;
     const runtimeDir = mkdtempSync(join(os.tmpdir(), 'gentle-vanguard-test-'));
 
-    const child = run(suite.cmd, suite.args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...env, GENTLE_VANGUARD_DB_DIR: runtimeDir },
-    });
+    const options = { env: { ...env, GENTLE_VANGUARD_DB_DIR: runtimeDir } };
+    const child =
+      suite.engine === 'node'
+        ? runNpxTsx('--test', ['--test-concurrency=4', ...suite.files], options)
+        : run(
+            process.execPath,
+            [
+              'node_modules/vitest/vitest.mjs',
+              'run',
+              ...(suite.config ? ['--config', suite.config] : ['--maxWorkers=4']),
+              ...suite.files,
+            ],
+            options,
+          );
 
     let output = '';
     child.stdout?.on('data', (data) => {
@@ -163,26 +68,18 @@ function runSuite(
       output += `\nRunner error: ${error.message}\n`;
     });
 
-    const cleanup = (): void => {
-      rmSync(runtimeDir, { recursive: true, force: true });
-    };
-
+    let timedOut = false;
     const timeout = setTimeout(() => {
+      timedOut = true;
+      output += `\nTIMEOUT: Test exceeded ${suite.timeout}ms\n`;
       child.kill('SIGTERM');
-      cleanup();
-      resolve({
-        name: suite.name,
-        passed: false,
-        output: `TIMEOUT: Test exceeded time limit\nRuntime directory: ${runtimeDir}`,
-        duration: Date.now() - startTime,
-      });
-    }, suite.timeout ?? 60_000);
+    }, suite.timeout);
 
     child.on('close', (code) => {
       clearTimeout(timeout);
       const duration = Date.now() - startTime;
-      const passed = code === 0;
-      cleanup();
+      const passed = !timedOut && code === 0;
+      rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 3 });
 
       if (verbose) {
         process.stdout.write(`${label} ${passed ? '✓ PASS' : '✗ FAIL'} (${duration}ms)\n`);
@@ -288,27 +185,12 @@ async function runParallel(
 async function main(): Promise<void> {
   const options = parseArgs();
 
-  // Select suites based on mode
-  let suitesToRun: Suite[] = [];
-  if (options.quick) {
-    suitesToRun = CORE_SUITES.filter((s) => s.quick);
-    process.stdout.write('⚡ QUICK MODE: Running only critical tests\n\n');
-  } else {
-    suitesToRun = [...CORE_SUITES, ...EXTENDED_SUITES];
-    if (options.all) {
-      suitesToRun = [...suitesToRun, ...OPTIONAL_SUITES];
-    }
+  const suitesToRun = discoverSuites(options);
+  if (options.quick) process.stdout.write('⚡ QUICK MODE: Running only critical tests\n\n');
+  if (options.all && !options.quick) {
+    const count = suitesToRun.reduce((sum, suite) => sum + suite.files.length, 0);
+    process.stdout.write(`--all selected ${count} unique test files under tests/\n`);
   }
-
-  // Filter out non-existent optional suites
-  suitesToRun = suitesToRun.filter((suite) => {
-    if (suite.required) return true;
-    const testFile = suite.args[suite.args.length - 1];
-    if (testFile && !testFile.includes('*')) {
-      return existsSync(testFile);
-    }
-    return true;
-  });
 
   process.stdout.write(`┌────────────────────────────────────────────────┐\n`);
   process.stdout.write(`│  TEST RUNNER OPTIMIZED v2                        │\n`);

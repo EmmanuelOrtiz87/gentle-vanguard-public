@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # AI Configuration Guide
 
 Complete guide to configure AI tools for Gentle-Vanguard - both cloud and local.
@@ -329,7 +331,7 @@ reversal failed. It does not qualify tool calling. The installed LM Studio embed
 768 finite values through `/v1/embeddings`; that observation does not change the stack's embedding
 dimension or index. Chat Bonsai was not loaded because its 5.08 GiB estimate exceeded the 1.8 GiB
 free memory observed. See the dated evidence in
-[`GB-2026-12-14-operabilidad-stack`](../features/GB-2026-12-14-operabilidad-stack.md).
+`GB-2026-12-14-operabilidad-stack` (referencia interna).
 
 ### Provider diagnostics use the same configuration
 

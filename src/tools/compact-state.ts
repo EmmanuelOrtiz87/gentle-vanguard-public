@@ -216,14 +216,14 @@ export function transitionPhase(
     }
   }
 
-  // Save recovery point before transitioning
+  // Bind the recovery point to the revision that can roll it back.
+  const newCasToken = generateCasToken();
   const recoveryPoint = {
     snapshot: JSON.stringify(tx),
     timestamp: new Date().toISOString(),
-    casToken: generateCasToken(),
+    casToken: newCasToken,
   };
 
-  const newCasToken = generateCasToken();
   tx.phaseHistory.push({
     from: currentPhase,
     to: toPhase,

@@ -214,13 +214,10 @@ test('cada herramienta separa sesiones y nombres de proveedores sin ajustes manu
   const paths = new Set<string>();
   for (const key of [
     'OPENCODE_SESSION_ID',
-    'ZCODE_SESSION_ID',
     'CODEX_THREAD_ID',
     'MINIMAX_SESSION_ID',
     'COPILOT_SESSION_ID',
     'ANTIGRAVITY_SESSION_ID',
-    'KIMI_SESSION_ID',
-    'QODER_SESSION_ID',
   ]) {
     const env = { [key]: 'mismo-id', GV_SESSION_ID: 'misma-base' };
     const first = modelStatePath(root, env);
@@ -230,7 +227,7 @@ test('cada herramienta separa sesiones y nombres de proveedores sin ajustes manu
     paths.add(first);
     paths.add(second);
   }
-  assert.equal(paths.size, 16);
+  assert.equal(paths.size, 10);
   assert.equal(
     modelStatePath(root, { GV_SESSION_ID: 's' }),
     modelStatePath(root, { GENTLE_VANGUARD_SESSION_ID: 's' }),
@@ -246,7 +243,6 @@ test('cada host consulta su alias solo si la identidad principal está vacía', 
     ['CODEX_THREAD_ID', 'CODEX_SESSION_ID'],
     ['COPILOT_SESSION_ID', 'GITHUB_COPILOT_SESSION_ID'],
     ['ANTIGRAVITY_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID'],
-    ['KIMI_SESSION_ID', 'KIMI_CODE_SESSION_ID'],
   ]) {
     const expected = modelStatePath(tmpdir(), { [primary]: 'actual' });
     let reads = 0;
@@ -280,14 +276,14 @@ test('el arranque conserva la identidad y separa dos inicios del mismo segundo',
     modelStatePath(root, { ...b, GV_SESSION_ID: 'mismo-segundo' }),
   );
   const parent = { CODEX_THREAD_ID: 'padre', GV_SESSION_ID: 'base' };
-  const nested = { ...parent, KIMI_SESSION_ID: 'a' };
+  const nested = { ...parent, ANTIGRAVITY_SESSION_ID: 'a' };
   assert.notEqual(
     modelStatePath(root, nested),
-    modelStatePath(root, { ...nested, KIMI_SESSION_ID: 'b' }),
+    modelStatePath(root, { ...nested, ANTIGRAVITY_SESSION_ID: 'b' }),
   );
   assert.equal(
-    modelStatePath(root, { ...nested, GV_ACTIVE_TOOL: 'Kimi' }),
-    modelStatePath(root, { KIMI_SESSION_ID: 'a' }),
+    modelStatePath(root, { ...nested, GV_ACTIVE_TOOL: 'antigravity' }),
+    modelStatePath(root, { ANTIGRAVITY_SESSION_ID: 'a' }),
   );
 });
 
@@ -349,7 +345,7 @@ test('las conversaciones usan la ruta nativa aunque el puente herede otra selecc
   const parent = {
     GV_MODEL_SESSION_ID: 'padre',
     CODEX_THREAD_ID: 'padre',
-    ZCODE_SESSION_ID: 'otra',
+    MINIMAX_SESSION_ID: 'otra',
   };
   const child = { ...parent, ...modelConversationEnv('antigravity', ' actual ') };
   assert.equal(
@@ -360,8 +356,8 @@ test('las conversaciones usan la ruta nativa aunque el puente herede otra selecc
     modelStatePath(tmpdir(), child),
     modelStatePath(tmpdir(), modelConversationEnv('minimax', 'actual')),
   );
-  assert.throws(() => modelConversationEnv('zcode', '  '), /identidad/);
-  assert.throws(() => modelConversationEnv('zcode', 'a\0b'), /identidad/);
+  assert.throws(() => modelConversationEnv('opencode', '  '), /identidad/);
+  assert.throws(() => modelConversationEnv('opencode', 'a\0b'), /identidad/);
 });
 
 test('un puente compartido conserva dos conversaciones con identidad explícita por comando', async (t) => {
@@ -371,7 +367,7 @@ test('un puente compartido conserva dos conversaciones con identidad explícita 
   async function command(chat: string, ...args: string[]) {
     const child = runNpxTsx(cli, args, {
       cwd,
-      env: modelConversationEnv('zcode', chat),
+      env: modelConversationEnv('opencode', chat),
       timeout: 10000,
     });
     let output = '';

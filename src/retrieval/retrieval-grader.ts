@@ -61,6 +61,17 @@ function normalizeScore(raw: number, maxRaw: number): number {
 
 // ─── Core grader ──────────────────────────────────────────────────────────────
 
+export const RETRIEVAL_VERSION = 'bm25-coverage-v2';
+
+// Treat accented words as one term. A repeated term must never increase coverage.
+function terms(text: string) {
+  return new Set(
+    text
+      .normalize('NFC')
+      .toLowerCase()
+      .match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [],
+  );
+}
 export function gradeRetrieval(
   query: string,
   chunks: string[],
@@ -69,11 +80,16 @@ export function gradeRetrieval(
   const threshold = options.threshold ?? 0.4;
   const minRelevantRatio = options.minRelevantRatio ?? 0.5;
 
+  const queryTerms = terms(query);
   const rawScores = chunks.map((c) => bm25Score(query, c));
   const maxRaw = Math.max(...rawScores, 0);
 
   const graded: GradedChunk[] = chunks.map((text, i) => {
-    const score = normalizeScore(rawScores[i], maxRaw);
+    const relative = normalizeScore(rawScores[i], maxRaw);
+    const found = terms(text);
+    let matched = 0;
+    for (const term of queryTerms) if (found.has(term)) matched++;
+    const score = Math.min(relative, queryTerms.size ? matched / queryTerms.size : 0);
     return { index: i, text, score, relevant: score >= threshold };
   });
 

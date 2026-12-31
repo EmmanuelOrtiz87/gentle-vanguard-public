@@ -23,6 +23,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
+import { containedPath } from './contained-path.js';
 
 /** Un archivo del harness: ruta relativa a la raiz del repo -> contenido. */
 export type HarnessTree = Record<string, string>;
@@ -476,7 +477,11 @@ export function assertNoGraderVerdicts(tree: HarnessTree): string[] {
  * acá, para que no haya dos definiciones de "que es la superficie" que
  * puedan divergir.
  */
-export function readSurfaceTree(surface: HarnessSurface, root: string): HarnessTree {
+export function readSurfaceTree(
+  surface: HarnessSurface,
+  root: string,
+  options: { rejectLinks?: boolean } = {},
+): HarnessTree {
   const tree: HarnessTree = {};
   const roots = [
     ...surface.alwaysOn,
@@ -496,6 +501,9 @@ export function readSurfaceTree(surface: HarnessSurface, root: string): HarnessT
     for (const entry of entries) {
       if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
       const full = join(dir, entry.name);
+      if (options.rejectLinks &&
+        (entry.isSymbolicLink() || (entry.isFile() && statSync(full).nlink !== 1)))
+        throw new Error('Enlace no permitido en la superficie MCP');
       if (entry.isDirectory()) walk(full);
       else if (entry.isFile()) {
         const rel = full.replace(/\\/g, '/').replace(`${root.replace(/\\/g, '/')}/`, '');
@@ -505,6 +513,8 @@ export function readSurfaceTree(surface: HarnessSurface, root: string): HarnessT
   };
 
   for (const entry of roots) {
+    if (options.rejectLinks)
+      containedPath(root, entry, surface.alwaysOn.includes(entry) ? 'file' : 'directory');
     const abs = join(root, entry);
     if (!existsSync(abs)) continue;
     if (!statSync(abs).isDirectory()) {

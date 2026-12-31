@@ -210,7 +210,7 @@ function invokeStep(
         if (existsSync(ckptScript)) {
           const r = runNpxTsxSync(
             ckptScript,
-            ['create', '--label', step.label ?? 'saga-checkpoint'],
+            ['create', '--no-prune', '--label', step.label ?? 'saga-checkpoint'],
             {
               cwd: ROOT,
               stdio: 'pipe',

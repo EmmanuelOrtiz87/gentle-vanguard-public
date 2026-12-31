@@ -89,7 +89,7 @@ type Snapshot = { history: boolean; inventory: Inventory; manual: Manual; toolBy
 
 // A session can retain an old manual long after the workspace has changed.
 // Compare a single unambiguous wrapper. Never keep a body or digest in the report.
-function manualVersion(history: unknown[], expected?: string): Manual {
+export function manualVersion(history: unknown[], expected?: string): Manual {
   if (!expected) return 'unknown';
   let match: Manual = 'unknown',
     seen = false;

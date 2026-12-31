@@ -8,12 +8,9 @@ import { readJsonOrNull } from '../core/json-io.js';
 const hosts = [
   ['codex', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID'],
   ['opencode', 'OPENCODE_SESSION_ID'],
-  ['zcode', 'ZCODE_SESSION_ID'],
   ['minimax', 'MINIMAX_SESSION_ID'],
   ['copilot', 'COPILOT_SESSION_ID', 'GITHUB_COPILOT_SESSION_ID', 'COPILOT_AGENT_SESSION_ID'],
   ['antigravity', 'ANTIGRAVITY_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID'],
-  ['kimi', 'KIMI_SESSION_ID', 'KIMI_CODE_SESSION_ID'],
-  ['qoder', 'QODER_SESSION_ID'],
 ] as const;
 
 /** Entorno parcial por comando para puentes que ya conocen la conversación.
@@ -28,7 +25,6 @@ export function modelConversationEnv(host: (typeof hosts)[number][0], conversati
     GV_MINIMAX_CHAT_KEY: undefined,
     GV_OPENCODE_CHAT_KEY: undefined,
     GV_COPILOT_CHAT_KEY: undefined,
-    GV_QODER_CHAT_KEY: undefined,
     GV_ACTIVE_TOOL: host,
     [entry[1]]: id,
   };
@@ -39,7 +35,7 @@ export function modelSessionScope(env: NodeJS.ProcessEnv = process.env) {
   const host = env.GV_ACTIVE_TOOL;
   // OpenCode hereda la sesión del launcher incluso al crear otro chat.
   // El plugin v2 la sustituye únicamente si recibió una clave válida.
-  if (host === 'minimax' || host === 'opencode' || host === 'copilot' || host === 'qoder') {
+  if (host === 'minimax' || host === 'opencode' || host === 'copilot') {
     const key = env['GV_' + host.toUpperCase() + '_CHAT_KEY'];
     if ((!explicit || host === 'opencode') && key && /^[a-f0-9]{64}$/.test(key))
       return { kind: host, id: key, prehashed: true };

@@ -15,6 +15,7 @@ import { LOCAL_EDITORIAL_MODEL, probePreservesFacts } from './editorial-local.js
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { probeProcessFailed } from './editorial-probe-process.js';
 import { cachedVerdict } from './editorial-probe-cache.js';
 import { editorialDelegationTimeoutSeconds } from '../orchestration/route-and-delegate.js';
 
@@ -57,7 +58,7 @@ const context =
   'La factura 123 fue emitida el 2026-11-19 por 12,5 EUR y sigue [[123456]] pendiente de cobro.';
 
 function delegateOnce(): ReturnType<typeof spawnSync> {
-  return spawnSync(
+  const child = spawnSync(
     process.execPath,
     [
       '--import',
@@ -88,6 +89,19 @@ function delegateOnce(): ReturnType<typeof spawnSync> {
       },
     },
   );
+  if (probeProcessFailed(child)) {
+    report(
+      'broken',
+      {
+        reason: 'el proceso del orquestador no terminó correctamente',
+        exitCode: child.status,
+        signal: child.signal,
+        spawnCode: (child.error as NodeJS.ErrnoException | undefined)?.code,
+      },
+      1,
+    );
+  }
+  return child;
 }
 
 function parseEnvelope(res: ReturnType<typeof spawnSync>): any | null {
@@ -123,6 +137,7 @@ if (!route) {
   );
 }
 
+const modelEvidence = route?.delegation?.modelEvidence;
 const editorial = route?.delegation?.editorial;
 const routedOk = route?.recommended === 'editorial-agent';
 const delivered =
@@ -144,6 +159,7 @@ if (
     'broken',
     {
       error: route?.delegation?.error,
+      modelEvidence,
       modelUsed: route?.delegation?.model,
       reason:
         editorial?.consolidated?.verdict === 'blocked'
@@ -168,6 +184,8 @@ if (
 report(
   'operable',
   {
+    modelEvidence,
+    localReliability: route.delegation.localReliability,
     model: editorial.model,
     routed: true,
     delivered: true,

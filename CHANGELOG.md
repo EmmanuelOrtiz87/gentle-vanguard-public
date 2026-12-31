@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.12.0] - 2026-12-30
+
+- **Selección de modelos.** El respaldo exige una señal de disponibilidad vigente. Un aviso de cuota
+  repetido ya no provoca dos cambios consecutivos en el mismo observador.
+- **Recuperación local.** Los controles de continuidad distinguen una copia terminada de una
+  rotación pendiente y permiten medir el intervalo entre dos respaldos.
+- **Instalador de Windows.** El empaquetado limita los archivos de configuración y comprueba los
+  insumos de la distribución para reducir el riesgo de incluir material privado.
+
 ## [4.11.5] - 2026-12-23
 
 - **Asistente en español.** La bienvenida, las instrucciones y los mensajes de error usan el mismo
@@ -10,23 +19,25 @@
 ## [4.11.4] - 2026-12-23
 
 - **Instalación en Windows.** El asistente muestra el aviso de privacidad y rechaza carpetas
-  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es optativa.
+  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es
+  optativa.
 - **Desinstalación.** El desinstalador conserva la base de Nexus, archivos agregados y cambios
   locales. Elimina las dependencias administradas por pnpm y los archivos originales sin cambios.
-- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una
-  copia externa de la carpeta completa. Su desinstalador elimina todo el contenido.
+- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una copia
+  externa de la carpeta completa. Su desinstalador elimina todo el contenido.
 
 ## [4.11.3] - 2026-12-23
 
 - **Windows.** El primer arranque y la reparación instalan las dependencias fijadas antes de cargar
-  las herramientas del stack. Ambos verifican la configuración de la distribución e inicializan Nexus.
+  las herramientas del stack. Ambos verifican la configuración de la distribución e inicializan
+  Nexus.
 - **Desinstalación.** El desinstalador limpia las rutas largas de pnpm antes de retirar el programa.
 
 ## [4.11.2] - 2026-12-23
 
-- **Proveedores.** Retiramos el configurador de LiteLLM para Kilo Code y Bedrock. El stack ya no
-  lee las variables de esa integración. Si usabas el configurador, revisá la conexión de tu editor
-  antes de actualizar. La actualización conserva los archivos personales de configuración.
+- **Proveedores.** Retiramos el configurador de LiteLLM para Kilo Code y Bedrock. El stack ya no lee
+  las variables de esa integración. Si usabas el configurador, revisá la conexión de tu editor antes
+  de actualizar. La actualización conserva los archivos personales de configuración.
 
 ## [4.11.1] - 2026-12-23
 

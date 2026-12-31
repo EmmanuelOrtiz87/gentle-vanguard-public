@@ -1,31 +1,14 @@
 #!/usr/bin/env node
 /**
- * GGA (Guardian Angel) - AI Provider Switcher
- * Implementación nativa inspirada por gentle-ai
- *
- * Proporciona switching automático de proveedores de IA cuando:
- * - Se agota la cuota ("Free usage exceeded")
- * - Hay errores de autenticación
- * - El modelo no responde (timeout)
- * - Rate limiting
- *
- * Uso:
- *   // En lugar de usar task() directamente, usar GGA::delegate()
- *   const result = await GuardianAngel.delegate({
- *     agent: 'sdd-apply',
- *     task: 'implement feature',
- *     fallback: ['opencode-zen-C/big-pickle', 'opencode-zen-C/mimo-v2.6-flash-free']
- *   });
- *
- *   // O con auto-detección de provider
- *   const result = await GuardianAngel.delegateWithAutoSwitch({
- *     agent: 'sdd-apply',
- *     task: 'implement feature'
- *   });
+ * Deprecated provider switcher retained for existing callers.
+ * New tasks use src/orchestration/route-and-delegate.ts (delegate:run).
+ * See docs/gga-system.md for migration constraints.
  */
 
 import { modelStatePath } from '../ml/model-session-state.js';
 import { runNpxTsx } from '../core/run-command.js';
+import { nativeResultFailure, parseNativeResult } from '../orchestration/native-result.js';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 
@@ -36,6 +19,7 @@ import { join } from 'path';
 interface GGADelegationOptions {
   agent: string;
   task: string;
+  /** Synthetic or shareable material only. Local helpers may echo it in their output. */
   context?: string;
   /**
    * Modelo preferido (si no se especifica, auto-detecta)
@@ -59,7 +43,12 @@ interface GGADelegationResult {
   success: boolean;
   output: string;
   error?: string;
+  /** Compatibility alias for observedModel. 'none' when inference is unverified. */
   model: string;
+  requestedModel: string | null;
+  observedModel: string | null;
+  llmCalled: boolean | null;
+  executionKind: string | null;
   originalModel?: string;
   duration: number;
   attempts: number;
@@ -293,6 +282,114 @@ function getFallbackChain(preferredModel?: string): string[] {
 // CORE DELEGATION WITH SWITCHING
 // =============================================================================
 
+type AttemptResult =
+  | { success: false; error: string }
+  | {
+      success: true;
+      output: string;
+      observedModel: string | null;
+      llmCalled: boolean;
+      executionKind: string;
+    };
+
+const unverified = {
+  model: 'none',
+  observedModel: null,
+  llmCalled: null,
+  executionKind: null,
+};
+
+function checkReceipt(
+  code: number | null,
+  stdout: string,
+  stderr: string,
+  requestId: string,
+  provider: string,
+  options: GGADelegationOptions,
+): AttemptResult {
+  const invalid: AttemptResult = { success: false, error: 'Invalid delegation receipt' };
+  const markers = [...stdout.matchAll(/^=== Delegation Result ===\r?$/gm)];
+  if (markers.length === 0 && code !== 0) {
+    // A launcher failure can precede a receipt. Keep quota/auth classification.
+    return {
+      success: false,
+      error: stderr.trim() || stdout.trim() || `Process exited with code ${code}`,
+    };
+  }
+  if (markers.length !== 1) return invalid;
+  const [marker] = markers;
+  let receipt: Record<string, unknown>;
+  try {
+    receipt = JSON.parse(stdout.slice(marker.index! + marker[0].length).trim());
+  } catch {
+    return invalid;
+  }
+  if (
+    receipt?.requestId !== requestId ||
+    receipt.agent !== options.agent ||
+    receipt.requestedModel !== provider ||
+    receipt.contextChars !== (options.context?.length ?? 0)
+  )
+    return invalid;
+  if (
+    code !== 0 &&
+    receipt.success === false &&
+    typeof receipt.error === 'string' &&
+    receipt.error.trim()
+  ) {
+    return { success: false, error: receipt.error };
+  }
+  if (
+    code !== 0 ||
+    receipt.success !== true ||
+    receipt.error !== undefined ||
+    typeof receipt.model !== 'string' ||
+    !receipt.model.trim() ||
+    typeof receipt.output !== 'string' ||
+    [...receipt.output.matchAll(/^=== JSON OUTPUT ===\r?$/gm)].length !== 1
+  )
+    return invalid;
+  const { envelope } = parseNativeResult(receipt.output);
+  if (
+    !envelope ||
+    envelope.success !== true ||
+    'error' in envelope ||
+    nativeResultFailure(receipt.output) ||
+    typeof envelope.llmCalled !== 'boolean' ||
+    envelope.llmCalled !== receipt.llmCalled ||
+    typeof envelope.executionKind !== 'string' ||
+    envelope.executionKind !== receipt.executionKind ||
+    ('agent' in envelope && envelope.agent !== options.agent)
+  )
+    return invalid;
+  const { llmCalled, executionKind } = envelope;
+  let observedModel: string | null = null;
+  if (llmCalled) {
+    if (
+      executionKind !== 'editorial-text' ||
+      options.agent !== 'editorial-agent' ||
+      typeof receipt.reportedModel !== 'string' ||
+      /^(?:none|unknown|default)?$/i.test(receipt.reportedModel.trim()) ||
+      receipt.reportedModel !== envelope.model
+    )
+      return invalid;
+    observedModel = receipt.reportedModel;
+  } else if (
+    receipt.reportedModel !== undefined ||
+    options.agent === 'editorial-agent' ||
+    (executionKind === 'e2e-smoke'
+      ? options.agent !== 'e2e-agent'
+      : !('agent' in envelope) ||
+        envelope.model !== receipt.model ||
+        executionKind !==
+          (options.agent === 'sdd-verify'
+            ? 'deterministic-verification'
+            : 'deterministic-domain-analysis'))
+  )
+    return invalid;
+  return { success: true, output: stdout.trim(), observedModel, llmCalled, executionKind };
+}
+
 /**
  * Execute with a specific provider
  */
@@ -300,7 +397,7 @@ async function executeWithProvider(
   options: GGADelegationOptions,
   provider: string,
   attempt: number,
-): Promise<{ success: boolean; output?: string; error?: string }> {
+): Promise<AttemptResult> {
   return new Promise((resolve) => {
     const delegatorPath = join(ROOT, 'src', 'orchestration', 'agent-delegator.ts');
 
@@ -308,10 +405,18 @@ async function executeWithProvider(
 
     // argv-array spawn via `node --import tsx`: no shell string, no quoting
     // hazards, hidden on Windows.
-    const args = ['--agent', options.agent, '--task', options.task, '--model', provider];
-    if (options.context) {
-      args.push('--context', options.context);
-    }
+    const requestId = randomUUID();
+    const args = [
+      '--agent',
+      options.agent,
+      '--task',
+      options.task,
+      '--model',
+      provider,
+      '--gga-id',
+      requestId,
+    ];
+    if (options.context) args.push('--context-stdin');
 
     const child = runNpxTsx(delegatorPath, args, {
       cwd: ROOT,
@@ -326,9 +431,11 @@ async function executeWithProvider(
 
     let stdout = '';
     let stderr = '';
+    child.stdin?.on('error', () => resolve({ success: false, error: 'Context pipe closed' }));
+    child.stdin?.end(options.context);
 
-    child.stdout?.on('data', (data) => {
-      stdout += data.toString();
+    child.stdout?.setEncoding('utf8').on('data', (data) => {
+      stdout += data;
     });
 
     child.stderr?.on('data', (data) => {
@@ -336,14 +443,7 @@ async function executeWithProvider(
     });
 
     child.on('close', (code) => {
-      if (code === 0) {
-        resolve({ success: true, output: stdout.trim() });
-      } else {
-        resolve({
-          success: false,
-          error: stderr.trim() || stdout.trim() || `Process exited with code ${code}`,
-        });
-      }
+      resolve(checkReceipt(code, stdout, stderr, requestId, provider, options));
     });
 
     child.on('error', (error) => {
@@ -353,7 +453,7 @@ async function executeWithProvider(
 }
 
 /**
- * Main delegation method with auto-switching
+ * @deprecated Use route-and-delegate for new tasks. See docs/gga-system.md.
  */
 export async function GuardianAngel(options: GGADelegationOptions): Promise<GGADelegationResult> {
   const startTime = Date.now();
@@ -373,7 +473,8 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
       success: false,
       output: '',
       error,
-      model: 'none',
+      ...unverified,
+      requestedModel: null,
       duration: Date.now() - startTime,
       attempts: 0,
       switchOccurred: false,
@@ -401,10 +502,13 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
       const result = await executeWithProvider(options, provider, attempt);
 
       if (result.success) {
-        log('info', `✓ Success with provider: ${provider}`);
+        log(
+          'info',
+          `✓ ${result.executionKind} (observed model: ${result.observedModel ?? 'none'})`,
+        );
 
         // Record switch if occurred
-        if (switchOccurred) {
+        if (switchOccurred && result.llmCalled) {
           state.switchHistory.push({
             timestamp: new Date().toISOString(),
             from: originalProvider,
@@ -429,7 +533,11 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
         return {
           success: true,
           output: result.output || '',
-          model: provider,
+          model: result.observedModel ?? 'none',
+          observedModel: result.observedModel,
+          requestedModel: provider,
+          llmCalled: result.llmCalled,
+          executionKind: result.executionKind,
           originalModel: switchOccurred ? originalProvider : undefined,
           duration: Date.now() - startTime,
           attempts: attempt,
@@ -469,10 +577,11 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
         success: false,
         output: '',
         error: result.error,
-        model: provider,
+        ...unverified,
+        requestedModel: provider,
         duration: Date.now() - startTime,
         attempts: attempt,
-        switchOccurred: false,
+        switchOccurred,
         exhaustedProviders,
       };
     } catch (error) {
@@ -493,7 +602,8 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
         success: false,
         output: '',
         error: errorStr,
-        model: provider,
+        ...unverified,
+        requestedModel: provider,
         duration: Date.now() - startTime,
         attempts: attempt,
         switchOccurred: i > 0,
@@ -513,10 +623,11 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
     success: false,
     output: '',
     error: finalError,
-    model: 'none',
+    ...unverified,
+    requestedModel: chain.at(-1) ?? null,
     duration: Date.now() - startTime,
     attempts: chain.length,
-    switchOccurred: true,
+    switchOccurred,
     exhaustedProviders,
   };
 }
@@ -526,7 +637,7 @@ export async function GuardianAngel(options: GGADelegationOptions): Promise<GGAD
 // =============================================================================
 
 /**
- * Quick delegation with auto-switching
+ * @deprecated Legacy alias of GuardianAngel. See docs/gga-system.md.
  */
 export const delegate = GuardianAngel;
 
@@ -656,11 +767,13 @@ function cli(): void {
 
     default:
       console.log(`
-Guardian Angel (GGA) - AI Provider Switcher v1.0
+Guardian Angel (GGA) - deprecated. For new tasks use delegate:run -- --task "<task>".
 
 Commands:
   delegate --agent <name> --task "<task>" [--preferred-model <model>] [--context "..."]
     Execute task with automatic provider switching on failure
+    Use only shareable context with deterministic helpers. CLI input and output can be visible.
+    requestedModel is a routing choice. model is the observed model or "none" without evidence.
 
   status
     Show current provider, exhausted providers, health status, and switch history
@@ -671,10 +784,7 @@ Commands:
   health <provider-id>
     Check health for specific provider
 
-Examples:
-  npx tsx src/tools/gga.ts delegate --agent sdd-apply --task "fix bug" --preferred-model opencode-zen-C/big-pickle
-  npx tsx src/tools/gga.ts status
-  npx tsx src/tools/gga.ts reset
+Migration: docs/gga-system.md
 
 Environment Variables:
   GGA_MODEL, ORCHESTRATOR_MODEL, AGENT_MODEL, FORCE_MODEL - Override detected model

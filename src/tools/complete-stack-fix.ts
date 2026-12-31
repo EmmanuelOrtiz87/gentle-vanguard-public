@@ -67,8 +67,6 @@ patch(
 );
 
 // 3. Fix adaptive-codex-windsurf-profile.ps1 - remove Notify-Change calls
-log('[3/6] Fix adaptive-codex-windsurf-profile.ps1...', 'yellow');
-patch('src/orchestration/adaptive-codex-windsurf-profile.ts', 'Notify-Change', '# NotifyChange');
 
 // 4. Create recovery scripts directory
 log('[4/6] Create recovery infrastructure...', 'yellow');

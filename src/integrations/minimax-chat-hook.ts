@@ -18,7 +18,7 @@ export function matchesSelector(command: string) {
   );
 }
 
-type Host = 'opencode' | 'copilot' | 'qoder' | 'minimax';
+type Host = 'opencode' | 'copilot' | 'minimax';
 
 export function scopedCommand(host: Host, id: unknown, command: unknown, powershell: boolean) {
   if (
@@ -50,25 +50,21 @@ export function scopedCommand(host: Host, id: unknown, command: unknown, powersh
   );
 }
 
-export function rewrite(
-  input: unknown,
-  windows = process.platform === 'win32',
-  host: 'minimax' | 'qoder' = 'minimax',
-) {
+export function rewrite(input: unknown, windows = process.platform === 'win32') {
   if (!input || typeof input !== 'object') return;
   const { hook_event_name, tool_name, tool_input, session_id } = input as Record<string, unknown>;
   if (
     hook_event_name !== 'PreToolUse' ||
-    tool_name !== (host === 'qoder' ? 'Bash' : 'bash') ||
+    tool_name !== 'bash' ||
     !tool_input ||
     typeof tool_input !== 'object'
   )
     return;
   const command = scopedCommand(
-    host,
+    'minimax',
     session_id,
     (tool_input as Record<string, unknown>).command,
-    windows && host !== 'qoder',
+    windows,
   );
   if (!command) return;
   return {
@@ -105,6 +101,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ? process.platform === 'win32' && !process.env.GITHUB_ACTIONS
         ? copilotHook(input)
         : undefined
-      : rewrite(input, undefined, host === 'qoder' ? host : 'minimax');
+      : rewrite(input);
   if (output) process.stdout.write(JSON.stringify(output));
 }

@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Gentle-Vanguard
 
 ## AI Concepts & Best Practices
@@ -247,7 +249,7 @@ graph LR
 
 - [ARCHITECTURE.md](../reference/ARCHITECTURE.md) - System design
 - [AI-CONFIGURATION.md](../guides/AI-CONFIGURATION.md) - AI setup
-- [INDEX.md](../../skills/INDEX.md) - Available skills
+- INDEX.md (referencia interna) - Available skills
 
 ### External Resources
 

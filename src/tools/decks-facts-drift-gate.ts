@@ -26,7 +26,7 @@
  *   - archivos de test      -> versionados cuyo nombre termina en
  *                               .test. o .spec. seguido de una extension de codigo
  *   - scripts npm           -> claves de `scripts` en package.json
- *   - apps                  -> directorios de `apps/` (sin dotfiles)
+ *   - apps                  -> directorios de `apps/` sin ocultos ni cuarentena local
  *   - quality gates         -> config/quality-gates.json
  *   - skills / nexus -> src/ops/stack-facts.ts (collectStackFacts)
  *   - agentes del roster -> config/agents.json
@@ -52,6 +52,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { collectStackFacts, countWatchtowerComponents } from '../ops/stack-facts.js';
+import { isQuarantinedApp } from '../ops/app-registry-coverage.js';
 
 // ─── Hechos del repo ────────────────────────────────────────────────────────
 
@@ -113,6 +114,7 @@ function walkFiles(dir: string, out: string[] = []): string[] {
   for (const name of entries) {
     if (IGNORED_DIRS.has(name)) continue;
     const full = join(dir, name);
+    if (isQuarantinedApp(relative(rootDir, full).replaceAll('\\', '/'))) continue;
     let isDir = false;
     try {
       isDir = statSync(full).isDirectory();
@@ -211,7 +213,12 @@ export function measureFacts(root: string): { facts: DeckFacts; source: 'git' | 
 
   let apps = 0;
   try {
-    apps = readdirSync(join(root, 'apps')).filter((n) => !n.startsWith('.')).length;
+    apps = readdirSync(join(root, 'apps'), { withFileTypes: true }).filter(
+      (entry) =>
+        entry.isDirectory() &&
+        !entry.name.startsWith('.') &&
+        !isQuarantinedApp('apps/' + entry.name),
+    ).length;
   } catch {
     apps = 0;
   }

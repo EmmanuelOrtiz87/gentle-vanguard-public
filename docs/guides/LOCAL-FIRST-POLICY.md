@@ -43,15 +43,11 @@ preserving token control. All 20 subagents keep `websearch: deny` / `webfetch: d
 
 ## Configuration Files
 
-Each AI tool has a local-first configuration:
+Apply local-first rules from AGENTS.md for all five approved clients.
 
 | Tool     | Config File                             | Purpose                                             |
 | -------- | --------------------------------------- | --------------------------------------------------- |
 | OpenCode | `opencode.json`                         | Agent permissions for websearch/codesearch/webfetch |
-| Cursor   | `.cursorrules`                          | IDE-specific local-first rules                      |
-| Windsurf | `.windsurf/config.json`                 | IDE configuration with restrictions                 |
-| Claude   | `CLAUDE.md`                             | Claude-specific local-first approach                |
-| Cline    | `.clinerules`                           | Cline plugin restrictions                           |
 | Copilot  | `.github/copilot-instructions.md`       | GitHub Copilot instructions                         |
 | VS Code  | `templates/editor/vscode/settings.json` | Editor settings with Copilot config                 |
 
@@ -100,13 +96,8 @@ Only bypass when ALL conditions met:
 ## Implementation Status
 
 - [x] opencode.json updated
-- [x] .cursorrules created
-- [x] .windsurf/config.json created
-- [x] CLAUDE.md created
-- [x] .clinerules created
 - [x] copilot-instructions.md updated
 - [x] VS Code settings.json updated
-- [x] Cline configs updated
 - [ ] AGENTS.md updated (in progress)
 - [ ] Documentation complete
 

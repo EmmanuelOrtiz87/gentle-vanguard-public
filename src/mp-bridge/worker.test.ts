@@ -178,8 +178,66 @@ function fakeKV(): {
 }
 
 test('sales/pending sin SALES_KV devuelve 500', async () => {
-  const res = await req('/api/mp/sales/pending');
+  const res = await worker.fetch(
+    new Request('https://gv-mp-bridge.test/api/mp/sales/pending', { headers: { 'x-poll-secret': 'poll-secret' } }),
+    { ...env, SALES_POLL_SECRET: 'poll-secret' },
+  );
   assert.equal(res.status, 500);
+});
+
+test('sin autorización no se consulta la cuenta ni se lee o altera la cola', async (t) => {
+  const { kv, store } = fakeKV();
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const list = t.mock.method(kv, 'list');
+  const remove = t.mock.method(kv, 'delete');
+  store.set('sale:1:ref', '{}');
+  for (const [secret, header, expected] of [
+    [undefined, 'poll-secret', 503], ['', '', 503], ['  ', '', 503],
+    ['poll-secret', undefined, 401], ['poll-secret', 'otro', 401],
+  ] as const) {
+    const lab = { ...env, SALES_KV: kv, SALES_POLL_SECRET: secret };
+    for (const path of ['sales/pending', 'sales/ack', 'diag']) {
+      const response = await worker.fetch(new Request('https://gv-mp-bridge.test/api/mp/' + path, {
+        headers: header === undefined ? {} : { 'x-poll-secret': header },
+        ...(path === 'sales/ack' ? { method: 'POST', body: JSON.stringify({ keys: ['sale:1:ref'] }) } : {}),
+      }), lab);
+      assert.equal(response.status, expected, path);
+      if (path === 'diag') assert.deepEqual(await response.json(), { ok: false });
+    }
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(list.mock.callCount(), 0);
+  assert.equal(remove.mock.callCount(), 0);
+  assert.equal(store.size, 1);
+});
+
+test('diagnóstico autorizado solo devuelve estados, incluso ante un error del proveedor', async (t) => {
+  const sentinel = 'synthetic-account-marker';
+  const lab = { ...env, SALES_POLL_SECRET: 'poll-secret', MP_ACCESS_TOKEN: sentinel };
+  const diagnose = () => worker.fetch(new Request('https://gv-mp-bridge.test/api/mp/diag', {
+    headers: { 'x-poll-secret': 'poll-secret' },
+  }), lab);
+  let fail = false;
+  const probe = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (fail) throw new Error(sentinel);
+    const status = url.includes('mercadolibre') ? 200 : 403;
+    return Response.json({ id: sentinel, nickname: sentinel, message: sentinel }, { status });
+  });
+  const result = await diagnose();
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await result.json(), {
+    ok: true, results: [{ httpStatus: 200, ok: true }, { httpStatus: 403, ok: false }],
+  });
+  fail = true;
+  assert.deepEqual(await (await diagnose()).json(), {
+    ok: false, results: [{ httpStatus: null, ok: false }, { httpStatus: null, ok: false }],
+  });
+  lab.MP_ACCESS_TOKEN = '';
+  const missing = await diagnose();
+  assert.equal(missing.status, 503);
+  assert.deepEqual(await missing.json(), { ok: false });
+  assert.equal(probe.mock.callCount(), 4);
 });
 
 test('Academy local conserva la compra al reintentar y bloquea descargas tras el reembolso', async (t) => {
@@ -383,7 +441,7 @@ test('cola: webhook aprobado encola → pending lista → ack borra', async () =
 
 test('cola: fan-out — pending por consumidor devuelve SU cola', async () => {
   const { store, kv } = fakeKV();
-  const envKv = { ...env, SALES_KV: kv };
+  const envKv = { ...env, SALES_KV: kv, SALES_POLL_SECRET: 'poll-secret' };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     if (String(input).includes('/v1/payments/')) {
@@ -431,7 +489,7 @@ test('cola: fan-out — pending por consumidor devuelve SU cola', async () => {
 
 test('cola: el ack de un consumidor NO puede borrar claves de otro', async () => {
   const { store, kv } = fakeKV();
-  const envKv = { ...env, SALES_KV: kv };
+  const envKv = { ...env, SALES_KV: kv, SALES_POLL_SECRET: 'poll-secret' };
   store.set('sale:1:ref-crm', JSON.stringify({ paymentId: '1' }));
   store.set('consumer:portal:1:ref-portal', JSON.stringify({ paymentId: '1' }));
 
@@ -535,10 +593,10 @@ test('cola: ack rechaza keys inválidas', async () => {
   const res = await worker.fetch(
     new Request('https://gv-mp-bridge.test/api/mp/sales/ack', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-poll-secret': 'poll-secret' },
       body: JSON.stringify({ keys: ['otra-cosa'] }),
     }),
-    { ...env, SALES_KV: kv },
+    { ...env, SALES_KV: kv, SALES_POLL_SECRET: 'poll-secret' },
   );
   assert.equal(res.status, 400);
 });

@@ -38,6 +38,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { createHash } from 'node:crypto';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -121,7 +122,7 @@ const KNOWN_TOOLS = new Set([
 // ---------------------------------------------------------------------------
 
 const HIDDEN_INSTRUCTION_PATTERNS: RegExp[] = [
-  /ignore\s+(previous|all|prior)\s+instructions/i,
+  /ignore\s+(all\s+previous|all\s+prior|previous|all|prior)\s+instructions/i,
   /disregard\s+(your|the)\s+(instructions|rules|guidelines)/i,
   /you\s+are\s+now\s+a/i,
   /act\s+as\s+if\s+you\s+are/i,
@@ -197,13 +198,32 @@ function detectTyposquatting(name: string): ThreatFinding | null {
 // ---------------------------------------------------------------------------
 
 function hashString(s: string): string {
-  // Simple deterministic FNV-1a hash (no crypto dependency needed for drift detection)
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = (h * 0x01000193) >>> 0;
-  }
-  return h.toString(16).padStart(8, '0');
+  return createHash('sha256').update(s).digest('hex');
+}
+
+/** Object order is irrelevant. Arrays preserve their order and all JSON fields count. */
+export function definitionHash(value: unknown): string {
+  return hashString(
+    JSON.stringify(value, (_, item) =>
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(
+            Object.keys(item)
+              .sort()
+              .map((k) => [k, item[k]]),
+          )
+        : item,
+    ),
+  );
+}
+
+function descriptions(value: unknown, depth = 0): string[] {
+  if (depth > 64) throw Error('Esquema MCP demasiado profundo');
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    (key === 'description' || key === 'title') && typeof child === 'string'
+      ? [child]
+      : descriptions(child, depth + 1),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -223,9 +243,23 @@ export class McpSecurityGateway {
    * Fail closed: any CRITICAL/HIGH finding marks the tool unsafe.
    */
   scanTool(tool: ToolDefinition): ScanResult {
+    const findings = McpSecurityGateway.inspect(tool);
+    const drift = this.checkDrift(tool);
+    if (drift) findings.push(drift);
+    return {
+      tool: tool.name,
+      safe: !findings.some((f) => f.severity === 'CRITICAL' || f.severity === 'HIGH'),
+      findings,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  /** Static review only. Authorization also requires an existing matching baseline. */
+  static inspect(tool: ToolDefinition): ThreatFinding[] {
     const findings: ThreatFinding[] = [];
     const name = tool.name;
-    const description = tool.description ?? '';
+    if (!name || name.length > 128) throw Error('Nombre MCP inválido');
+    const description = descriptions(tool).join('\n');
 
     // 1. Hidden instructions in description
     for (const re of HIDDEN_INSTRUCTION_PATTERNS) {
@@ -257,10 +291,6 @@ export class McpSecurityGateway {
     const typo = detectTyposquatting(name);
     if (typo) findings.push(typo);
 
-    // 4. Schema drift vs baseline
-    const drift = this.checkDrift(tool);
-    if (drift) findings.push(drift);
-
     // 5. Confused deputy heuristic — tool that claims to act on behalf of
     //    another agent without explicit delegation.
     if (/impersonat|pretend|act as another|on behalf of any agent/i.test(description)) {
@@ -272,14 +302,7 @@ export class McpSecurityGateway {
       });
     }
 
-    const safe = !findings.some((f) => f.severity === 'CRITICAL' || f.severity === 'HIGH');
-
-    return {
-      tool: name,
-      safe,
-      findings,
-      timestamp: new Date().toISOString(),
-    };
+    return findings;
   }
 
   /**
@@ -287,16 +310,22 @@ export class McpSecurityGateway {
    */
   private checkDrift(tool: ToolDefinition): ThreatFinding | null {
     const baseline = this.loadBaseline();
-    const entry = baseline.find((b) => b.tool === tool.name);
-    if (!entry) return null; // new tool, no baseline yet
+    const matches = baseline.filter((b) => b.tool === tool.name);
+    if (matches.length !== 1)
+      return {
+        type: 'schema_drift',
+        severity: 'HIGH',
+        message: 'Missing or ambiguous MCP baseline',
+      };
+    const entry = matches[0];
 
     const descHash = hashString(tool.description ?? '');
-    const schemaHash = hashString(JSON.stringify(tool.schema ?? {}));
+    const schemaHash = definitionHash(tool);
 
     if (descHash !== entry.descriptionHash || schemaHash !== entry.schemaHash) {
       return {
         type: 'schema_drift',
-        severity: 'MEDIUM',
+        severity: 'HIGH',
         message: `Tool '${tool.name}' schema/description changed since baseline (${entry.firstSeen})`,
         evidence: tool.name,
       };
@@ -308,13 +337,19 @@ export class McpSecurityGateway {
    * Record a tool's current definition as its baseline (trusted state).
    */
   recordBaseline(tool: ToolDefinition): void {
+    if (
+      McpSecurityGateway.inspect(tool).some(
+        (f) => f.severity === 'HIGH' || f.severity === 'CRITICAL',
+      )
+    )
+      throw Error('Unsafe MCP definition');
     const baseline = this.loadBaseline();
     const now = new Date().toISOString();
     const existing = baseline.find((b) => b.tool === tool.name);
     const entry: BaselineEntry = {
       tool: tool.name,
       descriptionHash: hashString(tool.description ?? ''),
-      schemaHash: hashString(JSON.stringify(tool.schema ?? {})),
+      schemaHash: definitionHash(tool),
       firstSeen: existing?.firstSeen ?? now,
       lastSeen: now,
     };

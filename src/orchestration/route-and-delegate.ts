@@ -29,6 +29,7 @@
  *   `migration` es opcional: solo aparece cuando el pedido activó la migración.
  */
 
+import { localModelEvidence } from './local-model-evidence.js';
 import { localEditorialOnly } from '../agents/editorial-local.js';
 import { existsSync, mkdirSync, appendFileSync } from 'fs';
 import { basename, join, resolve } from 'path';
@@ -89,6 +90,8 @@ interface RouteResult {
     hallucinationGuard: string;
   };
   delegation: {
+    modelEvidence?: ReturnType<typeof delegationEvidence>;
+    localReliability?: ReturnType<typeof localModelEvidence>;
     editorial?: ReturnType<typeof parseNativeResult>['envelope'];
     success: boolean;
     duration: number;
@@ -414,6 +417,11 @@ async function main(): Promise<void> {
       : isEditorial
         ? 'editorial-envelope'
         : undefined;
+  const modelEvidence = delegationEvidence(result, editorial);
+  const localReliability =
+    tenantId === DEFAULT_TENANT_ID
+      ? localModelEvidence(modelEvidence.observedModel, ROOT)
+      : undefined;
   const effectiveModel = typeof editorial?.model === 'string' ? editorial.model : result.model;
   const e2e = rec.recommended === 'e2e-agent' ? e2eCounts(nativeEnvelope) : undefined;
   // Guard de adjuntos (incidente 2026-11-20): si el cuerpo editorial trae markup
@@ -448,6 +456,8 @@ async function main(): Promise<void> {
       success: result.success,
       duration: result.duration,
       model: effectiveModel,
+      modelEvidence,
+      localReliability,
       e2e,
       executionKind: result.executionKind,
       llmCalled: result.llmCalled,
@@ -480,6 +490,7 @@ async function main(): Promise<void> {
   // 3. Feedback loop: persist routing hit for the adaptive router
   persistHit({
     timestamp: new Date().toISOString(),
+    modelEvidence,
     task: isEditorial ? undefined : task,
     domain: rec.domain,
     agent: rec.recommended,
@@ -612,3 +623,31 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
 export { recommend, persistHit, extractArtifactDir, recordRoutingOutcome };
 export type { RouteResult };
+
+/** The agent's configured model can differ from a successful editorial fallback. */
+export function delegationEvidence(
+  result: { model: string; success: boolean; llmCalled?: boolean },
+  editorial?: Record<string, unknown>,
+) {
+  const reportedModel = typeof editorial?.model === 'string' ? editorial.model : null;
+  const observedModel =
+    result.success &&
+    result.llmCalled === true &&
+    editorial?.llmCalled === true &&
+    reportedModel?.startsWith('ollama/') &&
+    editorial.observedModel === reportedModel
+      ? reportedModel
+      : null;
+  return {
+    requestedModel: result.model,
+    reportedModel,
+    observedModel,
+    inference: observedModel
+      ? 'provider-confirmed'
+      : result.llmCalled === true
+        ? 'agent-reported'
+        : result.llmCalled === false
+          ? 'not-called'
+          : 'unknown',
+  };
+}

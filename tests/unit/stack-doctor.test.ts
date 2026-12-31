@@ -40,7 +40,7 @@ function fixture(): string {
       watcher: { ignore: ['node_modules/**'] },
     }),
   );
-  for (const tool of ['opencode', 'codex', 'zcode', 'minimax', 'vscode', 'antigravity']) {
+  for (const tool of ['opencode', 'codex', 'minimax', 'vscode', 'antigravity']) {
     writeFileSync(join(root, 'config', `tool-${tool}.json`), '{}');
   }
   writeFileSync(join(root, '.runtime', 'gentle-vanguard.db'), 'fixture');

@@ -47,6 +47,44 @@ describe('health-check single source', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('runs the local TypeScript entry with the original flags and propagates failure', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gv health compiler '));
+    try {
+      const compiler = 'node_modules/typescript/bin/tsc';
+      const server = 'dist/scripts/mcp/skill-server.js';
+      for (const file of [compiler, server, 'scripts/mcp/skill-server.ts']) {
+        mkdirSync(resolve(dir, file, '..'), { recursive: true });
+        writeFileSync(
+          join(dir, file),
+          file === server ? 'console.log(JSON.stringify({result:{tools:[{}]}}));' : '',
+        );
+      }
+      const expected = [
+        '--noEmit',
+        '--noEmitOnError',
+        '-p',
+        'tsconfig.json',
+        '--skipLibCheck',
+        '--incremental',
+        '--tsBuildInfoFile',
+        '.runtime/tsc-health.tsbuildinfo',
+      ];
+      for (const status of [0, 1]) {
+        writeFileSync(
+          join(dir, compiler),
+          "require('node:fs').writeFileSync('args.json',JSON.stringify(process.argv.slice(2)));process.exitCode=" +
+            status,
+        );
+        const result = runNpxTsxSync(CANONICAL, ['--component', 'mcp'], { cwd: dir });
+        assert.deepEqual(JSON.parse(readFileSync(join(dir, 'args.json'), 'utf8')), expected);
+        assert.equal(result.status, status, result.stdout + result.stderr);
+        assert.match(result.stdout, /MCP tools\/list responds/);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('canonical exists', () => {
     assert.ok(existsSync(CANONICAL));
   });

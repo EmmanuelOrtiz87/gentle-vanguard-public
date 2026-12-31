@@ -48,7 +48,10 @@ test('Host reports preserve scopes, isolate parse errors and reuse both successf
     command: 'engram',
     args: ['mcp', '--tools=agent', ...(project ? ['--project=gentle-vanguard'] : [])],
   });
-  put(join(root, '.qoder/settings.json'), JSON.stringify({ mcpServers: { engram: make(false) } }));
+  put(
+    join(root, '.config/opencode/opencode.json'),
+    JSON.stringify({ mcp: { servers: { engram: make(false) } } }),
+  );
   for (const file of ['.vscode/mcp.json', 'Code/User/mcp.json']) {
     put(join(root, file), JSON.stringify({ servers: { engram: make(true) } }));
   }

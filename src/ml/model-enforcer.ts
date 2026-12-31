@@ -24,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { writeSessionConfig } from '../tools/opencode-session-scope.js';
 import {
   inferenceEvidencePath,
+  findInferenceEntry,
   inferenceVerdictFor,
   loadInferenceEvidence,
   type InferenceEvidenceFile,
@@ -91,6 +92,14 @@ function fits(entry: ModelEntry, needs: Requirements) {
   );
 }
 
+export type CandidateDecision = {
+  id: string;
+  tools: boolean;
+  window: number | null;
+  hostCompatible: boolean;
+  quota: 'exhausted' | 'unknown';
+  reason: string;
+};
 export function resolveTargetModel(
   status: {
     healthy: string[];
@@ -98,19 +107,61 @@ export function resolveTargetModel(
     qualified: string[];
     disqualified?: string[];
     unreachable?: string[];
+    quotaFailures?: string[];
   },
   preferred: { model: string; provider: string },
   registry: ModelRegistry,
   needs: Requirements = {},
+  diagnostics?: CandidateDecision[],
 ): { target: { model: string; provider: string } | null; reason: string } {
   const excluded = new Set([...(status.unreachable ?? []), ...(status.disqualified ?? [])]);
   const { fallbackModel, substrateModel } = readPreference();
   const candidates = [];
   for (const [id, entry] of Object.entries(registry.models)) {
-    if (excluded.has(id) || !declaresTools(registry, id) || !fits(entry, needs)) continue;
     const provider = entry.provider ?? id.split('/')[0];
     const native = EXTERNAL_SUBSTRATE_PROVIDERS.has(provider);
-    if (native && (provider !== needs.host || id !== needs.nativeModel)) continue;
+
+    const tools = declaresTools(registry, id);
+    const hostCompatible = !native || (provider === needs.host && id === needs.nativeModel);
+    const quota =
+      status.disqualified?.includes(id) && status.quotaFailures?.includes(id)
+        ? 'exhausted'
+        : 'unknown';
+    const decision: CandidateDecision = {
+      id,
+      tools,
+      window: entry.contextWindow ?? null,
+      hostCompatible,
+      quota,
+      reason: 'eligible',
+    };
+    diagnostics?.push(decision);
+    if (excluded.has(id)) {
+      decision.reason =
+        quota === 'exhausted'
+          ? 'quota'
+          : status.disqualified?.includes(id)
+            ? 'inference'
+            : 'unreachable';
+      continue;
+    }
+    if (!tools) {
+      decision.reason = 'tools';
+      continue;
+    }
+    if (!fits(entry, needs)) {
+      decision.reason = needs.capabilities?.some((c) => !entry.capabilities?.includes(c))
+        ? 'capability'
+        : entry.contextWindow === undefined
+          ? 'unknown-window'
+          : 'budget';
+      continue;
+    }
+    if (!hostCompatible) {
+      decision.reason = 'host';
+      continue;
+    }
+
     const qualified = status.qualified.includes(id);
     const kind = modelCostClass(id, entry);
     const local = kind === 'local';
@@ -124,13 +175,24 @@ export function resolveTargetModel(
     const preferredId = id === preferred.model;
     const fallback = id === fallbackModel && entry.tier === 'free';
     const healthy = status.healthy.includes(id) || qualified;
-    if (local && !healthy) continue;
-    if (kind === 'free' && !preferredId && !fallback && !healthy) continue;
-    if (paid && needs.host && !qualified && !preferredId) continue;
+    if (local && !healthy) {
+      decision.reason = 'local-health';
+      continue;
+    }
+    if (kind === 'free' && !preferredId && !fallback && !healthy) {
+      decision.reason = 'free-health';
+      continue;
+    }
+    if (paid && needs.host && !qualified && !preferredId) {
+      decision.reason = 'metered-access';
+      continue;
+    }
     // A catalog listing alone does not demonstrate access to a paid plan.
     const activePlan = subscription && (native || qualified);
-    if (needs.host && subscription && !activePlan && !preferredId && id !== substrateModel)
+    if (needs.host && subscription && !activePlan && !preferredId && id !== substrateModel) {
+      decision.reason = 'subscription';
       continue;
+    }
     const priority = local ? 4 : paid ? 3 : activePlan ? 0 : subscription ? 2 : 1;
     const preference = native ? 0 : preferredId ? 1 : fallback ? 2 : 3;
     const penalty = needs.reliability?.find((row) => row.model === id)?.penalty ?? 0;
@@ -145,6 +207,8 @@ export function resolveTargetModel(
       a.preference - b.preference,
   );
   const best = candidates[0];
+  for (const row of diagnostics ?? [])
+    if (row.reason === 'eligible') row.reason = row.id === best?.id ? 'selected' : 'lower-rank';
   if (!best)
     return {
       target: null,
@@ -269,6 +333,7 @@ function checkModelHealth(registry: ModelRegistry): {
   qualified: string[];
   disqualified: string[];
   unreachable: string[];
+  quotaFailures: string[];
 } {
   const evidence = loadProviderEvidence();
   const cutoff = Date.now() - EVIDENCE_TTL_MS;
@@ -284,6 +349,7 @@ function checkModelHealth(registry: ModelRegistry): {
   const unhealthy: string[] = [];
   const qualified: string[] = [];
   const disqualified: string[] = [];
+  const quotaFailures: string[] = [];
   const unreachable: string[] = [];
   let evidenceAgeHours: number | null = null;
 
@@ -298,6 +364,7 @@ function checkModelHealth(registry: ModelRegistry): {
     const verdict = inferenceVerdictFor(inference, id, now);
     if (verdict === 'FAIL') {
       disqualified.push(id);
+      if (findInferenceEntry(inference, id)?.quota === true) quotaFailures.push(id);
       unhealthy.push(id);
       continue;
     }
@@ -333,7 +400,15 @@ function checkModelHealth(registry: ModelRegistry): {
     }
   }
 
-  return { healthy, unhealthy, evidenceAgeHours, qualified, disqualified, unreachable };
+  return {
+    healthy,
+    unhealthy,
+    evidenceAgeHours,
+    qualified,
+    disqualified,
+    unreachable,
+    quotaFailures,
+  };
 }
 
 function sessionRequirements(args: string[]): Requirements {
@@ -371,8 +446,9 @@ function evaluate(needs: Requirements, prompt = '') {
   needs.reliability = reliability.filter((row) => Object.hasOwn(registry.models, row.model));
   needs.inputTokens ??= estimate.inputTokens;
   needs.outputTokens ??= estimate.outputTokens;
-  const { target, reason } = resolveTargetModel(status, preferred, registry, needs);
-  return { registry, preferred, status, target, reason, needs, estimate };
+  const diagnostics: CandidateDecision[] = [];
+  const { target, reason } = resolveTargetModel(status, preferred, registry, needs, diagnostics);
+  return { registry, preferred, status, target, reason, needs, estimate, diagnostics };
 }
 
 /** Read-only advice for an already sanitized task. Never changes a running host. */
@@ -382,7 +458,7 @@ export function recommendTask(prompt: string) {
 }
 
 function enforceModel(needs: Requirements, preview: boolean): void {
-  const { registry, preferred, status, target, reason, estimate } = evaluate(needs);
+  const { registry, preferred, status, target, reason, estimate, diagnostics } = evaluate(needs);
   if (preview) {
     console.log(
       JSON.stringify(
@@ -391,6 +467,7 @@ function enforceModel(needs: Requirements, preview: boolean): void {
           reason,
           needs,
           estimate,
+          diagnostics,
           qualified: status.qualified,
           disqualified: status.disqualified,
           unreachable: status.unreachable,

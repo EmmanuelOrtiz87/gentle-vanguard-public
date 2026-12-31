@@ -156,12 +156,8 @@ export async function checkCliGuard() {
 const MCP_HOST_CONFIGS = [
   '.mcp.json',
   'config/mcp-registry.json',
-  '.zcode/config.json',
   'opencode.json',
   '.opencode/mcp.json',
-  '.kimi-code/mcp.json',
-  '.cursor/config.json',
-  '.cline/config.json',
   '.antigravity/config.json',
 ];
 
@@ -314,7 +310,7 @@ export function collectWindowsScripts(root = ROOT): string[] {
  * cmd.exe/powershell por evento aunque el stack no spawnee nada (medido
  * 2026-12-22: `.codex/hooks.json` usaba `$(git rev-parse ...)` sin override).
  */
-const HOST_HOOK_CONFIGS = ['.codex/hooks.json', '.cursor/hooks.json', '.claude/settings.json'];
+const HOST_HOOK_CONFIGS = ['.codex/hooks.json'];
 
 /** Puro: audita comandos de hooks declarados en un JSON de config de host. */
 export function auditHostHookCommands(rel: string, content: string): string[] {

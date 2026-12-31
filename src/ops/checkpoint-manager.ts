@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   renameSync,
+  statfsSync,
   writeFileSync,
 } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'crypto';
 import { runNpxTsxSync } from '../core/run-command.js';
+import { continuityReserve } from './continuity-space.js';
 import { readJsonOrNull, readJsonOrThrow } from '../core/json-io.js';
 
 export interface CheckpointManifestFile {
@@ -57,6 +61,7 @@ export interface StartupCheckpointPhaseResult {
   ok: boolean;
   stdout: string;
   diagnostic?: string;
+  inventory?: { directories: number; withoutDate: number };
 }
 
 export interface StartupCheckpointResult {
@@ -68,23 +73,62 @@ function runCheckpointPhase(
   root: string,
   args: string[],
   execute: typeof runNpxTsxSync,
+  startupLabel?: string,
 ): StartupCheckpointPhaseResult {
   try {
+    const started = Date.now();
     const result = execute(fileURLToPath(import.meta.url), args, {
       cwd: root,
-      timeout: args[0] === 'create' ? 90_000 : 30_000,
+      timeout: startupLabel !== undefined ? 240_000 : args[0] === 'create' ? 90_000 : 30_000,
       maxBuffer: 16 * 1024 * 1024,
     });
-    // The existing prune CLI reports per-directory failures on stderr, even at exit zero.
-    const partial = args[0] === 'prune' && result.stderr.includes('[CHECKPOINT] Failed to prune ');
+    const partial =
+      args[0] === 'list' && result.stderr.includes('[CHECKPOINT] Skipping corrupt manifest:');
     if (result.status !== 0 || result.error || partial) {
       const reason =
         result.error?.message ??
-        (partial ? 'checkpoint retention incomplete' : `checkpoint exited ${result.status}`);
+        (partial ? 'checkpoint inventory incomplete' : `checkpoint exited ${result.status}`);
       return {
         ok: false,
         stdout: result.stdout,
         diagnostic: `${reason}; ${result.stderr.trim().slice(-800)}`,
+      };
+    }
+    if (startupLabel !== undefined) {
+      // The subprocess can exit successfully even if its receipt is missing or unrelated.
+      const receipt: unknown = JSON.parse(result.stdout);
+      if (
+        !receipt ||
+        typeof receipt !== 'object' ||
+        !('checkpointId' in receipt) ||
+        typeof receipt.checkpointId !== 'string' ||
+        !/^ckpt-[0-9]{17}-[a-f0-9]{8}$/.test(receipt.checkpointId)
+      )
+        throw new Error('Invalid startup checkpoint receipt');
+      const id = receipt.checkpointId;
+      const stored = readJsonOrThrow<CheckpointManifest>(getManifestPath(root, id));
+      if (
+        !validManifest(stored, id) ||
+        stored.label !== startupLabel ||
+        Date.parse(stored.createdAt) < started ||
+        Date.parse(stored.createdAt) > Date.now() ||
+        !isDeepStrictEqual(receipt, stored) ||
+        !lstatSync(join(getCheckpointDir(root), id)).isDirectory()
+      )
+        throw new Error('Startup checkpoint receipt does not match creation');
+    }
+    if (args[0] === 'list') {
+      const entries: unknown = JSON.parse(result.stdout);
+      if (!Array.isArray(entries) || entries.some((entry) => typeof entry?.id !== 'string')) {
+        throw new Error('Invalid checkpoint inventory');
+      }
+      return {
+        ok: true,
+        stdout: result.stdout,
+        inventory: {
+          directories: entries.length,
+          withoutDate: entries.filter((entry) => !entry.createdAt).length,
+        },
       };
     }
     return { ok: true, stdout: result.stdout };
@@ -106,16 +150,21 @@ export function runCheckpointCreation(
   return runCheckpointPhase(root, ['create', '--label', label, '--no-prune'], execute);
 }
 
-/** Owner-approved separate budgets: retention cannot invalidate a completed creation. */
+/** Both startup phases report inventory only. Pruning requires an explicit separate action. */
 export function runStartupCheckpoint(
   root: string,
   label: string,
   execute: typeof runNpxTsxSync = runNpxTsxSync,
 ): StartupCheckpointResult {
-  const creation = runCheckpointCreation(root, label, execute);
+  const creation = runCheckpointPhase(
+    root,
+    ['create', '--label', label, '--no-prune'],
+    execute,
+    label,
+  );
   return {
     creation,
-    retention: creation.ok ? runCheckpointPhase(root, ['prune', '3'], execute) : null,
+    retention: creation.ok ? runCheckpointPhase(root, ['list'], execute) : null,
   };
 }
 
@@ -167,13 +216,19 @@ const EXCLUDED_DIRS = new Set([
 // A user's nested artifacts/health directory must still be protected.
 const TELEMETRY_DIRS = new Set(['live-metrics', 'contract-results', 'health']);
 
-function collectSessionFiles(dirPath: string, maxDepth: number = 6, topLevel = true): string[] {
+function collectSessionFiles(
+  dirPath: string,
+  maxDepth: number = 6,
+  topLevel = true,
+  strict = false,
+): string[] {
   const files: string[] = [];
   if (maxDepth <= 0) return files;
   let entries;
   try {
     entries = readdirSync(dirPath, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return files;
   }
   for (const entry of entries) {
@@ -181,7 +236,7 @@ function collectSessionFiles(dirPath: string, maxDepth: number = 6, topLevel = t
       if (EXCLUDED_DIRS.has(entry.name) || /^evolution-\d{4}-\d{2}-\d{2}$/.test(entry.name))
         continue;
       if (topLevel && TELEMETRY_DIRS.has(entry.name)) continue;
-      files.push(...collectSessionFiles(join(dirPath, entry.name), maxDepth - 1, false));
+      files.push(...collectSessionFiles(join(dirPath, entry.name), maxDepth - 1, false, strict));
     } else if (entry.isFile()) {
       files.push(join(dirPath, entry.name));
     }
@@ -189,10 +244,48 @@ function collectSessionFiles(dirPath: string, maxDepth: number = 6, topLevel = t
   return files;
 }
 
+/** Estimate the actual copy set before each automatic reservation. This is not a disk lock. */
+export function assertStartupCheckpointSpace(
+  root: string,
+  space: (path: string) => { bsize: number; bavail: number } = statfsSync,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const session = getSessionRoot(root);
+  const destination = getCheckpointDir(root);
+  const volume = existsSync(destination) ? destination : session;
+  const files = collectSessionFiles(session, 6, true, true);
+  const sizes = files.map((file) => {
+    const info = lstatSync(file);
+    if (!info.isFile()) throw Error('Checkpoint input changed during inventory');
+    return info.size;
+  });
+  const { bsize, bavail } = space(volume);
+  const available = bsize * bavail;
+  const reserve = 512 * 1024 ** 2 + continuityReserve(root, volume, env);
+  const copy = sizes.reduce((sum, size) => sum + Math.max(1, Math.ceil(size / bsize)) * bsize, 0);
+  const required = copy + reserve;
+  if (
+    !Number.isSafeInteger(bsize) ||
+    bsize <= 0 ||
+    !Number.isSafeInteger(bavail) ||
+    bavail < 0 ||
+    !Number.isSafeInteger(available) ||
+    !Number.isSafeInteger(required)
+  )
+    throw Error('Invalid checkpoint volume statistics');
+  if (available < required)
+    throw Error(
+      `Insufficient checkpoint space: ${available} bytes available, ${required} required including ${reserve} reserve`,
+    );
+  return { available, required, reserve, copy, files: files.length };
+}
+
 /** A reservation or broken manifest must never consume a retention slot.
  * File integrity remains a separate, explicit verifyCheckpoint operation. */
 export function hasCheckpointManifest(root: string, id: string): boolean {
-  const manifest = readJsonOrNull<CheckpointManifest>(getManifestPath(root, id));
+  return validManifest(readJsonOrNull<CheckpointManifest>(getManifestPath(root, id)), id);
+}
+function validManifest(manifest: CheckpointManifest | null, id: string): boolean {
   if (
     !manifest ||
     manifest.checkpointId !== id ||

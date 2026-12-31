@@ -35,7 +35,7 @@ la venta al CRM/hoja).
 | `MP_WEBHOOK_SECRET` | ✅ | Clave secreta de Webhooks de la aplicación de Mercado Pago. |
 | `MP_PUBLIC_KEY` | Activador | El activador la configura. El flujo alojado utiliza el enlace de Checkout Pro. |
 | `SALES_KV` | ✅ | Espacio KV para cotizaciones, colas de ventas y certificados. Conservar el mismo espacio en los despliegues. |
-| `SALES_POLL_SECRET` | ✅ | Secreto compartido con CRM y portal. Debe estar definido para proteger las colas. |
+| `SALES_POLL_SECRET` | ✅ | Secreto compartido con CRM y portal. Obligatorio para consultar y confirmar ventas, publicar certificados y ejecutar el diagnóstico. |
 | `MP_BRIDGE_SECRET` | opcional | Si está definida, `/api/mp/preference` exige header `x-bridge-secret`. Protege contra uso abusivo del endpoint. |
 | `CRM_WEBHOOK_URL` | opcional | URL que recibe la venta confirmada (POST JSON `{ event: "mp_sale", paymentId, status, amount, externalReference, payerEmail, ... }`). Ej: el Apps Script de la landing (misma hoja de leads) o un endpoint del CRM. |
 | `ALLOWED_ORIGINS` | opcional | CSV de orígenes CORS. Default: `https://gentlevanguard.github.io` + localhost. |
@@ -268,6 +268,20 @@ webhook MP → verifica pago
   Reenvía `nextCursor` como `cursor` y conserva el avance en memoria si se agota el tiempo.
   El portal nunca borra las ventas de la cola. El CRM confirma solo sus propias claves.
 
+## Acceso de CRM y portal
+
+Configurá el mismo `SALES_POLL_SECRET` en el Worker y los consumidores. Enviá el valor
+solo en la cabecera `x-poll-secret`. Sin secreto configurado en el Worker, la cola,
+el espejo de certificados y el diagnóstico responden 503. Si falta la cabecera o el
+valor no coincide, responden 401. Este control no cambia el checkout público.
+
+El portal publica el espejo por `POST /api/mp/cert/mirror`. La consulta pública
+`GET /api/mp/cert/<código>` conserva el vencimiento que se fijó al publicar el
+certificado (730 días). La consulta tampoco restaura vencimientos que ya se perdieron.
+Cada consulta de un certificado existente suma una lectura y una escritura auxiliares
+en KV. El contador `cert-views:<código>` expira tras 24 horas de inactividad. Puede perder
+incrementos concurrentes y su disponibilidad no condiciona la verificación.
+
 ## Troubleshooting (conocimiento absorbido 2026-09-21)
 
 ### 403 "At least one policy returned UNAUTHORIZED"
@@ -276,8 +290,12 @@ Código MP `PA_UNAUTHORIZED_RESULT_FROM_POLICIES` — la cuenta está bloqueada 
 sus API keys revocadas por el Policy Agent de MercadoPago. El token falla en
 TODOS los endpoints (incluso `GET /users/me`), no solo en preferencias.
 
-Diagnóstico: `GET {bridge}/api/mp/diag` (prueba `/users/me` en
-`api.mercadolibre.com` y `api.mercadopago.com` sin exponer el token).
+Para diagnosticarlo, usá `GET {bridge}/api/mp/diag` con la cabecera `x-poll-secret`.
+El Worker prueba `/users/me` primero en `api.mercadolibre.com` y después en
+`api.mercadopago.com`. Devuelve el estado de cada consulta en `results`, en ese orden,
+sin datos de cuenta ni cuerpos del proveedor. `httpStatus: null` indica que la sonda
+falló sin obtener un estado utilizable. El campo global `ok` es verdadero si al menos
+una consulta tuvo éxito.
 
 Causas y soluciones (en orden):
 1. **Validación de identidad incompleta** → Perfil MP → completar validación.

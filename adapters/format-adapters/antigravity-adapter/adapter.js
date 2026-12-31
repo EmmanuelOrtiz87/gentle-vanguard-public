@@ -108,7 +108,7 @@ function mapSkillToAgentRole(skillName) {
 
 /**
  * Generate AGENTS.md from Gentle-Vanguard skills
- * AGENTS.md is cross-tool compatible (Antigravity, Cursor, Claude Code)
+ * AGENTS.md is cross-tool compatible (Antigravity, Codex, OpenCode)
  */
 function generateAGENTSmd(skillsDir, outputPath) {
   const files = fs
@@ -117,7 +117,7 @@ function generateAGENTSmd(skillsDir, outputPath) {
     .map((f) => path.join(skillsDir, f));
 
   let agentsMd = '# Agents Configuration\n\n';
-  agentsMd += '> Cross-tool compatible: Antigravity, Cursor, Claude Code\n\n';
+  agentsMd += '> Cross-tool compatible: Antigravity, Codex, OpenCode\n\n';
 
   for (const file of files) {
     const content = fs.readFileSync(file, 'utf-8');

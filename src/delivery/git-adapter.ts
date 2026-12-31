@@ -217,6 +217,34 @@ export function ghAvailable(): boolean {
   return r.ok;
 }
 
+export type RollbackTarget = { branch: string } | { prNumber: number };
+
+/** Check checkpoint values before touching Git, GitHub or the worktree. */
+export function validRollbackTarget(target: RollbackTarget): boolean {
+  if (!('branch' in target)) {
+    return Number.isSafeInteger(target.prNumber) && target.prNumber > 0;
+  }
+  const { branch } = target;
+  return (
+    typeof branch === 'string' &&
+    !/^(main|develop|HEAD|refs)$/i.test(branch) &&
+    !/^refs\//i.test(branch) &&
+    !branch.includes('..') &&
+    branch
+      .split('/')
+      .every(
+        (part) => /^[\p{L}\p{N}_][\p{L}\p{N}_.+-]*$/u.test(part) && !/(\.lock|\.)$/i.test(part),
+      )
+  );
+}
+
+export function rollbackRemote(target: RollbackTarget): boolean {
+  if (!validRollbackTarget(target) || !ghAvailable()) return false;
+  return 'branch' in target
+    ? runGit(['push', 'origin', '--delete', 'refs/heads/' + target.branch]).ok
+    : runGh(['pr', 'close', String(target.prNumber)]).ok;
+}
+
 export function ghRepo(): string {
   const r = runGh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']);
   return r.ok ? r.stdout : '';

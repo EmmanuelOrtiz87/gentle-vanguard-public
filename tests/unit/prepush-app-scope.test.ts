@@ -17,6 +17,57 @@ const read = (path: string): string | null => {
 const sameContent = (path: string): [string | null, string | null] => [read(path), read(path)];
 
 describe('clasificador de alcance de apps', () => {
+  it('selecciona los tres consumidores del precio de Academy solo para su archivo compartido', () => {
+    const prices = 'apps/academy-web/data/store/pricing.json';
+    const consumers = ['academy-crm', 'academy-landing', 'academy-portal', 'academy-web'];
+    assert.deepEqual(classifyAppScope([prices]).apps, consumers);
+    assert.deepEqual(
+      classifyAppScope([prices, 'apps/academy-landing/catalog.json', prices]).apps,
+      consumers,
+    );
+    for (const other of [
+      'data/pricing.json',
+      'data/store/pricing.json.bak',
+      'data/store/example.json',
+    ]) {
+      assert.deepEqual(classifyAppScope(['apps/academy-web/' + other]).apps, ['academy-web']);
+    }
+  });
+
+  it('incluye a Connect para cada import del puente y a CRM para el catálogo', () => {
+    const bridge = read('apps/vanguard-connect/bridge/flow.ts')!;
+    const paths = Array.from(
+      bridge.matchAll(/from ['"]\.\.\/\.\.\/(wpp-bot\/src\/[^'"]+)\.js['"]/g),
+      ([, path]) => `apps/${path}.ts`,
+    );
+    assert.ok(paths.includes('apps/wpp-bot/src/orchestrator/flow-runner.ts'));
+    for (const path of paths) {
+      assert.deepEqual(classifyAppScope([path]).apps, ['vanguard-connect', 'wpp-bot'], path);
+    }
+    const catalog = 'apps/academy-landing/catalog.json';
+    assert.match(
+      read('apps/academy-crm/src/academy-products.ts')!,
+      /academy-landing\/catalog\.json/,
+    );
+    assert.deepEqual(classifyAppScope([catalog]).apps, ['academy-crm', 'academy-landing']);
+    assert.deepEqual(classifyAppScope([...paths, catalog, catalog]).apps, [
+      'academy-crm',
+      'academy-landing',
+      'vanguard-connect',
+      'wpp-bot',
+    ]);
+    assert.deepEqual(classifyAppScope(['apps/wpp-bot/tests/unit/flow-runner.test.ts']).apps, [
+      'wpp-bot',
+    ]);
+    assert.deepEqual(classifyAppScope(['apps/academy-landing/index.html']).apps, [
+      'academy-landing',
+    ]);
+    assert.equal(
+      classifyAppScope([catalog, 'packages/shared/src/process-metrics.ts']).mode,
+      'full',
+    );
+  });
+
   it('clasifica solo el hook de MiniMax y conserva el impacto de otras rutas', () => {
     const hook = '.minimax/hooks.json';
     assert.equal(classifyAppScope([hook]).mode, 'none');

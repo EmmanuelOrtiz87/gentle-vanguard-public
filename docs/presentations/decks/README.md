@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # GentleVanguard Deck Canon (official presentation toolkit)
 
 > Canonical toolkit for every company presentation: sales, enterprise, technical onboarding,
@@ -37,7 +39,7 @@ text, diagrams stay images, nothing is a flattened picture of a slide.
 `gv-theme-candidates` is not a sales deck: it is the **decision record** of the visual canon (which
 direction won, which rule was kept, which was dropped). It carries no repository counters on
 purpose - a record with numbers in it starts lying a month later. See
-[references/editorial.md](../../../skills/gv-presentations/references/editorial.md).
+references/editorial.md (referencia interna).
 
 ## 2b. The speech (guion)
 

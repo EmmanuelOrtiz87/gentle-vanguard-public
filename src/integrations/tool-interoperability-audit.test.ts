@@ -1,50 +1,37 @@
-/**
- * tool-interoperability-audit.test.ts — Los perfiles declarados no son promesas mudas (F10).
- *
- * El audit 2026-11-17 encontro 4 perfiles (`claude-code`, `cline`, `cursor`, `windsurf`)
- * existentes y sin mencion: ni auditados ni declarados. La declaracion tiene que reflejar
- * presencia real, para que un perfil borrado no siga apareciendo como si existiera.
- */
-
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  REFERENCE_PROFILES,
-  compareSkillTrees,
-  referenceProfileReports,
-} from './tool-interoperability-audit.js';
-
-test('cada perfil de referencia declara la herramienta, el archivo y la razon', () => {
-  assert.equal(REFERENCE_PROFILES.length, 4);
-  assert.deepEqual(
-    REFERENCE_PROFILES.map((profile) => profile.tool),
-    ['Claude Code', 'Cline', 'Cursor', 'Windsurf'],
-  );
-  for (const profile of REFERENCE_PROFILES) {
-    assert.ok(profile.reason.length > 20, `${profile.tool} sin razon accionable`);
-    assert.ok(profile.surfacePaths.length > 0, `${profile.tool} sin superficie declarada`);
-  }
+import { compareSkillTrees, auditTools, evaluateToolAudit } from './tool-interoperability-audit.js';
+import { selectedTargets } from './skill-sync.js';
+test('only approved clients can be audited and synchronized', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gv-approved-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.throws(() => selectedTargets(['--sync', '--tools=other']));
+  assert.throws(() => selectedTargets(['--tools', 'codex', '--tools', 'other']));
+  const rows = auditTools(dir, dir, dir);
+  assert.deepEqual(rows.map((t) => t.tool).sort(), [
+    'Antigravity',
+    'Codex',
+    'GitHub Copilot',
+    'MiniMax Code',
+    'OpenCode',
+  ]);
+  assert.deepEqual(selectedTargets([]).sort(), [
+    'antigravity',
+    'codex',
+    'copilot',
+    'minimax',
+    'opencode',
+  ]);
+  for (const value of ['other', 'codex,other', 'constructor', ''])
+    assert.throws(() => selectedTargets(['--tools', value]));
+  const pass = rows.map((t) => ({ ...t, status: 'PASS' as const }));
+  assert.ok(evaluateToolAudit(pass).passed);
+  assert.ok(!evaluateToolAudit(pass.slice(1)).passed);
+  assert.ok(!evaluateToolAudit([...pass, pass[0]]).passed);
 });
-
-test('el reporte marca presencia de perfil y superficie segun el filesystem', () => {
-  const root = mkdtempSync(join(tmpdir(), 'tool-profiles-'));
-  mkdirSync(join(root, 'config'), { recursive: true });
-  writeFileSync(join(root, 'config', 'tool-cline.json'), '{}');
-  writeFileSync(join(root, '.clinerules'), 'reglas');
-
-  const reports = referenceProfileReports(root);
-  const cline = reports.find((report) => report.tool === 'Cline');
-  assert.equal(cline?.profilePresent, true);
-  assert.equal(cline?.surfacePresent, true);
-
-  const windsurf = reports.find((report) => report.tool === 'Windsurf');
-  assert.equal(windsurf?.profilePresent, false);
-  assert.equal(windsurf?.surfacePresent, false);
-});
-
 test('compareSkillTrees degrada con gracia ante un archivo que desaparece (race con sync)', () => {
   const source = mkdtempSync(join(tmpdir(), 'skill-src-'));
   const target = mkdtempSync(join(tmpdir(), 'skill-tgt-'));

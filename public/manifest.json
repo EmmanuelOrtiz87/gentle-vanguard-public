@@ -1,8 +1,0 @@
-{
-  "timestamp": "2026-09-16T09:53:49.516Z",
-  "algorithm": "aes-256-gcm",
-  "keyPath": "keys\\master.key",
-  "totalFiles": 726,
-  "encryptedFiles": 726,
-  "failedFiles": 0
-}

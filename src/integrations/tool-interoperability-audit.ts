@@ -6,7 +6,8 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { readJsonOrNull } from '../core/json-io.js';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { CRITICAL_SKILLS } from './zcode-sync.js';
+import { CRITICAL_SKILLS } from './skill-sync.js';
+import { probeLocalClient } from './local-client-probe.js';
 import { selectorReadbacks } from '../ml/model-session-state.js';
 import { codexTokenSafetyProblems, parseTomlScalars } from '../tokens/token-safety.js';
 
@@ -35,75 +36,10 @@ interface SkillTreeComparison {
 const EXPECTED_TOOL_SURFACES = [
   'OpenCode',
   'Codex',
-  'ZCode',
   'MiniMax Code',
   'GitHub Copilot',
   'Antigravity',
-  'Kimi',
-  'Qoder',
 ];
-
-/**
- * Perfiles de referencia para herramientas fuera del roster operativo de 9
- * (audit 2026-11-17 F10). Existen como especificacion y como superficies de
- * instrucciones generadas por el watchtower, pero NO tienen contrato de
- * identificacion ni auditoria de skills/MCP: declararlos evita que queden
- * como perfiles mudos.
- */
-export interface ReferenceProfile {
-  tool: string;
-  profile: string;
-  surface: string;
-  surfacePaths: readonly string[];
-  reason: string;
-}
-
-export const REFERENCE_PROFILES: readonly ReferenceProfile[] = [
-  {
-    tool: 'Claude Code',
-    profile: 'config/tool-claude-code.json',
-    surface:
-      'CLAUDE.md (puntero a AGENTS.md) + .claude/ gitignored (settings stale, decision del owner)',
-    surfacePaths: ['CLAUDE.md', '.claude'],
-    reason: 'fuera del roster de 9; sin contrato de identificacion ni host config auditado',
-  },
-  {
-    tool: 'Cline',
-    profile: 'config/tool-cline.json',
-    surface: '.clinerules + .cline/config.json (instrucciones auto-managed por watchtower)',
-    surfacePaths: ['.clinerules', '.cline'],
-    reason:
-      'fuera del roster de 9; superficie de instrucciones generada, sin auditoria de skills/MCP',
-  },
-  {
-    tool: 'Cursor',
-    profile: 'config/tool-cursor.json',
-    surface: '.cursorrules + .cursor/{commands,hooks,rules} (auto-managed por watchtower)',
-    surfacePaths: ['.cursorrules', '.cursor'],
-    reason: 'fuera del roster de 9; sin host instalado ni contrato de identificacion',
-  },
-  {
-    tool: 'Windsurf',
-    profile: 'config/tool-windsurf.json',
-    surface: '.windsurf/{config.json,plugins}',
-    surfacePaths: ['.windsurf'],
-    reason: 'fuera del roster de 9; superficie de proyecto minima, sin auditoria de skills/MCP',
-  },
-];
-
-export interface ReferenceProfileReport extends ReferenceProfile {
-  profilePresent: boolean;
-  surfacePresent: boolean;
-}
-
-/** Reporta presencia real de cada perfil/superficie de referencia declarada. */
-export function referenceProfileReports(root: string): ReferenceProfileReport[] {
-  return REFERENCE_PROFILES.map((profile) => ({
-    ...profile,
-    profilePresent: existsSync(join(root, profile.profile)),
-    surfacePresent: profile.surfacePaths.some((path) => existsSync(join(root, path))),
-  }));
-}
 
 function listRelativeFiles(root: string, current = root): string[] {
   if (!existsSync(current)) return [];
@@ -168,10 +104,6 @@ export function nativeSkillSurfaceReady(
   fresh: boolean,
 ): boolean {
   return expectedCount > 0 && skillCount >= expectedCount && fresh;
-}
-
-export function zcodeEngramMode(mcpAvailable: boolean): 'mcp' | 'missing' {
-  return mcpAvailable ? 'mcp' : 'missing';
 }
 
 export function hasAgentCoverage(actual: number, expected: number): boolean {
@@ -254,19 +186,6 @@ function countMarkdown(dir: string): number {
   return readdirSync(dir, { withFileTypes: true }).filter(
     (entry) => entry.isFile() && entry.name.endsWith('.md'),
   ).length;
-}
-
-function zcodeHooksSafe(configPath: string): boolean {
-  if (!existsSync(configPath)) return false;
-  try {
-    const raw = readFileSync(configPath, 'utf8');
-    const forbiddenTsxLauncher = ['cli', 'mjs'].join('.');
-    return (
-      raw.includes('"--import"') && raw.includes('"tsx"') && !raw.includes(forbiddenTsxLauncher)
-    );
-  } catch {
-    return false;
-  }
 }
 
 function readJson(path: string): Record<string, unknown> | null {
@@ -371,17 +290,11 @@ export function auditTools(
 ): ToolAudit[] {
   const sourceAgents = countMarkdown(join(root, '.opencode', 'agents'));
   const expectedSkills = CRITICAL_SKILLS.length;
-  const zcodeSkills = countFiles(join(home, '.zcode', 'skills'), 'SKILL.md');
   const codexSkills = countFiles(join(home, '.codex', 'skills'), 'SKILL.md');
   const minimaxSkills = countFiles(join(home, '.minimax', 'agents', 'mavis', 'skills'), 'SKILL.md');
   const copilotSkills = countFiles(join(root, '.github', 'skills'), 'SKILL.md');
   const antigravitySkills = countFiles(join(root, '.antigravity', 'skills'), 'SKILL.md');
-  const kimiSkills = countFiles(join(root, '.kimi-code', 'skills'), 'SKILL.md');
-  const qoderSkills = countFiles(join(root, '.qoder', 'skills'), 'SKILL.md');
-  const zcodeAgents = countMarkdown(join(home, '.zcode', 'agents'));
-  const hookSafe = zcodeHooksSafe(join(home, '.zcode', 'cli', 'config.json'));
   const criticalSkillsFresh = createSkillCheck(root);
-  const zcodeAssetsFresh = criticalSkillsFresh(join(home, '.zcode', 'skills'));
   const codexAssetsFresh = criticalSkillsFresh(
     join(home, '.codex', 'skills'),
     new Set([...CODEX_MANAGED_IMPECCABLE_EXTRAS].map((file) => `impeccable/${file}`)),
@@ -391,8 +304,6 @@ export function auditTools(
   );
   const copilotAssetsFresh = criticalSkillsFresh(join(root, '.github', 'skills'));
   const antigravityAssetsFresh = criticalSkillsFresh(join(root, '.antigravity', 'skills'));
-  const kimiAssetsFresh = criticalSkillsFresh(join(root, '.kimi-code', 'skills'));
-  const qoderAssetsFresh = criticalSkillsFresh(join(root, '.qoder', 'skills'));
 
   const openCodeProfile = existsSync(join(root, 'config', 'tool-opencode.json'));
   const openCodeHostConfig = existsSync(join(root, '.opencode'));
@@ -427,10 +338,6 @@ export function auditTools(
   ].some((path) => existsSync(path));
   const codexTokenProblems = codexTokenProblemsFor(root);
 
-  const zcodeMcp = hasEngramJsonServer(join(root, '.zcode', 'config.json'), [
-    ['mcp', 'servers'],
-    ['mcpServers'],
-  ]);
   const copilotWorkspaceMcp = hasEngramJsonServer(join(root, '.vscode', 'mcp.json'), [['servers']]);
   const copilotUserMcp = hasEngramJsonServer(join(appData, 'Code', 'User', 'mcp.json'), [
     ['servers'],
@@ -451,20 +358,6 @@ export function auditTools(
   const minimaxMcp = hasMiniMaxLocalEngram(join(home, '.minimax', 'mcp.json'));
   const historicalOnly =
     !minimaxMcp && hasMiniMaxEngramMcpRuntime(join(home, '.minimax', 'mcp-runtime-names.json'));
-  const kimiProjectMcp = hasEngramJsonServer(join(root, '.kimi-code', 'mcp.json'), [
-    ['mcpServers'],
-  ]);
-  const kimiUserMcp = hasEngramJsonServer(join(home, '.kimi-code', 'mcp.json'), [['mcpServers']]);
-  const kimiEngram = kimiProjectMcp || kimiUserMcp;
-  const kimiEngramMode = kimiEngram ? 'mcp' : 'missing';
-  const qoderRuntimeBridgeActive = jsonHasRuntimeBridge(join(home, '.qoder', 'mcp-router.json'));
-  const qoderMcpConfigurationVerified = hasEngramJsonServer(join(home, '.qoder', 'settings.json'), [
-    ['mcpServers'],
-  ]);
-  const qoderEngramConfiguration: ToolAudit['engram'] = qoderMcpConfigurationVerified
-    ? 'mcp'
-    : 'unverified';
-
   return [
     {
       tool: 'OpenCode',
@@ -506,27 +399,6 @@ export function auditTools(
       detail:
         codexTokenProblems.join('; ') ||
         'AGENTS.md, skills nativas, MCP Engram y configuración de Codex Desktop',
-    },
-    {
-      tool: 'ZCode',
-      status:
-        hasAgentCoverage(zcodeAgents, sourceAgents) &&
-        zcodeSkills >= expectedSkills &&
-        zcodeAssetsFresh &&
-        hookSafe &&
-        zcodeMcp
-          ? 'PASS'
-          : 'WARN',
-      profile: existsSync(join(root, 'config', 'tool-zcode.json')),
-      hostConfig: existsSync(join(home, '.zcode', 'v2')),
-      agents: zcodeAgents,
-      skills: zcodeSkills,
-      hooks: hookSafe ? 'safe' : 'unsafe',
-      engram: zcodeEngramMode(zcodeMcp),
-      instructions: existsSync(join(root, 'AGENTS.md')) && zcodeSkills >= expectedSkills,
-      assets: zcodeAssetsFresh ? 'fresh' : 'stale',
-      hostType: 'desktop IDE',
-      detail: 'Workspace desktop; MCP, agentes, skills y hooks seguros',
     },
     {
       tool: 'MiniMax Code',
@@ -598,50 +470,6 @@ export function auditTools(
       hostType: 'desktop IDE',
       detail: 'Workspace skills, MCP compartido y Memory Protocol',
     },
-    {
-      // GB-2026-11-15: superficies identificadas en disco (zondeo medido).
-      // Sus skills de proyecto se comparan contra el canon; el PASS no califica
-      // inferencia ni ejecución real del host.
-      tool: 'Kimi',
-      status:
-        existsSync(join(root, 'config', 'tool-kimi.json')) &&
-        existsSync(join(home, '.kimi-code', 'mcp.json')) &&
-        jsonHasServers(join(home, '.kimi-code', 'mcp.json')) &&
-        nativeSkillSurfaceReady(kimiSkills, expectedSkills, kimiAssetsFresh) &&
-        kimiEngramMode !== 'missing'
-          ? 'PASS'
-          : 'WARN',
-      profile: existsSync(join(root, 'config', 'tool-kimi.json')),
-      hostConfig: existsSync(join(home, '.kimi-code')),
-      agents: null,
-      skills: kimiSkills,
-      hooks: 'n/a',
-      engram: kimiEngramMode,
-      instructions: existsSync(join(root, 'AGENTS.md')),
-      assets: kimiAssetsFresh ? 'fresh' : 'stale',
-      hostType: 'desktop IDE',
-      detail: `Project skills ${kimiSkills}/${expectedSkills}; Engram ${kimiEngramMode}; host execution not qualified`,
-    },
-    {
-      tool: 'Qoder',
-      status:
-        existsSync(join(root, 'config', 'tool-qoder.json')) &&
-        existsSync(join(home, '.qoder')) &&
-        nativeSkillSurfaceReady(qoderSkills, expectedSkills, qoderAssetsFresh) &&
-        qoderMcpConfigurationVerified
-          ? 'PASS'
-          : 'WARN',
-      profile: existsSync(join(root, 'config', 'tool-qoder.json')),
-      hostConfig: existsSync(join(home, '.qoder')),
-      agents: null,
-      skills: qoderSkills,
-      hooks: 'n/a',
-      engram: qoderEngramConfiguration,
-      instructions: existsSync(join(root, 'AGENTS.md')),
-      assets: qoderAssetsFresh ? 'fresh' : 'stale',
-      hostType: 'desktop IDE',
-      detail: `Project skills ${qoderSkills}/${expectedSkills}; persistent Engram MCP ${qoderMcpConfigurationVerified ? 'configured in IDE settings' : 'not verified'}; runtime bridge ${qoderRuntimeBridgeActive ? 'active' : 'not active'} (ephemeral; no credentials inspected); host execution not qualified`,
-    },
   ];
 }
 
@@ -662,16 +490,6 @@ export function jsonHasServers(path: string): boolean {
   }
 }
 
-/** Bridge de runtime de Qoder: JSON con schemaVersion — sin leer credenciales. */
-export function jsonHasRuntimeBridge(path: string): boolean {
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { schemaVersion?: number };
-    return typeof parsed.schemaVersion === 'number';
-  } catch {
-    return false;
-  }
-}
-
 export function evaluateToolAudit(rows: ToolAudit[]): { passed: boolean; detail: string } {
   const byTool = new Map(rows.map((row) => [row.tool, row]));
   const missing = EXPECTED_TOOL_SURFACES.filter((tool) => !byTool.has(tool));
@@ -679,6 +497,8 @@ export function evaluateToolAudit(rows: ToolAudit[]): { passed: boolean; detail:
     return { passed: false, detail: `missing tool surfaces: ${missing.join(', ')}` };
   }
 
+  if (rows.length !== EXPECTED_TOOL_SURFACES.length)
+    return { passed: false, detail: 'Unexpected or duplicate client' };
   const nonPassing = EXPECTED_TOOL_SURFACES.map((tool) => byTool.get(tool)!)
     .filter((row) => row.status !== 'PASS')
     .map((row) => `${row.tool}=${row.status} (${row.detail})`);
@@ -692,8 +512,31 @@ export function evaluateToolAudit(rows: ToolAudit[]): { passed: boolean; detail:
   };
 }
 
-function markdown(rows: ToolAudit[], generatedAt: string, root: string): string {
-  const reference = referenceProfileReports(root);
+/** Advisory only. Never launch a client or treat a portable copy as an installation. */
+export function desktopWarnings(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+) {
+  if (platform !== 'win32') return [];
+  return ['MiniMax Code', 'Antigravity'].flatMap((tool) => {
+    const result = probeLocalClient(
+      tool,
+      () => {
+        throw Error('Desktop check cannot invoke commands');
+      },
+      env,
+      platform,
+    );
+    if (result.status === 'file-present') return [];
+    const reason =
+      result.status === 'not-found-in-standard-paths'
+        ? 'No se encontró el ejecutable en las rutas estándar de Windows.'
+        : 'No se pudo comprobar el ejecutable de Windows.';
+    return [tool + ' · ' + reason];
+  });
+}
+
+function markdown(rows: ToolAudit[], generatedAt: string, warnings: string[]): string {
   const lines = [
     '# Auditoría de interoperabilidad de herramientas',
     '',
@@ -707,17 +550,7 @@ function markdown(rows: ToolAudit[], generatedAt: string, root: string): string 
     ),
     '',
     'Alcance: configuración de proyecto/perfil IDE únicamente; sin probes de comandos de productos ni ejecución de tareas en hosts.',
-    '',
-    '## Perfiles de referencia sin auditoría (fuera del roster de 9)',
-    '',
-    '| Herramienta | Perfil | Superficie presente | Por qué no se audita |',
-    '|---|---|---:|---|',
-    ...reference.map(
-      (profile) =>
-        `| ${profile.tool} | ${profile.profile} | ${profile.profilePresent && profile.surfacePresent ? 'sí' : 'no'} | ${profile.reason} |`,
-    ),
-    '',
-    'Estos perfiles existen como especificación y como instrucciones generadas por el watchtower; no tienen contrato de identificación ni auditoría de skills/MCP. Un perfil sin superficie deja de ser una promesa muda porque está declarado acá.',
+    ...warnings.map((warning) => '\n- Advertencia · ' + warning),
     '',
     '## Criterio — configuración de IDE, no calificación de tareas ejecutadas',
     '',
@@ -740,8 +573,8 @@ async function main(): Promise<void> {
   const generatedAt = new Date().toISOString();
   const scope =
     'desktop IDE project/configuration surfaces only; no product command probes or host task execution';
-  const declaredProfiles = referenceProfileReports(process.cwd());
   const selectorReads = selectorReadbacks(process.cwd());
+  const warnings = desktopWarnings();
   console.log(
     JSON.stringify(
       {
@@ -750,7 +583,7 @@ async function main(): Promise<void> {
         expectedCriticalSkills: CRITICAL_SKILLS.length,
         tools: rows,
         selectorReads,
-        declaredProfiles,
+        desktopWarnings: warnings,
       },
       null,
       2,
@@ -768,7 +601,7 @@ async function main(): Promise<void> {
           scope,
           expectedCriticalSkills: CRITICAL_SKILLS.length,
           tools: rows,
-          declaredProfiles,
+          desktopWarnings: warnings,
         },
         null,
         2,
@@ -776,7 +609,7 @@ async function main(): Promise<void> {
     );
     writeFileSync(
       join(dir, `tool-interoperability-${day}.md`),
-      markdown(rows, generatedAt, process.cwd()),
+      markdown(rows, generatedAt, warnings),
     );
   }
   if (rows.some((row) => row.status !== 'PASS')) process.exitCode = 1;

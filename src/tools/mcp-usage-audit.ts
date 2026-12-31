@@ -114,13 +114,6 @@ interface HostSpec {
 
 export const HOSTS: HostSpec[] = [
   {
-    host: 'Qoder',
-    source: '~/.qoder/projects/**/*.jsonl',
-    dir: (home) => join(home, '.qoder', 'projects'),
-    ext: '.jsonl',
-    limit: 600,
-  },
-  {
     host: 'Codex',
     source: '~/.codex/sessions/**/*.jsonl',
     dir: (home) => join(home, '.codex', 'sessions'),
@@ -133,13 +126,6 @@ export const HOSTS: HostSpec[] = [
     dir: (home) => join(home, '.minimax', 'v2', 'sessions'),
     ext: '.jsonl',
     limit: 800,
-  },
-  {
-    host: 'ZCode',
-    source: '~/.zcode/cli/rollout/*.jsonl',
-    dir: (home) => join(home, '.zcode', 'cli', 'rollout'),
-    ext: '.jsonl',
-    limit: 400,
   },
   {
     // Puente del stack (`npm run mcp:call`): invocaciones por MCP que NO

@@ -23,31 +23,31 @@
 
 import assert from 'node:assert/strict';
 import { describe, it, after } from 'node:test';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  busRequestAndWait,
-  busReply,
-  busSend,
-  readMailboxForTest,
-  waitForReply,
-  type AgentMessage,
-} from './agent-message-bus.js';
+import type { AgentMessage } from './agent-message-bus.js';
+
+const root = mkdtempSync(join(tmpdir(), 'gv-p2p-'));
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+async function isolatedBus() {
+  const prior = process.cwd();
+  try {
+    process.chdir(root);
+    return await import('./agent-message-bus.js');
+  } finally {
+    process.chdir(prior);
+  }
+}
+const { busRequestAndWait, busReply, busSend, readMailboxForTest, waitForReply } =
+  await isolatedBus();
 
 const RUN = Date.now().toString(36);
 const ORCH = `orch-${RUN}`;
 const WORKER = `worker-${RUN}`;
 
-function cleanup(): void {
-  for (const agent of [ORCH, WORKER, `broadcast-${RUN}`]) {
-    rmSync(join('.event-bus', 'agent-mailboxes', `${agent}.json`), { force: true });
-  }
-}
-
 describe('message bus P2P: request -> reply -> wait (slice 5)', () => {
-  after(cleanup);
-
   it('POSITIVO: la respuesta correlacionada aterriza en el mailbox del emisor', async () => {
     const request = busSend({
       from: ORCH,
@@ -109,8 +109,6 @@ describe('message bus P2P: request -> reply -> wait (slice 5)', () => {
     assert.ok(reply, 'la respuesta diferida debe llegar antes del timeout');
     assert.equal((reply?.payload as Record<string, unknown>).done, true);
     assert.equal(reply?.correlation_id, request.id);
-    rmSync(join('.event-bus', 'agent-mailboxes', `${orch}.json`), { force: true });
-    rmSync(join('.event-bus', 'agent-mailboxes', `${worker}.json`), { force: true });
   });
 
   it('NEGATIVO: responder sin el original en el propio mailbox no rompe la entrega', () => {

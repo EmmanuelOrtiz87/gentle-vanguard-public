@@ -1,6 +1,8 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Lifecycle de scripts
 
-Esta guía aplica [`rules/NORMATIVA-SCRIPT-LIFECYCLE.md`](../../rules/NORMATIVA-SCRIPT-LIFECYCLE.md)
+Esta guía aplica `rules/NORMATIVA-SCRIPT-LIFECYCLE.md` (referencia interna)
 al trabajo diario. La normativa es la fuente de obligaciones; esta página resume cómo revisar un
 cambio sin asumir un estado que no haya sido verificado.
 
@@ -36,7 +38,7 @@ snapshot y verificarse con Git, porque puede incluir cambios locales y material 
 
 ## Referencias
 
-- [Normativa](../../rules/NORMATIVA-SCRIPT-LIFECYCLE.md)
-- [Política TS-first](../../rules/TYPESCRIPT-FIRST-POLICY.md)
-- [Política de scripts históricos](../operations/PS1-LEGACY-POLICY.md)
+- Normativa (referencia interna)
+- Política TS-first (referencia interna)
+- Política de scripts históricos (referencia interna)
 - [Pruebas](TESTING-GUIDE.md)

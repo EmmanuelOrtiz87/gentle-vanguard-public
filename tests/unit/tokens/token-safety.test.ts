@@ -9,22 +9,15 @@ import {
   antigravityEffectiveness,
   antigravityObservation,
   copilotEffectiveness,
-  kimiEffectiveness,
   codexConfigParity,
   repoTrustedInHostConfig,
-  auditKimiTokenSafety,
   auditMinimaxTokenSafety,
   auditOpencodeTokenSafety,
-  auditZcodeTokenSafety,
   latestCodexWorkspace,
-  latestQoderSession,
   minimaxEffectiveness,
   opencodeEffectiveness,
   parseMinimaxConfig,
-  parseZcodeConfig,
-  qoderEffectiveness,
   workspaceMatchesRoot,
-  zcodeEffectiveness,
 } from '../../../src/tokens/token-safety.js';
 
 function withFixture(name: string, content: string, run: (path: string) => void): void {
@@ -62,30 +55,6 @@ test('codex: config ausente -> WARN (no puede pasar silencioso)', () => {
   assert.equal(auditCodexTokenSafety(join(tmpdir(), 'gv-no-existe-codex.toml')).status, 'WARN');
 });
 
-test('kimi: sin config el CLI aplica defaults -> INFO server-managed', () => {
-  const report = auditKimiTokenSafety(join(tmpdir(), 'gv-no-existe-kimi.toml'));
-  assert.equal(report.status, 'INFO');
-  assert.equal(report.surface, 'server-managed');
-});
-
-test('kimi: reserved_context_size habilita compactación temprana', () => {
-  const safe = [
-    '[models.kimi-k2]',
-    'max_context_size = 256000',
-    '[loop_control]',
-    'reserved_context_size = 64000',
-  ].join('\n');
-  withFixture('config.toml', safe, (path) => {
-    assert.equal(auditKimiTokenSafety(path).status, 'PASS');
-  });
-  const unsafe = '[models.kimi-k2]\nmax_input_size = 128000\n[loop_control]\n';
-  withFixture('config.toml', unsafe, (path) => {
-    const report = auditKimiTokenSafety(path);
-    assert.equal(report.status, 'WARN');
-    assert.ok(report.checks.some((check) => check.includes('reserved_context_size')));
-  });
-});
-
 test('minimax: cada modelo necesita limit.context; la opción 1M se reporta', () => {
   const config = [
     'provider:',
@@ -109,20 +78,6 @@ test('minimax: cada modelo necesita limit.context; la opción 1M se reporta', ()
     const report = auditMinimaxTokenSafety(path);
     assert.equal(report.status, 'WARN');
     assert.ok(report.notes.some((note) => note.includes('higher_usage')));
-  });
-});
-
-test('zcode: modelos con y sin limit.context', () => {
-  const ok = JSON.stringify({
-    provider: { zai: { models: { GLM: { limit: { context: 1000000 } } } } },
-  });
-  assert.deepEqual(parseZcodeConfig(ok), { models: 1, missingContext: 0, maxContext: 1000000 });
-  withFixture('config.json', ok, (path) => {
-    assert.equal(auditZcodeTokenSafety(path).status, 'PASS');
-  });
-  const partial = JSON.stringify({ provider: { zai: { models: { GLM: {} } } } });
-  withFixture('config.json', partial, (path) => {
-    assert.equal(auditZcodeTokenSafety(path).status, 'WARN');
   });
 });
 
@@ -266,14 +221,6 @@ test('Copilot informa la última carpeta aunque haya otra anterior dentro del pr
   );
 });
 
-test('Kimi admite índices grandes y evita atribuir una escritura incompleta', () => {
-  withFixture('session_index.jsonl', '{}\n'.repeat(25000) + '{"workDir":"C:/repo"}\r\n', (path) => {
-    assert.equal(kimiEffectiveness('C:/repo', path).status, 'applied');
-    writeFileSync(path, '{"workDir":"C:/repo"}\n{');
-    assert.equal(kimiEffectiveness('C:/repo', path).status, 'unknown');
-  });
-});
-
 test('opencode effectiveness: aplica solo si la última sesión es del repo', () => {
   withSqlite(
     'CREATE TABLE session (id TEXT, directory TEXT, time_updated INTEGER);',
@@ -294,7 +241,7 @@ test('opencode effectiveness: aplica solo si la última sesión es del repo', ()
   );
 });
 
-test('minimax y zcode effectiveness: workspace de la última sesión/tarea', () => {
+test('minimax effectiveness: workspace de la última sesión/tarea', () => {
   withSqlite(
     'CREATE TABLE local_runtime_sessions (session_id TEXT, workspace_dir TEXT, project_workspace_dir TEXT, updated_at_ms INTEGER);',
     (db) => {
@@ -312,137 +259,6 @@ test('minimax y zcode effectiveness: workspace de la última sesión/tarea', () 
       );
     },
   );
-  withSqlite(
-    'CREATE TABLE tasks (task_id TEXT, workspace_path TEXT, updated_at TEXT);',
-    (db) => {
-      db.prepare('INSERT INTO tasks VALUES (?,?,?)').run(
-        't1',
-        'C:/Workspace_local/gentle-vanguard',
-        '2026-11-17T10:00:00Z',
-      );
-    },
-    (path) => {
-      assert.equal(
-        zcodeEffectiveness('C:/Workspace_local/gentle-vanguard', path).status,
-        'applied',
-      );
-    },
-  );
-});
-
-// ─── Qoder: transcripts con cwd + compactaciones (sin usage por request) ─────
-
-function writeQoderTranscript(
-  home: string,
-  slug: string,
-  name: string,
-  lines: unknown[],
-  mtimeOffsetSec = 0,
-): string {
-  const dir = join(home, '.qoder', 'projects', slug);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, name);
-  writeFileSync(path, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
-  if (mtimeOffsetSec !== 0) {
-    const t = new Date(Date.now() + mtimeOffsetSec * 1000);
-    utimesSync(path, t, t);
-  }
-  return path;
-}
-
-test('qoder effectiveness: lee el cwd del transcript y cuenta compactaciones', () => {
-  const home = mkdtempSync(join(tmpdir(), 'gv-qoder-home-'));
-  try {
-    writeQoderTranscript(home, 'C--Workspace-local-gentle-vanguard', 'session-a.jsonl', [
-      { type: 'user', cwd: 'C:/Workspace_local/gentle-vanguard' },
-      { type: 'compaction', compactMetadata: { preTokens: 167087, postTokens: 4748 } },
-      { type: 'user', cwd: 'C:/Workspace_local/gentle-vanguard' },
-    ]);
-    const evidence = latestQoderSession(home);
-    assert.equal(evidence?.workspace, 'C:/Workspace_local/gentle-vanguard');
-    assert.equal(evidence?.compactions, 1);
-    assert.deepEqual(evidence?.lastCompaction, { preTokens: 167087, postTokens: 4748 });
-    const report = qoderEffectiveness('C:/Workspace_local/gentle-vanguard', home);
-    assert.equal(report.status, 'applied');
-    assert.equal(report.severity, 'info');
-    assert.ok(report.detail.includes('compactación'));
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('qoder effectiveness: la sesión más reciente manda (fuera del repo = not-applied)', () => {
-  const home = mkdtempSync(join(tmpdir(), 'gv-qoder-home-'));
-  try {
-    writeQoderTranscript(
-      home,
-      'C--Workspace-local-gentle-vanguard',
-      'old.jsonl',
-      [{ type: 'user', cwd: 'C:/Workspace_local/gentle-vanguard' }],
-      -120,
-    );
-    writeQoderTranscript(home, 'C--Users-emman-Documents-otro', 'new.jsonl', [
-      { type: 'user', cwd: 'C:/Users/emman/Documents/otro' },
-    ]);
-    const report = qoderEffectiveness('C:/Workspace_local/gentle-vanguard', home);
-    assert.equal(report.status, 'not-applied');
-    assert.equal(report.workspace, 'C:/Users/emman/Documents/otro');
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('qoder effectiveness: compactUsage se reporta como evidencia parcial, no como total', () => {
-  const home = mkdtempSync(join(tmpdir(), 'gv-qoder-home-'));
-  try {
-    writeQoderTranscript(home, 'C--Workspace-local-gentle-vanguard', 'session-b.jsonl', [
-      { type: 'user', cwd: 'C:/Workspace_local/gentle-vanguard' },
-      {
-        type: 'system',
-        cwd: 'C:/Workspace_local/gentle-vanguard',
-        compactMetadata: { preTokens: 148461, postTokens: 13388 },
-        compactUsage: {
-          input_tokens: 148461,
-          output_tokens: 5970,
-          cache_read_input_tokens: 2432,
-          credits: 3.24,
-        },
-      },
-      {
-        type: 'system',
-        cwd: 'C:/Workspace_local/gentle-vanguard',
-        compactMetadata: { preTokens: 142892, postTokens: 12000 },
-        compactUsage: {
-          input_tokens: 142892,
-          output_tokens: 7771,
-          cache_read_input_tokens: 1000,
-          credits: 2.4,
-        },
-      },
-    ]);
-    const evidence = latestQoderSession(home);
-    assert.equal(evidence?.compactions, 2);
-    assert.equal(evidence?.compactionUsage?.events, 2);
-    assert.equal(evidence?.compactionUsage?.inputTokens, 291353);
-    assert.equal(evidence?.compactionUsage?.outputTokens, 13741);
-    assert.equal(evidence?.compactionUsage?.cacheReadTokens, 3432);
-    assert.ok(Math.abs((evidence?.compactionUsage?.credits ?? 0) - 5.64) < 1e-9);
-    const report = qoderEffectiveness('C:/Workspace_local/gentle-vanguard', home);
-    assert.ok(report.detail.includes('parcial'));
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('qoder effectiveness: sin transcripts -> unknown honesto (no PASS falso)', () => {
-  const home = mkdtempSync(join(tmpdir(), 'gv-qoder-home-'));
-  try {
-    const report = qoderEffectiveness('C:/Workspace_local/gentle-vanguard', home);
-    assert.equal(report.status, 'unknown');
-    assert.equal(report.severity, 'info');
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
 });
 
 test('codex parity: repo y host coinciden en las claves de seguridad', () => {

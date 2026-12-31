@@ -186,10 +186,10 @@
         "enabled": true,
         "lazy": true,
         "script": "src/session/session-retention.ts",
-        "args": "prune",
+        "args": "status",
         "required": false,
         "phase": 95,
-        "description": "Session retention - prune old sessions, checkpoints, backups according to retention policy (max 10 sessions, 5 checkpoints, 14 backups)"
+        "description": "Report retention without deleting data at startup. The repository config sets 3 checkpoints. Fallback limits without config: max 10 sessions, 5 checkpoints, 14 backups."
       },
       {
         "id": "github-bypass",
@@ -361,12 +361,12 @@
         "description": "Intelligent temporary OpenCode optimization with automatic restore when normalized (TS)"
       },
       {
-        "id": "adaptive-codex-windsurf-profile",
+        "id": "adaptive-codex-profile",
         "enabled": true,
-        "script": "src/orchestration/adaptive-codex-windsurf-profile.ts",
+        "script": "src/orchestration/adaptive-codex-profile.ts",
         "args": "--mode Auto --timezone \"America/Argentina/Buenos_Aires\" --peak-start 9 --peak-end 15",
         "required": false,
-        "description": "Intelligent temporary Codex/Windsurf optimization with automatic restore when normalized (TS)"
+        "description": "Intelligent temporary Codex optimization with automatic restore when normalized (TS)"
       },
       {
         "id": "lefthook-verify",
@@ -402,7 +402,7 @@
         "required": false,
         "skipOnFailure": true,
         "timeout": 180000,
-        "description": "Refresh semanal del grafo AST de graphify (umbral 7 dias): reconstruye graphify-out/ solo si graph.json esta viejo o ausente. Antes solo el hook PostToolUse de ZCode lo actualizaba y el grafo quedo congelado 8 dias mientras config/agent-prompts/CODEGRAPH.md lo declaraba fuente de verdad."
+        "description": "Actualiza el grafo AST de Graphify al vencerse su vigencia semanal."
       },
       {
         "id": "key-registry",
@@ -578,20 +578,20 @@
         "script": "src/core/validate-tool-configs.ts",
         "args": "--quiet",
         "required": false,
-        "description": "Valida tool configs (.windsurf, .continue, .clinerules) contra schemas oficiales (TS)"
+        "description": "Valida los perfiles de los cinco clientes aprobados."
       },
       {
         "id": "tool-interoperability-sync",
         "enabled": true,
         "lazy": true,
-        "script": "src/integrations/zcode-sync.ts",
+        "script": "src/integrations/skill-sync.ts",
         "args": "--sync",
         "required": false,
         "skipOnFailure": true,
         "timeout": 120000,
         "retries": 1,
         "retryDelay": 1500,
-        "description": "Sincroniza agentes, skills críticas y hooks entre OpenCode, Codex, ZCode, MiniMax, Copilot, Antigravity, Kimi y Qoder (destinos en src/integrations/zcode-sync.ts SKILL_TARGETS). Repara drift al iniciar sesión sin bloquear el arranque."
+        "description": "Sincroniza skills de los cinco clientes aprobados."
       },
       {
         "id": "tool-interoperability-audit",
@@ -602,7 +602,7 @@
         "required": false,
         "skipOnFailure": true,
         "timeout": 120000,
-        "description": "NORM-MULTI-TOOL-002: verifica vigencia de las 8 superficies multi-tool (OpenCode, Codex, ZCode, MiniMax, Copilot, Antigravity, Kimi, Qoder) al iniciar cada sesión — reporta, no bloquea."
+        "description": "NORM-MULTI-TOOL-002. Audita los cinco clientes aprobados."
       },
       {
         "id": "client-runtime-observation",
@@ -692,7 +692,7 @@
         "enabled": false,
         "lazy": true,
         "script": "src/ops/checkpoint-manager.ts",
-        "args": "create",
+        "args": "create --no-prune",
         "required": false,
         "description": "Disabled duplicate: session-autostart already creates checkpoints before startup and after READY; avoid a competing background writer"
       },
@@ -745,9 +745,9 @@
         "enabled": true,
         "lazy": true,
         "script": "src/knowledge/engram-rag-reindex.ts",
-        "args": "--project workspace_gentle_vanguard",
+        "args": "--project gentle-vanguard",
         "required": false,
-        "description": "Auto-reindex Engram RAG if older than 24 hours (prevents freshness WARN)"
+        "description": "Check Engram FTS5 coverage in read-only mode"
       },
       {
         "id": "knowledge-base-sync",
@@ -817,13 +817,13 @@
         "description": "Incrementally update skill embeddings on session start (TS)"
       },
       {
-        "id": "maintenance-auto-prune",
+        "id": "maintenance-checkpoint-inventory",
         "script": "src/ops/checkpoint-manager.ts",
-        "args": "prune",
+        "args": "list",
         "lazy": true,
         "enabled": true,
         "required": false,
-        "description": "Auto-prune old checkpoints (>14 days), compact event store, clean graphify snapshots on session start"
+        "description": "Inventory checkpoints without pruning. Removal requires a separate manual operation."
       },
       {
         "id": "tenant-context",
@@ -1199,7 +1199,7 @@
         "args": "--watch 30",
         "required": false,
         "phase": 90,
-        "description": "Token Ingest AGNOSTICO - lee los tokens reales de las sesiones persistidas por la herramienta en uso (opencode/claude/codex/zcode/minimax) y los consolida en Nexus token_usage + session files + report observability. Corre cada 30s desde el inicio de sesion hasta el cierre. `daemon: true`: es un watcher que NO termina; antes el runner lo esperaba, lo mataba al timeout y dejaba el pidfile apuntando a un PID muerto (medido 2026-11-18: el daemon moria al minuto de arrancar)."
+        "description": "Ingesta local de tokens de OpenCode, Codex y MiniMax."
       },
       {
         "id": "metrics-writer-init",
@@ -1366,7 +1366,7 @@
         "phase": 2,
         "skipOnFailure": true,
         "timeout": 120000,
-        "description": "Clase D de la normativa de verificaciones: audita config LOCAL reproducible de las 5 herramientas con palancas (Codex, Kimi CLI — INFO si no existe su config, MiniMax, ZCode, OpenCode) y reporta INFO honesto de las server-managed (Qoder, Copilot, Antigravity, Kimi desktop). Ademas mide EFECTIVIDAD: si la ultima sesion real de cada herramienta tiene evidencia local de workspace (session_meta.cwd incl. archived_sessions/.jsonl.zst, session.directory, local_runtime_sessions, tasks.workspace_path). Emite lineas [TOKEN-SAFETY] solo para WARN config-local y not-applied warn; exit 0 normal, 1 solo con --strict y WARN config-local, 2 si no puede determinar. Corre tambien en el composite pre-push. Gate registrado: token-safety-audit (runtime)."
+        "description": "Audita la configuración local de contexto y compactación en los cinco clientes."
       },
       {
         "id": "agent-operability",

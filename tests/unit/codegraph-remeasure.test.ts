@@ -72,11 +72,11 @@ test('veredicto permanece: transcript fabricado con invocaciones semánticas rea
   );
   // Transcript en el formato que scanHost parsea (anthropic tool_use — ver calibrateDetector).
   const home = join(root, 'home');
-  mkdirSync(join(home, '.zcode', 'cli', 'rollout'), { recursive: true });
+  mkdirSync(join(home, '.codex', 'sessions'), { recursive: true });
   const line = (tool: string) =>
     `{"type":"assistant","content":[{"type":"tool_use","id":"t1","name":"${tool}","input":{}}]}\n`;
   writeFileSync(
-    join(home, '.zcode', 'cli', 'rollout', 'session.jsonl'),
+    join(home, '.codex', 'sessions', 'session.jsonl'),
     line('mcp__codegraph__codegraph_context') +
       line('mcp__codegraph__codegraph_context') +
       line('mcp__codegraph__codegraph_files'),
@@ -86,7 +86,7 @@ test('veredicto permanece: transcript fabricado con invocaciones semánticas rea
   assert.equal(result.verdict, 'permanece');
   assert.equal(result.semanticHits, 2);
   assert.equal(result.structuralHits, 1);
-  assert.deepEqual(result.hostsUsingSemantic, ['ZCode']);
+  assert.deepEqual(result.hostsUsingSemantic, ['Codex']);
   assert.ok(result.lastSemanticAt);
   assert.ok(result.note.includes('permanece con evidencia'));
 });

@@ -10,6 +10,7 @@ import {
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { randomBytes } from 'crypto';
+import { containedPath } from '../core/contained-path.js';
 
 export interface AgentMessage {
   id: string;
@@ -51,9 +52,20 @@ interface AgentStatus {
 
 const ROOT = resolve(process.cwd());
 const MAILBOX_DIR = join(ROOT, '.event-bus', 'agent-mailboxes');
-const LOG_FILE = join(ROOT, '.event-bus', 'agent-messages.jsonl');
+function logPath(): string {
+  return containedPath(ROOT, '.event-bus/agent-messages.jsonl', 'file');
+}
+
+function mailboxFiles(): string[] {
+  containedPath(ROOT, '.event-bus/agent-mailboxes', 'directory');
+  if (!existsSync(MAILBOX_DIR)) return [];
+  return readdirSync(MAILBOX_DIR)
+    .filter((f) => f.startsWith('mailbox-') && f.endsWith('.json'))
+    .map((f) => mailboxPath(f.slice(8, -5)));
+}
 
 function ensureMailboxDir(): void {
+  containedPath(ROOT, '.event-bus/agent-mailboxes', 'directory');
   if (!existsSync(MAILBOX_DIR)) {
     mkdirSync(MAILBOX_DIR, { recursive: true });
   }
@@ -89,18 +101,17 @@ function generateConversationId(prefix = 'conv'): string {
 }
 
 function mailboxPath(agent: string): string {
-  return join(MAILBOX_DIR, `mailbox-${agent}.json`);
+  if (typeof agent !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(agent))
+    throw new Error('Identificador de agente inválido');
+  return containedPath(ROOT, `.event-bus/agent-mailboxes/mailbox-${agent}.json`, 'file');
 }
 
 function readMailbox(agent: string): Mailbox {
   const path = mailboxPath(agent);
   if (existsSync(path)) {
-    try {
-      const raw = readFileSync(path, 'utf-8');
-      return JSON.parse(raw) as Mailbox;
-    } catch {
-      return { agent, messages: [], lastPoll: null };
-    }
+    const data = JSON.parse(readFileSync(path, 'utf-8')) as Mailbox;
+    if (data.agent !== agent || !Array.isArray(data.messages)) throw new Error('Buzón inválido');
+    return data;
   }
   return { agent, messages: [], lastPoll: null };
 }
@@ -125,6 +136,9 @@ function createMessage(
   priority: AgentMessage['priority'],
   ttl: number,
 ): AgentMessage {
+  mailboxPath(from);
+  mailboxPath(to);
+  logPath();
   const expires = ttl > 0 ? new Date(Date.now() + ttl * 1000).toISOString() : null;
   let parsedPayload: unknown = null;
   if (payload) {
@@ -164,8 +178,6 @@ function removeExpired(mailbox: Mailbox): Mailbox {
 }
 
 function logEvent(msgId: string, from: string, to: string, subject: string, type: string): void {
-  const logDir = join(ROOT, '.event-bus');
-  if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const entry = JSON.stringify({
     timestamp: nowISO(),
     message_id: msgId,
@@ -174,7 +186,7 @@ function logEvent(msgId: string, from: string, to: string, subject: string, type
     subject,
     type,
   });
-  appendFileSync(LOG_FILE, entry + '\n', 'utf-8');
+  appendFileSync(logPath(), entry + '\n', 'utf-8');
 }
 
 function parseArgs(): Record<string, string | boolean | number> {
@@ -194,6 +206,7 @@ function parseArgs(): Record<string, string | boolean | number> {
   for (let i = 2; i < process.argv.length; i++) {
     const arg = process.argv[i];
     if (arg.startsWith('--')) {
+      if (Object.hasOwn(args, arg.slice(2).split('=')[0])) throw new Error('Argumento duplicado');
       const eqIdx = arg.indexOf('=');
       if (eqIdx !== -1) {
         const key = arg.slice(2, eqIdx);
@@ -257,7 +270,7 @@ function cmdSend(args: Record<string, string | boolean | number>): void {
   );
 
   ensureMailboxDir();
-  const mb = removeExpired(readMailbox(recipient));
+  const mb = readMailbox(recipient);
   mb.messages.push(msg);
   mb.lastUpdated = nowISO();
   writeMailbox(recipient, mb);
@@ -280,10 +293,10 @@ function cmdPoll(args: Record<string, string | boolean | number>): void {
   }
 
   ensureMailboxDir();
-  const mb = removeExpired(readMailbox(recipient));
+  const mb = readMailbox(recipient);
   mb.lastPoll = nowISO();
 
-  let results = mb.messages.filter((m) => !m.ack);
+  let results = removeExpired({ ...mb }).messages.filter((m) => !m.ack);
   if (args.conversationId)
     results = results.filter((m) => m.conversation_id === args.conversationId);
   if (args.subject) results = results.filter((m) => m.subject === args.subject);
@@ -331,8 +344,7 @@ function cmdAck(args: Record<string, string | boolean | number>): void {
 
   ensureMailboxDir();
   const mb = readMailbox(recipient);
-  removeExpired(mb);
-  const found = mb.messages.find((m) => m.id === msgId);
+  const found = removeExpired({ ...mb }).messages.find((m) => m.id === msgId);
   if (found) {
     found.ack = true;
     found.ackedAt = nowISO();
@@ -346,14 +358,11 @@ function cmdAck(args: Record<string, string | boolean | number>): void {
 }
 
 function cmdListConversations(args: Record<string, string | boolean | number>): void {
-  ensureMailboxDir();
-  const files = existsSync(MAILBOX_DIR)
-    ? readdirSync(MAILBOX_DIR).filter((f) => f.startsWith('mailbox-') && f.endsWith('.json'))
-    : [];
+  const files = mailboxFiles();
   const convs: Record<string, Conversation> = {};
 
   for (const f of files) {
-    const raw = readFileSync(join(MAILBOX_DIR, f), 'utf-8');
+    const raw = readFileSync(f, 'utf-8');
     const mb: Mailbox = JSON.parse(raw);
     for (const m of mb.messages) {
       if (
@@ -391,16 +400,13 @@ function cmdListConversations(args: Record<string, string | boolean | number>): 
 }
 
 function cmdListMailbox(args: Record<string, string | boolean | number>): void {
-  ensureMailboxDir();
   const recipient = (args.recipient as string) || '';
 
   if (!recipient) {
-    const files = existsSync(MAILBOX_DIR)
-      ? readdirSync(MAILBOX_DIR).filter((f) => f.startsWith('mailbox-') && f.endsWith('.json'))
-      : [];
+    const files = mailboxFiles();
     log('=== Mailboxes ===', !!args.silent);
     for (const f of files) {
-      const raw = readFileSync(join(MAILBOX_DIR, f), 'utf-8');
+      const raw = readFileSync(f, 'utf-8');
       const mb: Mailbox = JSON.parse(raw);
       const unread = mb.messages.filter((m) => !m.ack).length;
       const total = mb.messages.length;
@@ -424,61 +430,40 @@ function cmdListMailbox(args: Record<string, string | boolean | number>): void {
       `${color}  ${mark} ${m.id} ${m.sender}->${m.recipient} [${m.type}] ${m.subject}\x1b[0m`,
     );
   }
-  writeMailbox(recipient, mb);
 }
 
 function cmdPurge(args: Record<string, string | boolean | number>): void {
-  ensureMailboxDir();
-  const recipient = (args.recipient as string) || '';
-  let count = 0;
-
-  if (recipient) {
-    const mb = readMailbox(recipient);
-    const before = mb.messages.length;
-    if (args.messageId) {
-      mb.messages = mb.messages.filter((m) => m.id !== args.messageId);
-    } else if (args.conversationId) {
-      mb.messages = mb.messages.filter((m) => m.conversation_id !== args.conversationId);
-    } else if (args.subject) {
-      mb.messages = mb.messages.filter((m) => m.subject !== args.subject);
-    } else {
-      mb.messages = [];
-    }
-    count = before - mb.messages.length;
-    writeMailbox(recipient, mb);
-  } else {
-    const files = existsSync(MAILBOX_DIR)
-      ? readdirSync(MAILBOX_DIR).filter((f) => f.startsWith('mailbox-') && f.endsWith('.json'))
-      : [];
-    for (const f of files) {
-      const path = join(MAILBOX_DIR, f);
-      try {
-        const raw = readFileSync(path, 'utf-8');
-        const mb: Mailbox = JSON.parse(raw);
-        count += mb.messages.length;
-        mb.messages = [];
-        writeFileSync(path, JSON.stringify(mb, null, 2), 'utf-8');
-      } catch {
-        /* skip corrupt */
-      }
-    }
-  }
-
+  const keys = ['messageId', 'conversationId', 'subject'].filter((key) => Object.hasOwn(args, key));
+  const selector = args[keys[0]];
+  const recipient = args.recipient;
+  if (
+    typeof recipient !== 'string' ||
+    keys.length !== 1 ||
+    typeof selector !== 'string' ||
+    !selector.trim()
+  )
+    throw new Error('La purga requiere destinatario y exactamente un filtro');
+  const mb = readMailbox(recipient);
+  const before = mb.messages.length;
+  mb.messages = mb.messages.filter((m) => {
+    if (keys[0] === 'messageId') return m.id !== selector;
+    if (keys[0] === 'conversationId') return m.conversation_id !== selector;
+    return m.subject !== selector;
+  });
+  const count = before - mb.messages.length;
+  if (count) writeMailbox(recipient, mb);
   log(`[PURGE] Removed ${count} items`, !!args.silent);
   if (args.asJson) console.log(JSON.stringify({ removed: count }));
 }
 
 function cmdStatus(args: Record<string, string | boolean | number>): void {
-  ensureMailboxDir();
-  const files = existsSync(MAILBOX_DIR)
-    ? readdirSync(MAILBOX_DIR).filter((f) => f.startsWith('mailbox-') && f.endsWith('.json'))
-    : [];
+  const files = mailboxFiles();
   let totalMessages = 0;
   let unreadMessages = 0;
   const agentMailboxes: Record<string, AgentStatus> = {};
 
   for (const f of files) {
-    const raw = readFileSync(join(MAILBOX_DIR, f), 'utf-8');
+    const raw = readFileSync(f, 'utf-8');
     const mb: Mailbox = JSON.parse(raw);
     const unread = mb.messages.filter((m) => !m.ack).length;
     totalMessages += mb.messages.length;
@@ -487,9 +472,9 @@ function cmdStatus(args: Record<string, string | boolean | number>): void {
   }
 
   let totalLogged = 0;
-  if (existsSync(LOG_FILE)) {
+  if (existsSync(logPath())) {
     try {
-      const content = readFileSync(LOG_FILE, 'utf-8').trim();
+      const content = readFileSync(logPath(), 'utf-8').trim();
       totalLogged = content ? content.split('\n').length : 0;
     } catch {
       /* ignore */
@@ -524,6 +509,9 @@ function cmdStatus(args: Record<string, string | boolean | number>): void {
 function main(): void {
   const args = parseArgs();
   const action = args.action as string;
+  for (const key of ['sender', 'fromAgent', 'recipient']) {
+    if (Object.hasOwn(args, key)) mailboxPath(args[key] as string);
+  }
 
   switch (action) {
     case 'send':
@@ -556,7 +544,12 @@ function main(): void {
 // Solo ejecuta el CLI cuando el script es el entry-point directo (importar
 // el módulo como librería NO debe disparar parseArgs del proceso host).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  try {
+    main();
+  } catch {
+    console.error('[ERROR] Operación de buzón rechazada');
+    process.exitCode = 1;
+  }
 }
 
 // ─── Librería (GB-20261105-c): API exportable para procesos del stack ─────
@@ -584,7 +577,7 @@ export function busSend(opts: {
     opts.ttlSeconds ?? 300,
   );
   ensureMailboxDir();
-  const mb = removeExpired(readMailbox(msg.recipient));
+  const mb = readMailbox(msg.recipient);
   mb.messages.push(msg);
   mb.lastUpdated = nowISO();
   writeMailbox(msg.recipient, mb);
@@ -655,7 +648,7 @@ export function busReply(opts: {
     opts.ttlSeconds ?? 300,
   );
   ensureMailboxDir();
-  const mb = removeExpired(readMailbox(reply.recipient));
+  const mb = readMailbox(reply.recipient);
   mb.messages.push(reply);
   mb.lastUpdated = nowISO();
   writeMailbox(reply.recipient, mb);

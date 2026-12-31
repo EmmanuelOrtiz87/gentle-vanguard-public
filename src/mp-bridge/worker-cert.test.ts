@@ -90,6 +90,15 @@ test('el espejo exige el secreto de la cola', async () => {
   assert.equal(res.status, 401, 'sin secreto no se puede escribir en el store publico');
 });
 
+test('el espejo sin secreto configurado no escribe aunque reciba un encabezado', async () => {
+  for (const secret of [undefined, '', '  ']) {
+    const env = { ...freshEnv(), SALES_POLL_SECRET: secret };
+    const response = await mirror(CERT, env);
+    assert.equal(response.status, 503);
+    assert.equal(kvStore(env).size, 0);
+  }
+});
+
 test('espeja un certificado valido', async () => {
   const res = await mirror(CERT);
   assert.equal(res.status, 200);
@@ -203,14 +212,38 @@ test('un certificado REVOCADO se marca, no se borra', async () => {
   );
 });
 
-test('la verificacion cuenta las consultas (detecta un codigo filtrado)', async () => {
+test('la verificación solo escribe un contador temporal sin alterar certificado ni vencimiento', async (t) => {
   const env = freshEnv();
+  const put = t.mock.method(env.SALES_KV!, 'put');
   await mirror(CERT, env);
+  const record = kvStore(env).get(`cert:${CERT.code}`);
+  assert.equal(put.mock.calls[0].arguments[2]?.expirationTtl, 730 * 86400);
   await verify(CERT.code, env);
   await verify(CERT.code, env);
-  const stored = kvStore(env).get(`cert:${CERT.code}`) ?? '{}';
-  const verified = (JSON.parse(stored) as { verified: number }).verified;
-  assert.ok(verified >= 2, `contador: ${verified}`);
+  assert.equal(kvStore(env).get(`cert:${CERT.code}`), record);
+  assert.deepEqual(put.mock.calls.slice(1).map((call) => call.arguments), [
+    [`cert-views:${CERT.code}`, '1', { expirationTtl: 86400 }],
+    [`cert-views:${CERT.code}`, '2', { expirationTtl: 86400 }],
+  ]);
+  kvStore(env).delete(`cert:${CERT.code}`);
+  assert.equal((await verify(CERT.code, env)).status, 404);
+  assert.equal(put.mock.callCount(), 3, 'un contador sin certificado no autoriza ni se renueva');
+});
+
+test('un fallo de lectura o escritura del contador conserva la respuesta pública', async () => {
+  for (const failure of ['read', 'write']) {
+    const kv = fakeKV();
+    const env = { ...ENV, SALES_KV: kv };
+    await mirror(CERT, env);
+    const get = kv.get;
+    if (failure === 'read') kv.get = async (key) => {
+      if (key.startsWith('cert-views:')) throw new Error('sin contador');
+      return get(key);
+    };
+    else kv.put = async () => { throw new Error('sin contador'); };
+    const res = await verify(CERT.code, env);
+    assert.equal((await res.json() as { valid: boolean }).valid, true);
+  }
 });
 
 test('un GET a /api/mp/cert/mirror no escribe nada', async () => {

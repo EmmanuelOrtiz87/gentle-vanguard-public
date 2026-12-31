@@ -83,7 +83,7 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** Cola at-least-once de ventas aprobadas (polling del CRM local). */
   SALES_KV?: KVNamespace;
-  /** Si está definido, /api/mp/sales/* exige header `x-poll-secret` igual. */
+  /** Obligatorio para la cola, el espejo de certificados y el diagnóstico. */
   SALES_POLL_SECRET?: string;
 }
 
@@ -334,10 +334,11 @@ async function notifySale(env: Env, sale: Record<string, unknown>): Promise<void
   }
 }
 
-/** Autorización del poller: header `x-poll-secret` si SALES_POLL_SECRET está seteado. */
-function pollAuthorized(req: Request, env: Env): boolean {
-  if (!env.SALES_POLL_SECRET) return true; // sin secret → abierto (solo lectura de cola)
-  return req.headers.get('x-poll-secret') === env.SALES_POLL_SECRET;
+/** Mismo contrato que los eventos financieros. Sin secreto no se habilita la operación. */
+function pollRejection(req: Request, env: Env): Response | null {
+  if (!env.SALES_POLL_SECRET?.trim()) return error('servicio no configurado', 503);
+  if (req.headers.get('x-poll-secret') !== env.SALES_POLL_SECRET) return error('no autorizado', 401);
+  return null;
 }
 
 /**
@@ -370,13 +371,12 @@ interface MirroredCertificate {
   /** 1 = revocado. Un certificado revocado se marca, no se borra: borrar lo
    *  haria que un codigo revocado volviera "no existe" en vez de "revocado". */
   revoked: boolean;
-  verified: number;
 }
 
 async function handleCertMirror(req: Request, env: Env): Promise<Response> {
+  const denied = pollRejection(req, env);
+  if (denied) return denied;
   if (!env.SALES_KV) return error('SALES_KV no configurado', 503);
-  // Reusa la auth de la cola: mismo secreto, misma razon (es el Portal).
-  if (!pollAuthorized(req, env)) return error('no autorizado', 401);
 
   let body: Partial<MirroredCertificate>;
   try {
@@ -400,7 +400,6 @@ async function handleCertMirror(req: Request, env: Env): Promise<Response> {
     studentName: body.studentName.trim().slice(0, 120),
     issuedAt: typeof body.issuedAt === 'string' ? body.issuedAt : new Date().toISOString(),
     revoked: body.revoked === true,
-    verified: 0,
   };
 
   try {
@@ -443,10 +442,16 @@ async function handleCertVerify(req: Request, env: Env, rawCode: string): Promis
     return json({ valid: false, error: 'registro corrupto' }, 500);
   }
 
-  // Contador de verificaciones. Best-effort: no se le niega el dato al
-  // usuario si falla la escritura. Sirve para detectar un codigo filtrado.
-  const verified = (rec.verified ?? 0) + 1;
-  env.SALES_KV.put(`${CERT_PREFIX}${code}`, JSON.stringify({ ...rec, verified })).catch(() => {});
+  // La lectura pública nunca reescribe el certificado ni su vencimiento.
+  // KV no ofrece incremento atómico. Este indicador aproximado no decide validez.
+  try {
+    const counter = `cert-views:${code}`;
+    const seen = Number(await env.SALES_KV.get(counter));
+    const next = Number.isSafeInteger(seen) && seen >= 0 ? Math.min(seen + 1, Number.MAX_SAFE_INTEGER) : 1;
+    await env.SALES_KV.put(counter, String(next), { expirationTtl: 86400 });
+  } catch {
+    // El contador es auxiliar. Una caída de la métrica no invalida el certificado.
+  }
 
   if (rec.revoked) {
     return json({ valid: false, revoked: true, code, error: 'el certificado fue revocado' });
@@ -489,8 +494,9 @@ function isForeignKey(key: string, prefix: string): boolean {
  * completa; ackear una no afecta la del otro.
  */
 async function handleSalesPending(req: Request, env: Env): Promise<Response> {
+  const denied = pollRejection(req, env);
+  if (denied) return denied;
   if (!env.SALES_KV) return error('SALES_KV no configurado', 500);
-  if (!pollAuthorized(req, env)) return error('no autorizado', 401);
   const url = new URL(req.url);
   const limit = Math.max(1, Math.min(Math.floor(Number(url.searchParams.get('limit')) || 50), 200));
   const cursor = url.searchParams.get('cursor') || undefined;
@@ -523,8 +529,9 @@ async function handleSalesPending(req: Request, env: Env): Promise<Response> {
  * borrarse: sin eso, un bug en un cliente podría vaciarle la cola al otro.
  */
 async function handleSalesAck(req: Request, env: Env): Promise<Response> {
+  const denied = pollRejection(req, env);
+  if (denied) return denied;
   if (!env.SALES_KV) return error('SALES_KV no configurado', 500);
-  if (!pollAuthorized(req, env)) return error('no autorizado', 401);
   const body = (await req.json().catch(() => ({}))) as { keys?: string[]; consumer?: string };
   const consumer = resolveConsumer(body.consumer ?? new URL(req.url).searchParams.get('consumer'));
   const prefix = QUEUE_PREFIXES[consumer];
@@ -646,34 +653,27 @@ async function handlePreference(req: Request, env: Env): Promise<Response> {
 /** Diagnóstico del token MP (sin exponerlo): valida contra /users/me en
  *  AMBOS hosts (api.mercadolibre.com = cuenta/usuario; api.mercadopago.com =
  *  pagos) y reporta el estado. Útil para depurar 403/401 de la API. */
-async function handleDiag(env: Env): Promise<Response> {
-  if (!env.MP_ACCESS_TOKEN) return error('MP_ACCESS_TOKEN no configurado', 500);
+async function handleDiag(req: Request, env: Env): Promise<Response> {
+  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+  const denied = pollRejection(req, env);
+  if (denied) return json({ ok: false }, denied.status, headers);
+  if (!env.MP_ACCESS_TOKEN?.trim()) return json({ ok: false }, 503, headers);
   const hosts = ['https://api.mercadolibre.com', 'https://api.mercadopago.com'];
-  const results: Array<Record<string, unknown>> = [];
+  const results: Array<{ httpStatus: number | null; ok: boolean }> = [];
   for (const host of hosts) {
-    const res = await fetch(`${host}/users/me`, {
-      headers: { Authorization: `Bearer ${env.MP_ACCESS_TOKEN}` },
-    });
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    results.push({
-      host,
-      httpStatus: res.status,
-      ok: res.ok,
-      user: res.ok
-        ? { id: data.id, nickname: data.nickname, siteId: data.site_id, countryId: data.country_id }
-        : null,
-      error: res.ok ? null : (data.message ?? data.error ?? `HTTP ${res.status}`),
-    });
+    try {
+      const res = await fetch(`${host}/users/me`, {
+        headers: { Authorization: `Bearer ${env.MP_ACCESS_TOKEN}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      });
+      await res.body?.cancel();
+      results.push({ httpStatus: res.status, ok: res.ok });
+    } catch {
+      results.push({ httpStatus: null, ok: false });
+    }
   }
-  return json(
-    {
-      ok: results.some((r) => r.ok),
-      tokenPrefix: env.MP_ACCESS_TOKEN.slice(0, 8),
-      results,
-    },
-    200,
-    corsHeaders(env, null),
-  );
+  return json({ ok: results.some((r) => r.ok), results }, 200, headers);
 }
 
 export default {
@@ -694,8 +694,8 @@ export default {
         );
       }
       if (req.method === 'GET' && url.pathname === '/api/mp/quote') return getQuote(url, cors);
-      if (url.pathname === '/api/mp/diag') {
-        return handleDiag(env);
+      if (url.pathname === '/api/mp/diag' && req.method === 'GET') {
+        return handleDiag(req, env);
       }
       if (url.pathname === '/api/mp/preference' && req.method === 'POST') {
         return handlePreference(req, env);

@@ -40,7 +40,7 @@ const POLICY = {
     rea: { activation: 'on-demand' as const },
     'skill-server': {
       activation: 'warm-when-using-skills' as const,
-      surfaces: { repo: 'on-demand' as const, cursor: 'always-on' as const },
+      surfaces: { repo: 'on-demand' as const, vscode: 'always-on' as const },
     },
     codegraph: { activation: 'disabled-by-policy' as const },
   },
@@ -60,7 +60,7 @@ describe('mcp-policy: una sola fuente de verdad', () => {
 
   it('la activacion sale del override por superficie si existe', () => {
     assert.equal(activationFor(POLICY, 'skill-server', 'repo'), 'on-demand');
-    assert.equal(activationFor(POLICY, 'skill-server', 'cursor'), 'always-on');
+    assert.equal(activationFor(POLICY, 'skill-server', 'vscode'), 'always-on');
     assert.equal(activationFor(POLICY, 'skill-server', 'otro'), 'warm-when-using-skills');
   });
 
@@ -148,7 +148,7 @@ describe('inventario de superficies MCP del repo', () => {
   });
 
   it('un archivo sin servidores MCP no es superficie', () => {
-    const root = repoWithMcpFile('.windsurf/config.json', { theme: 'dark' });
+    const root = repoWithMcpFile('.opencode/config.json', { theme: 'dark' });
     assert.equal(findUninventoriedSurfaces(root, []).length, 0);
   });
 });
@@ -164,7 +164,7 @@ describe('formas del bucket de servidores MCP', () => {
     assert.deepEqual(Object.keys(bucket ?? {}), ['a']);
   });
 
-  it('lee el formato mcp.servers (OpenCode, ZCode)', () => {
+  it('lee el formato mcp.servers (OpenCode)', () => {
     const bucket = mcpBucketOf({ mcp: { servers: { a: { command: 'x' } } } });
     assert.deepEqual(Object.keys(bucket ?? {}), ['a']);
   });

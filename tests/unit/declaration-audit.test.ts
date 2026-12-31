@@ -36,7 +36,7 @@ import {
   stripYamlComments,
   type DeclarationLedger,
 } from '../../src/tools/declaration-audit.ts';
-import { SKILL_TARGETS } from '../../src/integrations/zcode-sync.ts';
+import { SKILL_TARGETS } from '../../src/integrations/skill-sync.ts';
 
 const roots: string[] = [];
 
@@ -189,6 +189,46 @@ test('D1 · --repair regenera el derivado ausente con su generador', () => {
 
 // ── D2 · gates ──────────────────────────────────────────────────────────────
 
+test('D2 · runtime exige un paso único y habilitado con el id y comando declarados', () => {
+  const root = makeRoot();
+  const id = 'runtime-probe';
+  const step = { id: 'probe', enabled: true, script: 'src/probe.ts', args: '--local' };
+  writeCatalogue(root, [
+    { id, stage: 'runtime', command: 'node --import tsx src/probe.ts --local' },
+  ]);
+  writeLedger(root, { gates: [{ id, executor: 'local', command: step.id }] });
+  writePackage(root, {});
+  writeFileSync(join(root, step.script), '');
+  // Una mención en un hook no acredita un paso de inicio de sesión.
+  writeFileSync(
+    join(root, '.lefthook.yml'),
+    'pre-commit:\n  commands:\n    probe:\n      run: echo probe\n',
+  );
+  const file = join(root, 'config', 'session-autostart.config.json');
+  const missing = () =>
+    auditDeclarations({ root }).findings.some(
+      (finding) => finding.rule === 'declaration/gate-not-executed' && finding.subject === id,
+    );
+  assert.ok(missing());
+  writeFileSync(file, '{');
+  assert.ok(missing());
+  for (const steps of [
+    [],
+    [step, step],
+    [{ ...step, enabled: false }],
+    [{ ...step, id: 'other-probe' }],
+    [{ ...step, script: 'src/other.ts' }],
+    [{ ...step, args: '--remote' }],
+  ]) {
+    writeFileSync(file, JSON.stringify({ pipeline: { steps } }));
+    assert.ok(missing(), JSON.stringify(steps));
+  }
+  writeFileSync(file, JSON.stringify({ pipeline: { steps: [step] } }));
+  assert.equal(auditDeclarations({ root }).errors, 0);
+  writeLedger(root, { gates: [{ id, executor: 'workflow', workflow: '.lefthook.yml' }] });
+  assert.ok(missing());
+});
+
 test('D2 · un gate enforced:true sin ejecutor es error (guardrail de mentira)', () => {
   const root = makeRoot();
   writeCatalogue(root, [{ id: 'g-falso', stage: 'pre-commit', enforced: true }]);
@@ -332,7 +372,7 @@ test('el ledger real declara los tres tipos de superficie', () => {
 });
 
 test('contrato: todo espejo de skills del workspace (SKILL_TARGETS) está cubierto por el ledger', () => {
-  // Clase raíz del incidente 2026-11-17: zcode-sync generaba .qoder/skills y
+  // Clase raíz del incidente 2026-11-17: skill-sync generaba .qoder/skills y
   // .kimi-code/* y el ledger no los veía (raíces fuera de DERIVED_ROOTS). Un
   // tool nuevo en la sync debe caer acá si nadie lo declara.
   const ledger = loadLedger();
@@ -344,8 +384,8 @@ test('contrato: todo espejo de skills del workspace (SKILL_TARGETS) está cubier
     workspaceTargets++;
     assert.ok(
       covers(ledger.derivedArtifacts, rel),
-      `${tool}: ${rel} lo genera zcode-sync y no está declarado en config/declarations.json`,
+      `${tool}: ${rel} lo genera skill-sync y no está declarado en config/declarations.json`,
     );
   }
-  assert.ok(workspaceTargets >= 5, 'los espejos de workspace tienen que estar en el contrato');
+  assert.equal(workspaceTargets, 3, 'los espejos de workspace tienen que estar en el contrato');
 });

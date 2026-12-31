@@ -170,18 +170,27 @@ describe('quality-gates-verify (contratests negativos)', () => {
           stage: 'pre-commit',
           enforced: true,
           tool: 'secretlint',
-          command: 'secretlint --secretlintrc .secretlintrc.json {staged_files}',
+          required: true,
+          failureAction: 'block',
+          command:
+            'node node_modules/secretlint/bin/secretlint.js --secretlintrc .secretlintrc.json {staged_files}',
         },
       ],
       lefthook: [
         'pre-commit:',
         '  commands:',
         '    secretlint:',
-        '      run: npx secretlint --secretlintrc .secretlintrc.json {staged_files}',
+        '      run: node node_modules/secretlint/bin/secretlint.js --secretlintrc .secretlintrc.json {staged_files}',
         '',
       ].join('\n'),
     });
 
+    writeFileSync(
+      join(root, 'config', 'declarations.json'),
+      JSON.stringify({
+        gates: [{ id: 'pre-commit-secretlint', executor: 'local', command: 'secretlint' }],
+      }),
+    );
     const { out } = runVerifier(root);
     assert.match(out, /OK\s+pre-commit-secretlint/);
     assert.doesNotMatch(out, /DRIFT pre-commit-secretlint/);

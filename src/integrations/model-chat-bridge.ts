@@ -34,12 +34,7 @@ export class ChatBindings {
       this.pending.delete(id);
       return;
     }
-    const create =
-      this.host === 'codex'
-        ? 'thread/start'
-        : this.host === 'zcode'
-          ? 'session/create'
-          : 'session/new';
+    const create = this.host === 'codex' ? 'thread/start' : 'session/new';
     if (method === create || (this.host === 'codex' && method === 'thread/resume')) {
       this.pending.set(id, undefined);
     } else if (
@@ -55,7 +50,7 @@ export class ChatBindings {
     const { id, method, params } = message;
     if (typeof method === 'string') {
       // ACP terminals run in the editor. Bind only the environment of this request.
-      if (method === 'terminal/create' && this.host !== 'codex' && this.host !== 'zcode') {
+      if (method === 'terminal/create' && this.host !== 'codex') {
         const p = object(params);
         const key = identity(p.sessionId);
         if (!key || !this.sessions.has(key) || (p.env !== undefined && !Array.isArray(p.env)))
@@ -80,13 +75,8 @@ export class ChatBindings {
     )
       return;
     const result = object(message.result);
-    const session = object(result.session);
     const key = identity(
-      this.host === 'codex'
-        ? object(result.thread).id
-        : this.host === 'zcode'
-          ? (session.sessionId ?? session.id)
-          : (result.sessionId ?? resumed),
+      this.host === 'codex' ? object(result.thread).id : (result.sessionId ?? resumed),
     );
     if (key && (!resumed || resumed === key)) this.sessions.add(key);
   }

@@ -8,9 +8,9 @@
  * 29 skills" apart from "tool mirror went stale". This report measures every
  * surface instead of assuming the sync ran.
  *
- * Workspace mirrors (.opencode, .github, .antigravity, .kimi-code, .qoder) are
+ * Workspace mirrors (.opencode, .github, .antigravity) are
  * stack-generated and fail under --check when critical skills are missing. Host
- * directories (~/.zcode, ~/.codex, ~/.minimax) are host-owned: reported only,
+ * directories (~/.codex, ~/.minimax) are host-owned: reported only,
  * never written here.
  *
  * Usage:
@@ -23,7 +23,7 @@ import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { registryInventory } from '../skills/skill-registry-builder.js';
 import { pathToFileURL } from 'node:url';
-import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
+import { CRITICAL_SKILLS } from '../integrations/skill-sync.js';
 
 export interface Surface {
   tool: string;
@@ -52,9 +52,6 @@ export function defaultSurfaces(root = process.cwd()): Surface[] {
     { tool: 'opencode', path: join(root, '.opencode', 'skills'), kind: 'workspace' },
     { tool: 'copilot', path: join(root, '.github', 'skills'), kind: 'workspace' },
     { tool: 'antigravity', path: join(root, '.antigravity', 'skills'), kind: 'workspace' },
-    { tool: 'kimi', path: join(root, '.kimi-code', 'skills'), kind: 'workspace' },
-    { tool: 'qoder', path: join(root, '.qoder', 'skills'), kind: 'workspace' },
-    { tool: 'zcode', path: join(homedir(), '.zcode', 'skills'), kind: 'host' },
     { tool: 'codex', path: join(homedir(), '.codex', 'skills'), kind: 'host' },
     {
       tool: 'minimax',

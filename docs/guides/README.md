@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # 📚 Documentation Guide
 
 <p align="center">
@@ -38,7 +40,7 @@ New to Gentle-Vanguard? Start here:
 
 | Guide                                                  | Purpose                    |
 | ------------------------------------------------------ | -------------------------- |
-| **[ARCHITECTURE.md](../architecture/ARCHITECTURE.md)** | System design and overview |
+| **ARCHITECTURE.md (referencia interna)** | System design and overview |
 
 ---
 
@@ -58,7 +60,7 @@ New to Gentle-Vanguard? Start here:
 
 | Guide                                                                                                         | Purpose                                          |
 | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| **[DOCUMENTATION-STANDARDS.md](../../skills/documentation-governance/references/documentation-standards.md)** | How to write docs                                |
+| **DOCUMENTATION-STANDARDS.md (referencia interna)** | How to write docs                                |
 | **[VISUAL-GUIDE.md](VISUAL-GUIDE.md)**                                                                        | Visual design standards (emojis, badges, tables) |
 
 ---
@@ -75,11 +77,11 @@ New to Gentle-Vanguard? Start here:
 
 ### For DevOps
 
-1. [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
+1. ARCHITECTURE.md (referencia interna)
 
 ### For Architects
 
-1. [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
+1. ARCHITECTURE.md (referencia interna)
 2. [TOKEN-CONTEXT-STANDARDS.md](TOKEN-CONTEXT-STANDARDS.md)
 3. [TOKEN-AUTOPILOT-OPERATIONS.md](TOKEN-AUTOPILOT-OPERATIONS.md)
 
@@ -138,7 +140,7 @@ New to Gentle-Vanguard? Start here:
 When adding documentation:
 
 1. Follow
-   **[DOCUMENTATION-STANDARDS.md](../../skills/documentation-governance/references/documentation-standards.md)**
+   **DOCUMENTATION-STANDARDS.md (referencia interna)**
 2. Update this README
 3. Link from relevant sections
 4. Keep files under 2000 lines

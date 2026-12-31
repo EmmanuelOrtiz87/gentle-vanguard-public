@@ -99,26 +99,38 @@ function parseArgs(): ParsedArgs {
   return { input, workspaceRoot, skill, skipCompression, json };
 }
 
-function applyPrivacyGateway(input: string, workspaceRoot: string): string | null {
-  if (resolve(workspaceRoot) === resolve(process.cwd())) {
-    const directResult = processPrivacyInput(input, 'prompt');
-    return directResult.status === 'OK' ? directResult.sanitized : null;
-  }
+type PrivacyDecision = { status: 'ok'; sanitized: string } | { status: 'blocked' | 'error' };
 
-  const gatewayPath = resolve(workspaceRoot, 'src/security/privacy-gateway.ts');
+function privacyDecision(response: unknown, exit: number | null): PrivacyDecision {
+  if (!response || typeof response !== 'object' || !('status' in response))
+    return { status: 'error' };
+  if (response.status === 'BLOCKED') return { status: 'blocked' };
+  if (
+    exit !== 0 ||
+    response.status !== 'OK' ||
+    !('sanitized' in response) ||
+    typeof response.sanitized !== 'string' ||
+    !response.sanitized.trim()
+  )
+    return { status: 'error' };
+  return { status: 'ok', sanitized: response.sanitized };
+}
+
+function applyPrivacyGateway(input: string, workspaceRoot: string): PrivacyDecision {
   try {
+    if (resolve(workspaceRoot) === resolve(process.cwd())) {
+      return privacyDecision(processPrivacyInput(input, 'prompt'), 0);
+    }
+    const gatewayPath = resolve(workspaceRoot, 'src/security/privacy-gateway.ts');
     const result = runNpxTsxSync(gatewayPath, ['--text', input, '--as-json'], {
       cwd: workspaceRoot,
       timeout: 15000,
     });
 
-    if (result.status !== 0 || !result.stdout?.trim()) return null;
-
-    const parsed: { status: string; sanitized?: string } = JSON.parse(result.stdout.trim());
-    if (parsed.status !== 'OK') return null;
-    return parsed.sanitized ?? null;
+    return privacyDecision(JSON.parse(result.stdout), result.status);
   } catch {
-    return null;
+    // Los mensajes de la pasarela pueden incluir fragmentos del texto rechazado.
+    return { status: 'error' };
   }
 }
 
@@ -213,14 +225,22 @@ function checkTokenBudget(): { shouldOptimize: boolean; level: ChatLevel } {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { input, workspaceRoot, skill, skipCompression, json } = parseArgs();
-  let output = input;
   const startTime = Date.now();
 
   // Stage 1: Privacy Gateway
-  const sanitized = applyPrivacyGateway(input, workspaceRoot);
-  if (sanitized !== null) {
-    output = sanitized;
+  const decision = applyPrivacyGateway(input, workspaceRoot);
+  if (decision.status !== 'ok') {
+    const blocked = decision.status === 'blocked';
+    if (json) console.log(JSON.stringify({ status: decision.status }));
+    else
+      console.error(
+        blocked
+          ? 'Entrada bloqueada por privacidad.'
+          : 'No se pudo verificar la privacidad de la entrada.',
+      );
+    process.exit(blocked ? 1 : 2);
   }
+  let output = decision.sanitized;
 
   // Stage 2: Prompt Compression
   if (!skipCompression) {
@@ -249,7 +269,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Stage 5: Engram recall — las lecciones que el stack ya aprendió, devueltas
   // al agente. Sin esto, Engram es un cementero (128 escrituras / 7 búsquedas):
   // el conocimiento se acumulaba sin recuperarse nunca.
-  const recalled = recall(input, { workspaceRoot });
+  const recalled = recall(decision.sanitized, { workspaceRoot });
   const sessionReminder = longChatReminder(workspaceRoot, true);
 
   let modelRecommendation = null;

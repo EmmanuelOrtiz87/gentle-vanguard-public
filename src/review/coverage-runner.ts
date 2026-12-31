@@ -14,10 +14,21 @@
  *   npx tsx src/review/coverage-runner.ts --json          # JSON summary to stdout
  */
 
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'fs';
+import { resolveEngramDbPath } from '../knowledge/engram-paths.js';
+import {
+  lstatSync,
+  statfsSync,
+  existsSync,
+  statSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+} from 'fs';
 import { resolve, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { readJsonOrThrow } from '../core/json-io.js';
 import { loadConfigFile } from '../core/config-loader.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -56,18 +67,6 @@ const DEFAULT_CONFIG: CoverageConfig = {
   outputDir: 'coverage',
   reportFormats: ['text', 'lcov', 'html'],
 };
-
-/** Core suites — fast, always run. Mirrors test-runner-optimized.ts CORE_SUITES. */
-const CORE_GLOBS = ['tests/config/*.test.ts', 'tests/workflows/*.test.ts'];
-
-/** Extended suites — full coverage. */
-const EXTENDED_GLOBS = [
-  'tests/unit/*.test.ts',
-  'tests/security/*.test.ts',
-  'tests/integration/*.test.ts',
-  'tests/skills/*.test.ts',
-  'tests/e2e/*.test.ts',
-];
 
 interface ParseOptions {
   quick: boolean;
@@ -125,7 +124,7 @@ function pct(covered: number, found: number): number {
 function parseCoverage(
   file: string,
 ): Record<string, { lines: number; functions: number; branches: number; statements: number }> {
-  const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, FileCoverage>;
+  const raw = readJsonOrThrow<Record<string, FileCoverage>>(file);
   const out: Record<
     string,
     { lines: number; functions: number; branches: number; statements: number }
@@ -158,7 +157,7 @@ function parseCoverage(
       lines: pct(lineCovered.size, lineSet.size),
       functions: pct(fnCovered, fnTotal),
       branches: pct(branchCovered, branchTotal),
-      statements: pct(stmtCovered, stmtTotal),
+      statements: stmtTotal ? pct(stmtCovered, stmtTotal) : 0,
     };
   }
   return out;
@@ -172,45 +171,161 @@ interface SuiteResult {
   funcs: number;
   branches: number;
   path: string;
+  reason?: string;
+}
+
+export function missingSources(targets: CoverageTarget[], root = ROOT) {
+  return targets.flatMap((t) =>
+    t.source.length === 0
+      ? [t.name]
+      : t.source.filter(
+          (source) => !statSync(resolve(root, source), { throwIfNoEntry: false })?.isFile(),
+        ),
+  );
+}
+
+export function targetResults(
+  targets: CoverageTarget[],
+  coverage: ReturnType<typeof parseCoverage>,
+  root = ROOT,
+): SuiteResult[] {
+  return targets.flatMap((t) =>
+    t.source.map((path) => {
+      const fc = coverage[resolve(root, path)];
+      return {
+        name: fc ? t.name : t.name + ' (not loaded)',
+        passed: !!fc && fc.statements >= t.threshold,
+        stmts: fc?.statements ?? 0,
+        lines: fc?.lines ?? 0,
+        funcs: fc?.functions ?? 0,
+        branches: fc?.branches ?? 0,
+        path,
+        reason: !fc ? 'missing-coverage' : fc.statements < t.threshold ? 'below-threshold' : 'ok',
+      };
+    }),
+  );
+}
+
+export function coverageDestination(outDir: string) {
+  return ['--reports-dir', outDir];
+}
+
+export function coverageInvocation(quick: boolean) {
+  return [
+    '--import',
+    'tsx',
+    'src/review/test-runner-optimized.ts',
+    quick ? '--quick' : '--all',
+    '--parallel',
+    '1',
+    '--verbose',
+  ];
+}
+
+type Outcome = { status: number | null; error?: Error; signal: string | null };
+export function coverageOutcome(
+  tests: Outcome,
+  report: Outcome,
+  produced: boolean,
+  enforce: boolean,
+  failed: boolean,
+) {
+  const testsPassed = tests.status === 0 && !tests.error && !tests.signal;
+  const interrupted =
+    tests.error ||
+    tests.signal ||
+    tests.status === null ||
+    report.error ||
+    report.signal ||
+    report.status === null;
+  const reason = interrupted
+    ? 'execution-error'
+    : !produced
+      ? 'missing-report'
+      : !testsPassed
+        ? 'tests-failed'
+        : report.status !== 0
+          ? 'c8-failed'
+          : failed
+            ? 'coverage-failed'
+            : enforce
+              ? 'ok'
+              : 'informational';
+  return {
+    testsPassed,
+    reason,
+    exitCode:
+      interrupted || !produced
+        ? 2
+        : !testsPassed || report.status !== 0 || (enforce && failed)
+          ? 1
+          : 0,
+  };
+}
+
+// Same D5 reserve as continuity-backup, plus the full V8 run on the temporary volume.
+export function coverageBudget(available: number, engramBytes: number, nexusBytes: number) {
+  const required = 10 * 1024 ** 3 + 3 * Math.max(engramBytes, nexusBytes);
+  if (
+    ![available, engramBytes, nexusBytes, required].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
+    throw Error('Invalid storage measurement');
+  return { available, required, ok: available >= required };
+}
+export function coverageSpace(root: string, temporary: string, engram: string) {
+  const size = (p: string) => {
+    const st = lstatSync(p, { throwIfNoEntry: false });
+    if (!st) return 0;
+    if (!st.isFile()) throw Error('Expected local database file');
+    return st.size;
+  };
+  const database = (p: string) => size(p) + size(p + '-wal');
+  const fs = statfsSync(temporary);
+  return coverageBudget(
+    fs.bavail * fs.bsize,
+    database(engram),
+    database(resolve(root, '.runtime', 'gentle-vanguard.db')),
+  );
 }
 
 function main(): void {
   const options = parseArgs();
   const config = loadConfig();
-
-  const globs = options.quick ? CORE_GLOBS : [...CORE_GLOBS, ...EXTENDED_GLOBS];
-
-  // Sanitize globs to only existing test dirs to avoid c8/tsx errors
-  const existing: string[] = [];
-  for (const g of globs) {
-    const dir = g.split('*')[0];
-    if (existsSync(resolve(ROOT, dir))) existing.push(g);
+  const missing = missingSources(config.coverageTargets);
+  if (missing.length || !config.coverageTargets.length) {
+    const failure = { status: 'FAIL', reason: 'missing-source', missing };
+    process.stderr.write('Cannot verify coverage targets: ' + missing.join(', ') + '\n');
+    if (options.json) process.stdout.write(JSON.stringify(failure) + '\n');
+    process.exitCode = 2;
+    return;
   }
 
-  // Expand globs to concrete files BEFORE handing them to c8/node --test.
-  // Rationale: spawning c8 with shell:true on POSIX lets bash expand unquoted
-  // glob patterns (include/exclude/test globs). The expanded file list then
-  // corrupts c8's argv parsing — the first expanded file is treated as the
-  // command to wrap and the rest as its arguments, producing EACCES on CI
-  // (Linux) while working on Windows (cmd.exe does not expand wildcards).
-  const testFiles: string[] = [];
-  for (const g of existing) {
-    const starIdx = g.indexOf('*');
-    if (starIdx === -1) {
-      testFiles.push(g);
-      continue;
+  if (!options.quick) {
+    const budget = coverageSpace(ROOT, tmpdir(), resolveEngramDbPath());
+    if (!budget.ok) {
+      const failure = {
+        status: 'FAIL',
+        reason: 'insufficient-coverage-space',
+        exitStatus: 2,
+        ...budget,
+      };
+      process.stderr.write(
+        'Coverage stopped before writing traces to preserve D5. Required ' +
+          budget.required +
+          ' bytes, available ' +
+          budget.available +
+          ' bytes.\n',
+      );
+      if (options.json) process.stdout.write(JSON.stringify(failure) + '\n');
+      process.exitCode = 2;
+      return;
     }
-    const dir = g.slice(0, starIdx);
-    const suffix = g.slice(starIdx + 1); // e.g. '.test.ts' from 'dir/*.test.ts'
-    const entries = readdirSync(resolve(ROOT, dir))
-      .filter((f) => f.endsWith(suffix))
-      .sort();
-    for (const entry of entries) testFiles.push(`${dir}${entry}`);
   }
-
-  const outDir = resolve(ROOT, config.outputDir);
-  if (existsSync(outDir)) rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  // c8 normally cleans the destination and its V8 temp directory. Never share either between runs.
+  const outDir = mkdtempSync(resolve(tmpdir(), 'gv-coverage-'));
+  const rawDir = resolve(outDir, 'v8');
+  mkdirSync(rawDir);
+  process.stderr.write('Coverage directory: ' + outDir + '\n');
 
   const reporterArgs = config.reportFormats.flatMap((r) => ['--reporter', r]);
   const includeArgs = config.include.flatMap((inc) => ['--include', inc]);
@@ -231,17 +346,13 @@ function main(): void {
     : [];
 
   const c8Args = [
+    ...(options.quick ? [] : ['--all', '--src', 'src', '--src', 'scripts']),
     ...reporterArgs,
     ...['--reporter', 'json'],
-    ...['--output-dir', outDir],
+    ...coverageDestination(outDir),
     ...includeArgs,
     ...excludeArgs,
     ...checkArgs,
-    process.execPath,
-    '--import',
-    'tsx',
-    '--test',
-    ...testFiles,
   ];
 
   // Run c8 via its JS entry with NO shell: prevents POSIX glob expansion of
@@ -249,26 +360,31 @@ function main(): void {
   // for node/tsx remove any PATH or .cmd-shim dependency.
   const c8Entry = resolve(ROOT, 'node_modules', 'c8', 'bin', 'c8.js');
 
-  process.stdout.write(`\n┌────────────────────────────────────────────────┐\n`);
-  process.stdout.write(`│  COVERAGE RUNNER — TypeScript coverage          │\n`);
-  process.stdout.write(
-    `│  ${String(testFiles.length).padStart(2)} test files | ${options.quick ? 'QUICK' : 'FULL'} mode                │\n`,
-  );
-  process.stdout.write(`└────────────────────────────────────────────────┘\n\n`);
-
+  // Reserve stdout for machine consumers in --json mode.
+  const log = options.json ? process.stderr : process.stdout;
   const startTime = Date.now();
-  const result = spawnSync(process.execPath, [c8Entry, ...c8Args], {
+  // A runner failure must stay visible even if c8 produces a valid partial report.
+  const tests = spawnSync(process.execPath, coverageInvocation(options.quick), {
     cwd: ROOT,
-    stdio: 'inherit',
+    stdio: options.json ? ['inherit', 2, 2] : 'inherit',
     windowsHide: true,
+    env: { ...process.env, NODE_V8_COVERAGE: rawDir },
   });
+  const result = spawnSync(
+    process.execPath,
+    [c8Entry, 'report', '--temp-directory', rawDir, ...c8Args],
+    {
+      cwd: ROOT,
+      stdio: options.json ? ['inherit', 2, 2] : 'inherit',
+      windowsHide: true,
+    },
+  );
   const duration = ((Date.now() - startTime) / 1000).toFixed(1);
 
   const coverageFile = resolve(outDir, 'coverage-final.json');
   const hasCoverage = existsSync(coverageFile);
 
   const suites: SuiteResult[] = [];
-  const testsPassed = result.status === 0;
   let enforceFailed = false;
 
   if (hasCoverage) {
@@ -283,7 +399,7 @@ function main(): void {
       stmts: [0, 0] as [number, number],
     };
 
-    const raw = JSON.parse(readFileSync(coverageFile, 'utf8')) as Record<string, FileCoverage>;
+    const raw = readJsonOrThrow<Record<string, FileCoverage>>(coverageFile);
     for (const [absPath, fc] of Object.entries(raw)) {
       if (!absPath.replace(/\\/g, '/').startsWith(srcPrefix.replace(/\\/g, '/'))) continue;
       agg.stmts[0] += Object.values(fc.s).filter((v) => v > 0).length;
@@ -330,42 +446,13 @@ function main(): void {
       path: 'src',
     });
 
-    // Per-target enforcement
-    for (const target of config.coverageTargets) {
-      const srcAbs = resolve(ROOT, target.source[0]);
-      const fc = fileCoverage[srcAbs];
-      if (!fc) {
-        suites.push({
-          name: `${target.name} (not loaded)`,
-          passed: true,
-          stmts: 0,
-          lines: 0,
-          funcs: 0,
-          branches: 0,
-          path: target.source[0],
-        });
-        if (options.enforce) {
-          process.stdout.write(
-            `⚠ Target "${target.name}": source not loaded by tests (${target.source[0]}) — add a module-level import to measure it\n`,
-          );
-        }
-        continue;
-      }
-      const ok = fc.statements >= target.threshold;
-      suites.push({
-        name: target.name,
-        passed: ok,
-        stmts: fc.statements,
-        lines: fc.lines,
-        funcs: fc.functions,
-        branches: fc.branches,
-        path: target.source[0],
-      });
-      if (!ok && options.enforce) {
-        enforceFailed = true;
-        process.stdout.write(
-          `⚠ Target "${target.name}": ${fc.statements.toFixed(1)}% < ${target.threshold}% required (${target.source[0]})\n`,
-        );
+    // A quick run may skip modules. Never mark those modules as measured.
+    for (const row of targetResults(config.coverageTargets, fileCoverage)) {
+      suites.push(row);
+      if (!row.passed) {
+        process.stderr.write(row.path + ': ' + row.reason + '\n');
+        if (options.enforce && (!options.quick || row.reason !== 'missing-coverage'))
+          enforceFailed = true;
       }
     }
 
@@ -373,7 +460,7 @@ function main(): void {
     // config/workflow tests barely load src, so the aggregate is not representative).
     if (options.enforce && !options.quick && !suites[0]?.passed) {
       enforceFailed = true;
-      process.stdout.write(
+      log.write(
         `⚠ Aggregate coverage below threshold: lines ${totals.lines.toFixed(1)}% (req ${config.thresholds.lines}%), ` +
           `functions ${totals.funcs.toFixed(1)}% (req ${config.thresholds.functions}%), ` +
           `branches ${totals.branches.toFixed(1)}% (req ${config.thresholds.branches}%), ` +
@@ -381,44 +468,55 @@ function main(): void {
       );
     }
   } else {
-    process.stdout.write(`⚠ No coverage data produced (c8 exited with status ${result.status})\n`);
+    log.write(`⚠ No coverage data produced (c8 exited with status ${result.status})\n`);
     if (options.enforce) enforceFailed = true;
   }
 
   // Summary table
-  process.stdout.write(`\n┌────────────────────────────────────────────────────────┐\n`);
-  process.stdout.write(`│  COVERAGE SUMMARY (${duration}s)                            │\n`);
-  process.stdout.write(`├────────────────────────────────────────────────────────┤\n`);
-  process.stdout.write(`│  Target                     Stmts   Lines   Funcs  Branch │\n`);
-  process.stdout.write(`├────────────────────────────────────────────────────────┤\n`);
+  log.write(`\n┌────────────────────────────────────────────────────────┐\n`);
+  log.write(`│  COVERAGE SUMMARY (${duration}s)                            │\n`);
+  log.write(`├────────────────────────────────────────────────────────┤\n`);
+  log.write(`│  Target                     Stmts   Lines   Funcs  Branch │\n`);
+  log.write(`├────────────────────────────────────────────────────────┤\n`);
   for (const s of suites) {
-    process.stdout.write(
+    log.write(
       `│  ${s.name.padEnd(26)} ${s.stmts.toFixed(1).padStart(5)}% ${s.lines.toFixed(1).padStart(6)}% ${s.funcs.toFixed(1).padStart(6)}% ${s.branches.toFixed(1).padStart(6)}%  ${s.passed ? '✓' : '✗'}\n`,
     );
   }
-  process.stdout.write(`└────────────────────────────────────────────────────────┘\n`);
+  log.write(`└────────────────────────────────────────────────────────┘\n`);
 
   // JSON summary
+  const outcome = coverageOutcome(tests, result, hasCoverage, options.enforce, enforceFailed);
   const summary = {
     duration,
-    testsPassed,
+    exitStatus: outcome.exitCode,
+    testStatus: tests.status,
+    testSignal: tests.signal,
+    c8Status: result.status,
+    signal: result.signal,
+    durationMs: Date.now() - startTime,
+    ...outcome,
+    mode: options.quick ? 'quick' : 'all',
+    enforceAggregate,
     coverageProduced: hasCoverage,
     thresholds: config.thresholds,
     targets: suites.map((s) => ({
       name: s.name,
+      path: s.path,
+      reason: s.reason,
       statements: +s.stmts.toFixed(1),
       lines: +s.lines.toFixed(1),
       functions: +s.funcs.toFixed(1),
       branches: +s.branches.toFixed(1),
       passed: s.passed,
     })),
-    reportDir: config.outputDir,
+    reportDir: outDir,
   };
 
   if (options.json) {
     process.stdout.write(`\n${JSON.stringify(summary, null, 2)}\n`);
   } else if (!options.noWrite) {
-    const reportPath = resolve(ROOT, 'reports', 'coverage-summary.json');
+    const reportPath = resolve(outDir, 'coverage-summary.json');
     mkdirSync(dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, JSON.stringify(summary, null, 2));
     process.stdout.write(`\nSummary written to ${relative(ROOT, reportPath)}\n`);
@@ -426,14 +524,22 @@ function main(): void {
     process.stdout.write(`\nSummary validated (--no-write, file untouched)\n`);
   }
 
-  const exitCode = options.enforce && (enforceFailed || !testsPassed) ? 1 : 0;
-  process.exit(exitCode);
+  process.exitCode = outcome.exitCode;
 }
 
 // Guard: only run main when invoked directly (not when imported by tests)
 const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
-  main();
+  try {
+    main();
+  } catch (error) {
+    process.stderr.write('Coverage unavailable: ' + String(error) + '\n');
+    if (parseArgs().json)
+      process.stdout.write(
+        JSON.stringify({ status: 'FAIL', reason: 'coverage-unavailable' }) + '\n',
+      );
+    process.exitCode = 2;
+  }
 }
 
 // Exports for unit testing

@@ -29,7 +29,8 @@ import {
   verify as cryptoVerify,
   type KeyObject,
 } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { execFileSync } from 'node:child_process';
+import { openSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { resolve, join } from 'path';
 
 // ---------------------------------------------------------------------------
@@ -72,8 +73,29 @@ export function generateKeyPair(outDir: string): { privateKey: string; publicKey
   const privatePath = join(outDir, 'private-key.pem');
   const publicPath = join(outDir, 'public-key.pem');
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(privatePath, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'utf-8');
-  writeFileSync(publicPath, publicKey.export({ type: 'spki', format: 'pem' }), 'utf-8');
+  if (existsSync(publicPath)) throw Error('La clave pública ya existe');
+  const fd = openSync(privatePath, 'wx', 0o600);
+  try {
+    if (process.platform === 'win32') {
+      const system = join(process.env.SystemRoot ?? 'C:/Windows', 'System32');
+      const options = { windowsHide: true, timeout: 10000, encoding: 'utf8' as const };
+      const sid = execFileSync(
+        join(system, 'whoami.exe'),
+        ['/user', '/fo', 'csv', '/nh'],
+        options,
+      ).match(/S-1-[0-9-]+/)?.[0];
+      if (!sid) throw Error('No se pudo identificar al propietario');
+      execFileSync(
+        join(system, 'icacls.exe'),
+        [resolve(privatePath), '/inheritance:r', '/grant:r', '*' + sid + ':F'],
+        options,
+      );
+    }
+    writeFileSync(fd, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  } finally {
+    closeSync(fd);
+  }
+  writeFileSync(publicPath, publicKey.export({ type: 'spki', format: 'pem' }), { flag: 'wx' });
   return { privateKey: privatePath, publicKey: publicPath };
 }
 
@@ -107,6 +129,15 @@ export function buildEnvelope(statement: unknown, publicKey: KeyObject): DsseEnv
   };
 }
 
+// DSSE v1 Pre-Authentication Encoding uses byte lengths, including for UTF-8.
+function pae(payload: Buffer) {
+  const type = DSSE_PAYLOAD_TYPE;
+  return Buffer.concat([
+    Buffer.from(['DSSEv1', Buffer.byteLength(type), type, payload.length, ''].join(' ')),
+    payload,
+  ]);
+}
+
 /** Sign a statement file, producing a DSSE envelope persisted to output. */
 export function signStatement(
   statementFile: string,
@@ -118,7 +149,7 @@ export function signStatement(
   const publicKey = createPublicKey(privateKey);
 
   const payload = Buffer.from(JSON.stringify(statement), 'utf-8');
-  const sig = cryptoSign(null, payload, privateKey);
+  const sig = cryptoSign(null, pae(payload), privateKey);
 
   const envelope: DsseEnvelope = {
     payload: payload.toString('base64'),
@@ -171,7 +202,7 @@ export function verifyEnvelope(
       continue;
     }
     try {
-      const ok = cryptoVerify(null, payload, publicKey, Buffer.from(sig.sig, 'base64'));
+      const ok = cryptoVerify(null, pae(payload), publicKey, Buffer.from(sig.sig, 'base64'));
       if (ok) {
         anyValid = true;
       } else {

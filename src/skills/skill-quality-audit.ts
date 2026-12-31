@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findRelevantSkills } from './skill-router.js';
-import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
+import { CRITICAL_SKILLS } from '../integrations/skill-sync.js';
 
 interface RoutingCase {
   id: string;

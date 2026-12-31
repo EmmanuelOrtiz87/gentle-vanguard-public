@@ -725,7 +725,6 @@ my-service/
 
     Agent            Skill Directory
 
-    Claude Code     ~/.claude/skills/
     OpenCode        ~/.config/opencode/skills/
     Gemini CLI      ~/.gemini/skills/
     Cursor          ~/.cursor/skills/

@@ -100,10 +100,7 @@ function checkEngram(quiet: boolean): ResolutionResult {
 function validateConfigs(quiet: boolean): ResolutionResult[] {
   log(`  → Validating configs...`, quiet);
   const results: ResolutionResult[] = [];
-  const configs = [
-    { path: 'opencode.json', label: 'opencode.json' },
-    { path: '.windsurf/config.json', label: '.windsurf/config.json' },
-  ];
+  const configs = [{ path: 'opencode.json', label: 'opencode.json' }];
   for (const cfg of configs) {
     const fullPath = join(ROOT, cfg.path);
     if (!existsSync(fullPath)) {

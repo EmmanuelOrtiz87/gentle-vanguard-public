@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 
+// Compare UTC instants, including legacy SQLite timestamps and ISO strings with milliseconds.
 export class CacheRepo {
   constructor(private db: Database.Database) {}
 
@@ -10,7 +11,7 @@ export class CacheRepo {
     const row = this.db
       .prepare(
         `SELECT response, model, hit_count, expires_at FROM response_cache WHERE tenant_id = ? AND key = ?
-         AND (expires_at IS NULL OR expires_at > datetime('now'))`,
+         AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))`,
       )
       .get(tenantId, key) as
       | { response: string; model: string | null; hit_count: number; expires_at: string | null }
@@ -68,7 +69,7 @@ export class CacheRepo {
     const expired = (
       this.db
         .prepare(
-          "SELECT COUNT(*) as c FROM response_cache WHERE tenant_id = ? AND expires_at < datetime('now')",
+          "SELECT COUNT(*) as c FROM response_cache WHERE tenant_id = ? AND julianday(expires_at) <= julianday('now')",
         )
         .get(tenantId) as any
     ).c;
@@ -118,7 +119,7 @@ export class CacheRepo {
     const row = this.db
       .prepare(
         `SELECT response, input_text, input_embedding FROM response_cache
-                WHERE tenant_id = ? AND key = ? AND (expires_at IS NULL OR expires_at > datetime('now'))`,
+                WHERE tenant_id = ? AND key = ? AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))`,
       )
       .get(tenantId, key) as any;
     if (!row) return null;
@@ -144,7 +145,7 @@ export class CacheRepo {
       .prepare(
         `SELECT key, response, input_text, input_embedding FROM response_cache
                 WHERE tenant_id = ? AND input_embedding IS NOT NULL AND input_embedding != '{}'
-                AND (expires_at IS NULL OR expires_at > datetime('now'))`,
+                AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))`,
       )
       .all(tenantId) as any[];
     return rows.map((r: any) => ({
@@ -158,7 +159,7 @@ export class CacheRepo {
   pruneExpiredCache(): number {
     return this.db
       .prepare(
-        "DELETE FROM response_cache WHERE expires_at IS NOT NULL AND expires_at < datetime('now')",
+        "DELETE FROM response_cache WHERE expires_at IS NOT NULL AND julianday(expires_at) <= julianday('now')",
       )
       .run().changes;
   }

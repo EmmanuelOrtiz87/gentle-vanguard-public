@@ -58,7 +58,7 @@ test('a local probe runs only help and never stores the output', () => {
   });
   assert.equal(result.status, 'help-confirmed');
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_MARKER/);
-  assert.equal(probeLocalClient('Kimi', () => success).status, 'unrecognized-output');
+  assert.equal(probeLocalClient('OpenCode', () => success).status, 'unrecognized-output');
   assert.equal(probeLocalClient('Codex', () => ({ ...success, status: 1 })).status, 'failed');
   assert.equal(
     probeLocalClient('Codex', () => ({
@@ -83,9 +83,9 @@ test('desktop presence never launches a process or implies execution', (t) => {
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const probe = (name: string) =>
     probeLocalClient(name, () => assert.fail('must not launch'), { ProgramFiles: base }, 'win32');
-  assert.equal(probe('ZCode').status, 'not-found-in-standard-paths');
-  mkdirSync(join(base, 'ZCode'));
-  writeFileSync(join(base, 'ZCode', 'ZCode.exe'), 'fixture');
-  assert.equal(probe('ZCode').status, 'file-present');
+  assert.equal(probe('Antigravity').status, 'not-found-in-standard-paths');
+  mkdirSync(join(base, 'Antigravity'));
+  writeFileSync(join(base, 'Antigravity', 'Antigravity.exe'), 'fixture');
+  assert.equal(probe('Antigravity').status, 'file-present');
   assert.equal(probe('unknown').status, 'not-probed');
 });

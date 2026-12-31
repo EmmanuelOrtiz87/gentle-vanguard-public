@@ -17,33 +17,43 @@
  * Uso: npm run release:manual -- v4.6.0 [--dry-run]
  */
 import { execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { prepareInstaller, verifyInstallerOutput } from '../release/approved-installer.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runSync } from '../core/run-command';
+import { findMakensis } from '../installer/nsis.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const sh = (cmd: string): string =>
   execSync(cmd, { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim();
 
-/**
- * Mismas rutas que create-installer: PATH + instalaciones estándar de Windows.
- * El PATH a solas produce falsos negativos — medido 2026-11-26 con v4.7.1:
- * makensis existía en C:\Program Files (x86)\NSIS y release-manual lo declaró
- * ausente, publicando sin el .exe que el manifiesto prometía.
- */
-function findMakensis(): string | null {
-  const candidates = [
-    'makensis.exe',
-    'C:\\Program Files (x86)\\NSIS\\makensis.exe',
-    'C:\\Program Files\\NSIS\\makensis.exe',
-  ];
-  for (const candidate of candidates) {
-    const probe = runSync(candidate, ['/VERSION'], { timeout: 10_000 });
-    if (probe.status === 0) return candidate;
-  }
-  return null;
+export function releaseEvidence(
+  receipt: Record<string, unknown>,
+  sha: string,
+  tree: string,
+): string | null {
+  const { id, approved, candidateHash, candidate } = receipt;
+  if (
+    typeof id !== 'string' ||
+    (!/^rcpt-[a-f0-9]{8}$/i.test(id) &&
+      !/^rcpt-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) ||
+    approved !== true ||
+    candidateHash !== sha ||
+    !candidate ||
+    typeof candidate !== 'object' ||
+    !('tree' in candidate) ||
+    candidate.tree !== tree
+  )
+    return null;
+  return `El recibo RDD aprobado ${id} verifica el commit ${sha} y el árbol ${tree}.`;
+}
+
+export function previousReleaseTag(output: string, tag: string): string | undefined {
+  const tags = output.split(/\r?\n/).filter((line) => /^v\d+\.\d+\.\d+$/.test(line));
+  const index = tags.indexOf(tag);
+  if (index < 0) throw Error(`No se encontró la etiqueta ${tag} en Git.`);
+  return tags[index + 1];
 }
 
 function main(): number {
@@ -79,9 +89,11 @@ function main(): number {
     );
     return 1;
   }
-  const cand = receipt.candidate as { tree?: string } | undefined;
-  if (!cand?.tree || cand.tree !== tagTree) {
-    console.error('El árbol del tag difiere del árbol revisado en el recibo.');
+  const evidence = releaseEvidence(receipt, tagSha, tagTree);
+  if (!evidence) {
+    console.error(
+      'El recibo RDD tiene un identificador inválido o no coincide con el árbol del tag.',
+    );
     return 1;
   }
   console.log(
@@ -89,9 +101,7 @@ function main(): number {
   );
 
   // 2. Notas: commits del rango tag-previo..tag.
-  const prev = sh(
-    `git tag --sort=-creatordate | grep -E '^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$' | grep -A1 '^${tag}$' | tail -1`,
-  );
+  const prev = previousReleaseTag(sh('git tag --sort=-creatordate'), tag);
   const range = prev && prev !== tag ? `${prev}..${tag}` : tag;
   // Comillas dobles: cmd.exe (shell default de execSync en Windows) no respeta
   // single quotes — el espacio del format partía el argumento.
@@ -102,20 +112,18 @@ function main(): number {
   const notes = [
     `Release ${tag} — publicada por la vía manual (sin GitHub Actions; billing sin pago).`,
     '',
-    `Verificación: recibo RDD aprobado cubriendo el SHA del tag (árbol verificado) + delivery:gate release 18/18.`,
+    evidence,
     '',
     '### Commits',
     ...commits,
   ].join('\n');
 
   // 3. Installer: SOLO con NSIS local; sin él, gap declarado. La construcción
-  // corre post-dry-run y su fallo no frena la release (se publica sin .exe).
+  // corre post-dry-run. Si se intenta, el resultado debe ser verificable.
   const makensis = findMakensis();
   const pkgVersion = (
     JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
   ).version;
-  const exePath = resolve(ROOT, 'dist', `Gentle-Vanguard-Setup-${pkgVersion}.exe`);
-  const shaPath = `${exePath}.sha256`;
   let releaseAssets: string[] = [];
   const canBuild = !!makensis && `v${pkgVersion}` === tag;
   console.log(
@@ -135,21 +143,14 @@ function main(): number {
 
   if (canBuild) {
     console.log(`[release-manual] construyendo instalador ${pkgVersion}...`);
+    const source = prepareInstaller(ROOT, tagSha, tagTree, pkgVersion);
     const build = runSync(
       process.execPath,
-      ['--import', 'tsx', resolve(ROOT, 'src', 'cli', 'create-installer.ts')],
-      { cwd: ROOT, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 },
+      ['--import', 'tsx', resolve(source, 'src', 'cli', 'create-installer.ts')],
+      { cwd: source, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 },
     );
-    if (build.status === 0 && existsSync(exePath)) {
-      const hash = createHash('sha256').update(readFileSync(exePath)).digest('hex');
-      writeFileSync(shaPath, `${hash}  *Gentle-Vanguard-Setup-${pkgVersion}.exe\n`, 'utf8');
-      releaseAssets = [exePath, shaPath];
-      console.log(`[release-manual] instalador listo (sha256 ${hash.slice(0, 12)}…)`);
-    } else {
-      console.log(
-        `[release-manual] build NSIS falló (status=${build.status}) — release sin .exe (gap declarado)`,
-      );
-    }
+    if (build.error || build.signal) throw Error('NSIS interrupted');
+    releaseAssets = verifyInstallerOutput(source, pkgVersion, build.status);
   }
 
   // 4. Crear la release (API de gh — gratis, sin Actions).

@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join, resolve } from 'path';
 import { runSync } from '../core/run-command.js';
+import { provisionCodegraphScope } from './codegraph-scope.js';
 import { getEffectiveProcessTimeout } from '../core/timeout-config.js';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { createRequire } from 'module';
@@ -128,12 +129,21 @@ function main(): void {
   }
 
   if (!existsSync(codegraphDir)) {
-    result('WARN', "CodeGraph directory not found. Run 'codegraph init -i' first.");
+    result('WARN', "CodeGraph directory not found. Run 'codegraph init' before provisioning.");
     process.exit(0);
   }
 
+  try {
+    const scope = provisionCodegraphScope(repoRoot);
+    if (scope.changed) {
+      result('OK', 'CodeGraph root exclusions configured. Existing entries may remain.', scope);
+    }
+  } catch (error) {
+    result('WARN', 'CodeGraph scope unchanged: ' + String(error), { action: 'scope_error' });
+  }
+
   if (!existsSync(dbPath)) {
-    result('WARN', "CodeGraph database not found. Run 'codegraph init -i' first.");
+    result('WARN', 'CodeGraph database not found. Check config before initial indexing.');
     process.exit(0);
   }
 

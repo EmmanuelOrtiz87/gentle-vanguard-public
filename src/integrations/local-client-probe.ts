@@ -8,8 +8,6 @@ const commands = new Map([
   ['OpenCode', 'opencode'],
   ['Codex', 'codex'],
   ['GitHub Copilot', 'copilot'],
-  ['Kimi', 'kimi'],
-  ['Qoder', 'qodercli'],
 ]);
 
 /** Optional Windows plugins. Presence on PATH does not establish login or MCP health. */
@@ -63,7 +61,7 @@ export function probeLocalClient(
 ) {
   const command = commands.get(tool);
   if (!command) {
-    if (platform !== 'win32' || !['MiniMax Code', 'ZCode', 'Antigravity'].includes(tool))
+    if (platform !== 'win32' || !['MiniMax Code', 'Antigravity'].includes(tool))
       return { kind: 'desktop', status: 'not-probed' };
     const roots = [env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles];
     for (const root of roots) {

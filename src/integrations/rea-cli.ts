@@ -18,7 +18,6 @@
  * Usage:
  *   npm run rea -- --version
  *   npm run rea -- doctor
- *   npm run rea -- setup --client zcode --yes
  *   node --import tsx src/integrations/rea-cli.ts mcp      # MCP stdio mode
  *
  * Overrides (portable machines / upgraded toolchain):

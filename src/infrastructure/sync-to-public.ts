@@ -28,7 +28,7 @@ import { syncPublicDependabot } from './public-dependabot.js';
  *   - Marketing CMS & presentations (docs/presentations/ — resources-index.html, studios, social assets)
  *   - Example configs (no secrets)
  *   - Pre-built encrypted artifacts (build/protected/)
- *   - Public skill stubs (build/public/)
+ *   - Only protected build inputs. Ignored build/public stubs have no verified origin.
  *   - Single installer executable: Gentle-Vanguard.exe
  *   - apps/academy-landing/ — única app que cruza la frontera (ADR-0017.1)
  *
@@ -43,6 +43,7 @@ import { syncPublicDependabot } from './public-dependabot.js';
  */
 
 import * as fs from 'fs';
+import { renderDistributionGuides } from './public-distribution-guides.js';
 import * as path from 'path';
 import { fileURLToPath } from 'node:url';
 import { runSync, runNpxTsxSync } from '../core/run-command.js';
@@ -239,6 +240,19 @@ export function syncPublicDocDirectories(privateRepo: string, targetDir: string)
   }
 }
 
+function assertFreshPublicPath(targetDir: string): void {
+  if (fs.lstatSync(path.join(targetDir, 'public'), { throwIfNoEntry: false })) {
+    throw Error('Inherited public/ entry. Use a fresh product destination.');
+  }
+}
+
+export function syncPublicBuildArtifacts(buildDir: string, targetDir: string): void {
+  if (fs.existsSync(path.join(buildDir, 'protected'))) {
+    rmIf(path.join(targetDir, 'protected'), { recurse: true });
+    copyIf(path.join(buildDir, 'protected'), path.join(targetDir, 'protected'), { recurse: true });
+  }
+}
+
 function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   const { privateRepo } = opts;
   const buildDir = path.join(privateRepo, 'build');
@@ -271,6 +285,7 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
     return;
   }
 
+  assertFreshPublicPath(targetDir);
   // Preserve public CLI paths while executing the canonical, relocated modules.
   syncPublicBootstrapEntrypoints(privateRepo, targetDir);
   syncPublicGitAttributes(privateRepo, targetDir);
@@ -346,17 +361,7 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
   }
   copyIf(path.join(privateRepo, 'config', 'README.md'), path.join(exampleDir, 'README.md'));
 
-  // 4. Encrypted protected/
-  if (fs.existsSync(path.join(buildDir, 'protected'))) {
-    rmIf(path.join(targetDir, 'protected'), { recurse: true });
-    copyIf(path.join(buildDir, 'protected'), path.join(targetDir, 'protected'), { recurse: true });
-  }
-
-  // 5. Public skill stubs
-  if (fs.existsSync(path.join(buildDir, 'public'))) {
-    rmIf(path.join(targetDir, 'public'), { recurse: true });
-    copyIf(path.join(buildDir, 'public'), path.join(targetDir, 'public'), { recurse: true });
-  }
+  syncPublicBuildArtifacts(buildDir, targetDir);
 
   // 6. Demos
   if (fs.existsSync(path.join(privateRepo, 'demos'))) {
@@ -671,6 +676,8 @@ function syncFilesToBranch(opts: SyncOptions, targetDir: string): void {
     copyIf(path.join(privateRepo, f), path.join(targetDir, f));
   }
 
+  renderDistributionGuides(targetDir);
+
   // Adapters
   if (fs.existsSync(path.join(privateRepo, 'adapters'))) {
     rmIf(path.join(targetDir, 'adapters'), { recurse: true });
@@ -905,6 +912,14 @@ function pushToAllBranches(opts: SyncOptions): string[] {
     // detached
   }
 
+  // Check all destinations before the first reset or publication.
+  if (!opts.landing) {
+    for (const branch of remoteBranches) {
+      if (git(['ls-tree', '--name-only', 'origin/' + branch, '--', 'public']).trim()) {
+        throw Error('Inherited public/ entry on origin/' + branch);
+      }
+    }
+  }
   for (const branch of remoteBranches) {
     console.log(`[BRANCH] Syncing to '${branch}'...`);
 
@@ -1091,6 +1106,7 @@ function main(): void {
     );
   }
 
+  if (!opts.landing) assertFreshPublicPath(publicRepo);
   if (opts.skipPush) {
     console.log('[INFO] --skip-push enabled — running file sync only (no git ops)');
     mkdirp(publicRepo);

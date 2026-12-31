@@ -10,14 +10,6 @@
  *   1. `config/mcp-lifecycle-policy.json`  -> 14 servidores, con `activation`.
  *   2. `config/mcp-registry.json`          -> 10 servidores, con `autoStart`.
  *   3. `.mcp.json` (repo)                  ->  4 servidores, todos "siempre".
- *   4. configs de host (opencode, codex, kimi, claude, qoder, zcode).
- *
- * Consecuencias medidas:
- *   - La politica declara `rea: on-demand`, pero rea estaba ENABLED en codex,
- *     kimi y claude: el derive-check solo miraba OpenCode, asi que la deriva
- *     era invisible.
- *   - `engram` es `always-on` y esta AUSENTE en las configs de host de Kimi y
- *     Claude: esas superficies no capturaban memoria entre sesiones.
  *   - La politica declara `harness` y `gv-analytics-atlassian` como `on-demand`,
  *     pero el `.mcp.json` canonico los declara siempre.
  *
@@ -250,33 +242,6 @@ export function listSurfaces(root = resolve(process.cwd()), home = homedir()): S
       writable: true,
     },
     {
-      id: 'kimi-repo',
-      label: 'Repo · Kimi',
-      path: at('.kimi-code/mcp.json'),
-      owner: 'stack',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'cursor',
-      label: 'Repo · Cursor',
-      path: at('.cursor/config.json'),
-      owner: 'stack',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'cline',
-      label: 'Repo · Cline',
-      path: at('.cline/config.json'),
-      owner: 'stack',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
       id: 'opencode-repo',
       label: 'Repo · opencode.json',
       path: at('opencode.json'),
@@ -293,25 +258,6 @@ export function listSurfaces(root = resolve(process.cwd()), home = homedir()): S
       path: at('.opencode/mcp.json'),
       owner: 'stack',
       format: 'servers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      // Mismo gap que `.opencode/mcp.json`: superficie de workspace de ZCode.
-      id: 'zcode-repo',
-      label: 'Repo · .zcode/config.json',
-      path: at('.zcode/config.json'),
-      owner: 'stack',
-      format: 'opencode-mcp',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'continue-repo',
-      label: 'Repo · .continue/config.json',
-      path: at('.continue/config.json'),
-      owner: 'stack',
-      format: 'mcpServers',
       supportsEnabledFlag: false,
       writable: true,
     },
@@ -339,42 +285,6 @@ export function listSurfaces(root = resolve(process.cwd()), home = homedir()): S
       path: at('~/.codex/config.toml'),
       owner: 'host',
       format: 'codex-cli',
-      supportsEnabledFlag: true,
-      writable: true,
-    },
-    {
-      id: 'kimi',
-      label: 'Host · Kimi',
-      path: at('~/.kimi-code/mcp.json'),
-      owner: 'host',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'claude',
-      label: 'Host · Claude Code',
-      path: at('~/.claude.json'),
-      owner: 'host',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'qoder',
-      label: 'Host · Qoder',
-      path: at('~/.qoder/settings.json'),
-      owner: 'host',
-      format: 'mcpServers',
-      supportsEnabledFlag: false,
-      writable: true,
-    },
-    {
-      id: 'zcode',
-      label: 'Host · ZCode',
-      path: at('~/.zcode/cli/config.json'),
-      owner: 'host',
-      format: 'opencode-mcp',
       supportsEnabledFlag: true,
       writable: true,
     },
@@ -513,19 +423,8 @@ const REPO_MCP_CANDIDATES = [
   '.mcp.json',
   '.opencode/mcp.json',
   'opencode.json',
-  '.cursor/config.json',
-  '.cline/config.json',
-  '.continue/config.json',
-  '.kimi-code/mcp.json',
-  '.zcode/config.json',
-  '.zcode/mcp.json',
-  '.qoder/mcp.json',
   '.vscode/mcp.json',
-  '.windsurf/config.json',
-  '.claude/settings.json',
-  '.claude/settings.local.json',
   '.codex/config.json',
-  '.gemini/settings.json',
 ];
 
 /** Extrae el bucket de servidores MCP de un JSON de config, sea cual sea su forma. */

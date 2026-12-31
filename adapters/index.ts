@@ -1,6 +1,5 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { windsurfLinks } from './windsurf-links.js';
 import { pathToFileURL } from 'url';
 
 function parseSkillMarkdown(content: string): {
@@ -87,40 +86,11 @@ function convertToCodex(skillPath: string, outputPath: string): void {
   );
 }
 
-// Windsurf adapter
-export function renderWindsurf(skillPath: string, outputDir: string) {
-  const parsed = parseSkillMarkdown(readFileSync(skillPath, 'utf-8'));
-  if (!/^[\w-][\w.-]*$/.test(parsed.name)) throw new Error('Invalid plugin name: ' + skillPath);
-  const pluginDir = join(outputDir, parsed.name);
-  const instructions = `# ${parsed.name}\n\n> Gentle-Vanguard Skill\n\n## Description\n${parsed.description}\n\n## Triggers\n${parsed.triggers.map((t) => `- ${t}`).join('\n')}\n\n## Instructions\n${windsurfLinks(parsed.content, skillPath, pluginDir)}\n`;
-  return { parsed, pluginDir, instructions };
-}
-
-function convertToWindsurf(skillPath: string, outputDir: string): void {
-  const { parsed, pluginDir, instructions } = renderWindsurf(skillPath, outputDir);
-  if (!existsSync(pluginDir)) mkdirSync(pluginDir, { recursive: true });
-  writeFileSync(
-    join(pluginDir, 'plugin.json'),
-    JSON.stringify(
-      {
-        name: parsed.name,
-        version: '1.0.0',
-        description: parsed.description,
-        triggers: parsed.triggers,
-        author: 'Gentle-Vanguard',
-      },
-      null,
-      2,
-    ),
-  );
-  writeFileSync(join(pluginDir, 'instructions.md'), instructions);
-}
-
 // ─── Unified CLI ───────────────────────────────────────────────────────
 // The CLI only runs when this module is executed directly (node adapters/index.ts).
 // Importing the module as a library (e.g. loadAdapters) has NO side effects.
 
-export { convertToAntigravity, convertToCodex, convertToWindsurf };
+export { convertToAntigravity, convertToCodex };
 
 function isMainModule(): boolean {
   try {
@@ -145,21 +115,16 @@ if (isMainModule()) {
     case 'codex':
       convertToCodex(arg1 || 'SKILL.md', arg2 || 'output.json');
       break;
-    case 'windsurf':
-      convertToWindsurf(arg1 || 'SKILL.md', arg2 || '.windsurf/plugins');
-      break;
     default:
-      console.log(`Adapters: antigravity | codex | windsurf
+      console.log(`Adapters: antigravity | codex
   node adapters/index.ts antigravity <skill.md> <output.json>
-  node adapters/index.ts codex <skill.md> <output.json>
-  node adapters/index.ts windsurf <skill.md> <output-dir>`);
+  node adapters/index.ts codex <skill.md> <output.json>`);
   }
 }
 
 // Dynamically load adapter instances if present. Returns null for adapters that aren't available.
 export async function loadAdapters(): Promise<{
   codexAdapter: any | null;
-  windsurfAdapter: any | null;
   antigravityAdapter: any | null;
 }> {
   // Use dynamic imports so the module can be used in environments that don't have the adapters built.
@@ -169,14 +134,10 @@ export async function loadAdapters(): Promise<{
     .then((m) => m.default)
     .catch(() => null);
   // @ts-ignore
-  const windsurfAdapter = await import('./format-adapters/windsurf-adapter/WindsurfAdapter.js')
-    .then((m) => m.default)
-    .catch(() => null);
-  // @ts-ignore
   const antigravityAdapter =
     await import('./format-adapters/antigravity-adapter/AntigravityAdapter.js')
       .then((m) => m.default)
       .catch(() => null);
 
-  return { codexAdapter, windsurfAdapter, antigravityAdapter };
+  return { codexAdapter, antigravityAdapter };
 }

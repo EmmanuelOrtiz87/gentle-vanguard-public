@@ -72,11 +72,10 @@ describe('adapters', () => {
     assert.strictEqual(a.name, 'test-fmt');
   });
 
-  it('loadAdapters returns all three adapters', async () => {
+  it('loadAdapters returns both adapters', async () => {
     const { loadAdapters } = await import(ADAPTERS('index.ts'));
     const adapters = await loadAdapters();
     assert.ok(adapters.codexAdapter, 'codex adapter should load');
-    assert.ok(adapters.windsurfAdapter, 'windsurf adapter should load');
     assert.ok(adapters.antigravityAdapter, 'antigravity adapter should load');
   });
 
@@ -97,25 +96,6 @@ describe('adapters', () => {
     assert.strictEqual(parsed.type, 'function');
     assert.strictEqual(parsed.function.name, 'test_skill');
     assert.ok(parsed.function.parameters.required.includes('task'));
-  });
-
-  it('windsurf converter creates plugin dir with plugin.json', async () => {
-    const { convertToWindsurf } = await import(ADAPTERS('index.ts'));
-    const os = await import('node:os');
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gv-ws-adapter-test-'));
-    const skill = path.join(tmp, 'SKILL.md');
-    const outDir = path.join(tmp, 'plugins');
-    fs.writeFileSync(
-      skill,
-      '---\nname: ws-skill\ndescription: A ws skill\ntrigger: ws\n---\n# Instructions\nDo the ws thing.\n',
-    );
-    convertToWindsurf(skill, outDir);
-    const pluginJson = path.join(outDir, 'ws-skill', 'plugin.json');
-    assert.ok(fs.existsSync(pluginJson));
-    const parsed = JSON.parse(fs.readFileSync(pluginJson, 'utf-8'));
-    assert.strictEqual(parsed.name, 'ws-skill');
   });
 
   it('skill-export consumer source exists', () => {

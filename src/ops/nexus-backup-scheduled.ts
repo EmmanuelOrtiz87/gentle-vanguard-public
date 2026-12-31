@@ -3,7 +3,7 @@
  * nexus-backup-scheduled.ts — Wrapper silencioso para la tarea programada
  * diaria de Windows (Gentle-Vanguard-Nexus-Backup).
  *
- * Corre `db-backup.ts backup` (a .runtime/backups/) y poda a 14 copias con
+ * Corre `db-backup.ts backup --rehearse` y solo tras el ensayo poda a 14 copias con
  * `prune --keep 14`. Errors are logged and returned as a non-zero exit code so
  * Task Scheduler can report failures without opening a console window.
  *
@@ -15,6 +15,7 @@ import { appendFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { runSync } from '../core/run-command.js';
+import { nexusBackupId } from '../database/nexus/historical-backup.js';
 
 const ROOT = resolve(process.cwd());
 const LOG = join(ROOT, '.runtime', 'nexus-backup-scheduled.log');
@@ -35,29 +36,58 @@ export function runScheduledBackup(
   writeLog: (message: string) => void = log,
 ): number {
   const script = join(root, 'scripts', 'database', 'db-backup.ts');
-  const runStep = (name: string, args: string[], successMessage: string): boolean => {
+  const runStep = (name: string, args: string[], successMessage: string): string | null => {
     try {
       const result = runner(process.execPath, args, { cwd: root });
       if (result.status === 0) {
         writeLog(successMessage);
-        return true;
+        return result.stdout;
       }
       writeLog(
-        `${name}: FAIL (exit ${result.status ?? 'unknown'}) ${String(result.stderr).slice(-300)}`,
+        `${name}: FAIL (exit ${result.status ?? 'unknown'}) ${String(result.stderr || result.stdout).slice(-300)}`,
       );
     } catch (error) {
       writeLog(`${name}: FAIL ${error instanceof Error ? error.message : String(error)}`);
     }
-    return false;
+    return null;
   };
 
-  const backupOk = runStep('backup', ['--import', 'tsx', script, 'backup'], 'backup: OK');
-  const pruneOk = runStep(
+  const output = runStep(
+    'backup',
+    ['--import', 'tsx', script, 'backup', '--rehearse'],
+    'backup: OK',
+  );
+  let receipt;
+  try {
+    receipt = JSON.parse(output?.trim().split(/\r?\n/).at(-1) ?? '');
+    if (
+      typeof receipt?.rehearsed !== 'string' ||
+      !nexusBackupId.test(receipt.rehearsed) ||
+      typeof receipt.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(receipt.sha256)
+    )
+      throw Error('Invalid receipt');
+  } catch {
+    writeLog('prune: SKIP (backup or rehearsal not verified)');
+    return 1;
+  }
+  writeLog('rehearsal: OK ' + receipt.rehearsed);
+  const retention = ['--keep', '14'];
+  const prune = runStep(
     'prune',
-    ['--import', 'tsx', script, 'prune', '--keep', '14'],
+    [
+      '--import',
+      'tsx',
+      script,
+      'prune',
+      ...retention,
+      '--rehearsed',
+      receipt.rehearsed,
+      receipt.sha256,
+    ],
     'prune: OK (keep 14)',
   );
-  return backupOk && pruneOk ? 0 : 1;
+  return prune === null ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -194,6 +194,16 @@ interface ParsedSection {
   type: 'code' | 'text' | 'header' | 'list';
   lines: string[];
   startLine: number;
+  table?: boolean;
+}
+
+function tableStart(header: string, separator?: string): boolean {
+  if (!header.includes('|') || !separator?.includes('|')) return false;
+  const cells = separator
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split('|');
+  return cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
 function parseSections(input: string): ParsedSection[] {
@@ -203,28 +213,36 @@ function parseSections(input: string): ParsedSection[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-
-    // Detect code block start
-    if (line.trimStart().startsWith('```') || line.trimStart().startsWith('~~~')) {
-      if (
-        current &&
-        current.type === 'code' &&
-        (line.trimStart() === '```' ||
-          line.trimStart() === '~~~' ||
-          line.trimStart().startsWith('```') ||
-          line.trimStart().startsWith('~~~'))
-      ) {
-        // Close code block
-        current.lines.push(line);
-        sections.push(current);
-        current = null;
-        continue;
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence || tableStart(line, lines[i + 1])) {
+      if (current) sections.push(current);
+      current = null;
+      const startLine = i;
+      if (fence) {
+        // Inner headings, lists and shorter fences are literal content.
+        while (i + 1 < lines.length) {
+          const candidate = lines[++i].trim();
+          if (candidate.startsWith(fence) && /^(`+|~+)$/.test(candidate)) break;
+        }
+      } else {
+        i++;
+        while (
+          i + 1 < lines.length &&
+          lines[i + 1].includes('|') &&
+          !/^\s*(`{3,}|~{3,})/.test(lines[i + 1])
+        )
+          i++;
+        // Adjacent tables need their blank separator to remain distinct.
+        let next = i + 1;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next < lines.length && tableStart(lines[next], lines[next + 1])) i = next - 1;
       }
-      if (current) {
-        // Save previous section and start code
-        sections.push(current);
-      }
-      current = { type: 'code', lines: [line], startLine: i };
+      sections.push({
+        type: fence ? 'code' : 'text',
+        table: !fence,
+        lines: lines.slice(startLine, i + 1),
+        startLine,
+      });
       continue;
     }
 
@@ -247,11 +265,6 @@ function parseSections(input: string): ParsedSection[] {
     }
 
     // Text
-    if (current && current.type === 'code') {
-      // Inside a code block — keep the line in the code section
-      current.lines.push(line);
-      continue;
-    }
     if (current && current.type === 'text') {
       // Continue an existing text section
       current.lines.push(line);
@@ -300,12 +313,17 @@ function compressPrompt(
   // Structural compression (JSON arrays, logs, prose) — complements the
   // extractive section processing below. Applied first when it yields a
   // smaller result, so prompts/delegation prompts also benefit.
-  const structural = compressStructural(input, {
-    query: options.query,
-    previousTurns: options.previousTurns,
-    mode: 'input',
-  });
-  if (structural.strategy !== 'none' && structural.compressed.length < input.length) {
+  const sections = parseSections(input);
+  const protect = (section: ParsedSection) =>
+    section.table || (section.type === 'code' && skillConfig.preserveCodeBlocks);
+  const structural = sections.some(protect)
+    ? null
+    : compressStructural(input, {
+        query: options.query,
+        previousTurns: options.previousTurns,
+        mode: 'input',
+      });
+  if (structural && structural.strategy !== 'none' && structural.compressed.length < input.length) {
     return {
       original: input,
       compressed: structural.compressed,
@@ -320,19 +338,20 @@ function compressPrompt(
     };
   }
 
-  // Parse sections
-  const sections = parseSections(input);
+  const protectedLines = new Set<number>();
   const sectionInfos: SectionInfo[] = [];
 
   // Process each section
   const compressedLines: string[] = [];
 
   for (const section of sections) {
-    if (section.type === 'code' && skillConfig.preserveCodeBlocks) {
-      // Preserve code blocks entirely
-      compressedLines.push(...section.lines);
+    if (protect(section)) {
+      for (const line of section.lines) {
+        protectedLines.add(compressedLines.length);
+        compressedLines.push(line);
+      }
       sectionInfos.push({
-        type: 'code',
+        type: section.type,
         originalLines: section.lines.length,
         compressedLines: section.lines.length,
         preserved: true,
@@ -410,22 +429,18 @@ function compressPrompt(
     }
   }
 
-  // Enforce max lines limit
+  // Spend the remaining budget on the beginning and end of ordinary text.
   let finalLines = compressedLines;
-  if (finalLines.length > maxLines) {
-    // Keep header section, first 60% of remaining, last 40% of remaining
-    const headerEnd = sections.findIndex((s) => s.type === 'header');
-    const nonHeaderLines = finalLines.slice(headerEnd >= 0 ? headerEnd : 0);
-    const targetNonHeader = maxLines - (headerEnd >= 0 ? headerEnd : 0);
-    if (targetNonHeader > 0 && nonHeaderLines.length > targetNonHeader) {
-      const firstCount = Math.ceil(targetNonHeader * 0.6);
-      const lastCount = targetNonHeader - firstCount;
-      const keptNonHeader = [
-        ...nonHeaderLines.slice(0, firstCount),
-        ...nonHeaderLines.slice(-lastCount),
-      ];
-      finalLines = [...finalLines.slice(0, headerEnd >= 0 ? headerEnd : 0), ...keptNonHeader];
-    }
+  if (compressedLines.length > maxLines) {
+    const budget = Math.max(0, maxLines - protectedLines.size);
+    const head = Math.ceil(budget * 0.6);
+    const tailStart = compressedLines.length - protectedLines.size - (budget - head);
+    let ordinary = 0;
+    finalLines = compressedLines.filter((_, index) => {
+      if (protectedLines.has(index)) return true;
+      const position = ordinary++;
+      return position < head || position >= tailStart;
+    });
   }
 
   const compressed = finalLines.join('\n');

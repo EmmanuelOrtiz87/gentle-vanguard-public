@@ -5,13 +5,4 @@
  * ...). Clasificarlo NOT_FOUND fabricaba un UNKNOWN eterno mientras el
  * substrate real servia (regresión 2026-11-27: streak exit=2 de ~21 h).
  */
-export const EXTERNAL_SUBSTRATE_PROVIDERS = new Set([
-  'codex',
-  'zcode',
-  'kimi',
-  'minimax',
-  'qoder',
-  'copilot',
-  'antigravity',
-  'claude',
-]);
+export const EXTERNAL_SUBSTRATE_PROVIDERS = new Set(['codex', 'minimax', 'copilot', 'antigravity']);

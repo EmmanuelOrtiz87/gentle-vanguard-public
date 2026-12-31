@@ -11,6 +11,8 @@
  *   npx tsx src/security/slsa-provenance.ts verify --file provenance/gentle-vanguard-provenance.json
  */
 
+import { runSync } from '../core/run-command.js';
+import { readJsonOrThrow } from '../core/json-io.js';
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { resolve, basename } from 'path';
@@ -110,22 +112,16 @@ export function toTimestamp(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** Get the current git commit SHA from .git/HEAD (or empty string). */
+/** Resolve the actual revision, including packed refs and linked worktrees. */
 export function detectGitCommit(): string {
-  try {
-    const headFile = '.git/HEAD';
-    if (!existsSync(headFile)) return '';
-    const head = readFileSync(headFile, 'utf-8').trim();
-    if (head.startsWith('ref: ')) {
-      const refPath = head.slice(5).trim().replace(/\//g, '\\');
-      const ref = `.git\\${refPath}`;
-      if (existsSync(ref)) return readFileSync(ref, 'utf-8').trim();
-      return '';
-    }
-    return head;
-  } catch {
-    return '';
-  }
+  const res = runSync('git', ['rev-parse', '--verify', 'HEAD'], { timeout: 5000 });
+  const oid = res.stdout.trim();
+  return res.status === 0 && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid) ? oid : '';
+}
+function stackVersion() {
+  const version = readJsonOrThrow<{ version: string }>(resolve('package.json')).version;
+  if (!version) throw Error('Falta la versión del stack');
+  return version;
 }
 
 /** Detect the git remote origin URL (best effort). */
@@ -205,7 +201,7 @@ export function buildProvenance(options: ProvenanceOptions): InTotoStatement {
           id: options.builderId,
           ...(options.builderVersion
             ? { version: options.builderVersion }
-            : { version: { 'gentle-vanguard': '3.8.1' } }),
+            : { version: { 'gentle-vanguard': stackVersion() } }),
         },
         metadata: {
           invocationId,

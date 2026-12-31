@@ -29,8 +29,12 @@ import {
   writeFileSync,
   copyFileSync,
   statSync,
-  unlinkSync,
+  rmSync,
+  renameSync,
+  lstatSync,
 } from 'fs';
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { resolve, dirname, basename, extname, join } from 'path';
 import { createRequire } from 'module';
 import { runSync, runSyncShell } from '../core/run-command.js';
@@ -199,6 +203,28 @@ function patchSeaBundle(outJs: string): void {
   }
 }
 
+export function publishSea(
+  status: number | null,
+  staged: string,
+  blob: string,
+  destination: string,
+) {
+  if (status !== 0) throw Error('Postject failed or interrupted');
+  if (staged === destination) throw Error('Expected staged Node binary');
+  for (const path of [staged, blob]) {
+    const info = lstatSync(path);
+    if (!info.isFile() || info.nlink !== 1 || !info.size) throw Error('Incomplete SEA artifact');
+  }
+  const binary = readFileSync(staged);
+  const payload = readFileSync(blob);
+  if (
+    !binary.includes('NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2:1') ||
+    !binary.includes(payload)
+  )
+    throw Error('Missing active SEA fuse or generated payload');
+  renameSync(staged, destination);
+  return binary.length;
+}
 function buildSEA(target: SEATarget, nodePath: string, skipBuild: boolean): BuildResult {
   const result: BuildResult = { target: target.name, success: false, output: '' };
 
@@ -245,123 +271,103 @@ function buildSEA(target: SEATarget, nodePath: string, skipBuild: boolean): Buil
       writeFileSync(jsFile, jsContent);
     }
 
+    const token = randomUUID();
     // Step 3: Create SEA config
     const seaConfig = {
       main: jsFile.replace(/\\/g, '/'),
-      output: resolve(process.cwd(), SEA_DIR, `${target.name}.blob`).replace(/\\/g, '/'),
+      output: resolve(process.cwd(), SEA_DIR, `${target.name}-${token}.blob`).replace(/\\/g, '/'),
       disableExperimentalSEAWarning: true,
     };
-    const configPath = resolve(process.cwd(), SEA_DIR, `${target.name}-sea-config.json`);
+    const configPath = resolve(process.cwd(), SEA_DIR, `${target.name}-${token}-sea-config.json`);
     mkdirSync(dirname(configPath), { recursive: true });
-    writeFileSync(configPath, JSON.stringify(seaConfig, null, 2));
+    const destination = resolve(process.cwd(), target.outputExe);
+    const outputPath = destination + '.' + token + '.exe';
+    try {
+      writeFileSync(configPath, JSON.stringify(seaConfig, null, 2));
 
-    // Step 4: Generate SEA blob
-    const nodeMajor = parseInt(process.version.match(/^v(\d+)/)?.[1] ?? '0', 10);
-    const seaConfigFlag =
-      nodeMajor >= 22 ? '--experimental-sea-config' : '--experimental-sea-config';
+      // Step 4: Generate SEA blob
+      const nodeMajor = parseInt(process.version.match(/^v(\d+)/)?.[1] ?? '0', 10);
+      const seaConfigFlag =
+        nodeMajor >= 22 ? '--experimental-sea-config' : '--experimental-sea-config';
 
-    const blobResult = runSync('node', [seaConfigFlag, configPath], {
-      timeout: 30000,
-    });
+      const blobResult = runSync(nodePath, [seaConfigFlag, configPath], {
+        timeout: 30000,
+      });
 
-    if (blobResult.status !== 0) {
-      result.error = `SEA blob generation failed (exit code: ${blobResult.status ?? 'unknown'})`;
-      return result;
-    }
+      if (blobResult.status !== 0 || blobResult.error || blobResult.signal) {
+        result.error = `SEA blob generation failed (exit code: ${blobResult.status ?? 'unknown'})`;
+        return result;
+      }
 
-    // Step 5: Copy node binary and inject blob
-    const outputPath = resolve(process.cwd(), target.outputExe);
-    mkdirSync(dirname(outputPath), { recursive: true });
-
-    // Remove existing output first to ensure clean copy (prevents locked file issues)
-    if (existsSync(outputPath)) {
+      // Step 5: Copy node binary and inject blob
+      mkdirSync(dirname(outputPath), { recursive: true });
+      // Copy node.exe as base
       try {
-        unlinkSync(outputPath);
+        copyFileSync(nodePath, outputPath);
+      } catch (err) {
+        result.error = `Failed to copy Node binary from ${nodePath}: ${err}`;
+        return result;
+      }
+
+      // Step 6: Post-process — inject the blob into the copied binary
+      // This requires `node --experimental-sea-config` which generates the blob,
+      // then `postject` to inject it into the copied binary.
+      // Postject is the official Node.js tool for SEA injection.
+
+      // Try using postject (check common install paths)
+      const blobFile = resolve(process.cwd(), SEA_DIR, `${target.name}-${token}.blob`);
+      if (!existsSync(blobFile)) {
+        result.error = `SEA blob not found at ${blobFile}`;
+        return result;
+      }
+
+      // Find postject's cli.js (call via node directly — avoids .cmd argument issues)
+      // Resolution order: local node_modules → npm global prefix (any user/machine) → npx fallback.
+      const postjectCandidates = [
+        resolve(process.cwd(), 'node_modules', 'postject', 'dist', 'cli.js'),
+      ];
+      try {
+        const globalRoot = runSync('npm', ['root', '-g'], { timeout: 15000 });
+        const globalDir = globalRoot.stdout?.toString().trim();
+        if (globalDir) {
+          postjectCandidates.push(join(globalDir, 'postject', 'dist', 'cli.js'));
+          postjectCandidates.push(join(globalDir, '@postject', 'cli.js'));
+        }
       } catch {
-        /* locked file — copyFileSync below will surface the real error */
+        // global root unavailable; local node_modules path still applies
       }
-    }
 
-    // Copy node.exe as base
-    try {
-      copyFileSync(nodePath, outputPath);
-    } catch (err) {
-      result.error = `Failed to copy Node binary from ${nodePath}: ${err}`;
-      return result;
-    }
-
-    // Step 6: Post-process — inject the blob into the copied binary
-    // This requires `node --experimental-sea-config` which generates the blob,
-    // then `postject` to inject it into the copied binary.
-    // Postject is the official Node.js tool for SEA injection.
-
-    // Try using postject (check common install paths)
-    const blobFile = resolve(process.cwd(), SEA_DIR, `${target.name}.blob`);
-    if (!existsSync(blobFile)) {
-      result.error = `SEA blob not found at ${blobFile}`;
-      return result;
-    }
-
-    // Find postject's cli.js (call via node directly — avoids .cmd argument issues)
-    // Resolution order: local node_modules → npm global prefix (any user/machine) → npx fallback.
-    const postjectCandidates = [
-      resolve(process.cwd(), 'node_modules', 'postject', 'dist', 'cli.js'),
-    ];
-    try {
-      const globalRoot = runSync('npm', ['root', '-g'], { timeout: 15000 });
-      const globalDir = globalRoot.stdout?.toString().trim();
-      if (globalDir) {
-        postjectCandidates.push(join(globalDir, 'postject', 'dist', 'cli.js'));
-        postjectCandidates.push(join(globalDir, '@postject', 'cli.js'));
+      let postjectArgs: [string, string[]] = ['postject', []];
+      for (const cliPath of postjectCandidates) {
+        if (existsSync(cliPath)) {
+          postjectArgs = [process.execPath, [cliPath]];
+          break;
+        }
       }
-    } catch {
-      // global root unavailable; local node_modules path still applies
+
+      const postjectCmd = postjectArgs[0];
+      const postjectBaseArgs = postjectArgs[1];
+      const postjectCallArgs = [
+        ...postjectBaseArgs,
+        outputPath,
+        'NODE_SEA_BLOB',
+        blobFile,
+        '--sentinel-fuse',
+        'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
+        '--macho-segment-name',
+        'NODE_SEA',
+        '--overwrite',
+      ];
+
+      const postjectResult = runSync(postjectCmd, postjectCallArgs, { timeout: 30000 });
+
+      if (postjectResult.error || postjectResult.signal) throw Error('Postject execution failed');
+      result.size = publishSea(postjectResult.status, outputPath, blobFile, destination);
+      result.output = destination;
+    } finally {
+      for (const path of [outputPath, configPath, seaConfig.output]) rmSync(path, { force: true });
     }
-
-    let postjectArgs: [string, string[]] = ['postject', []];
-    for (const cliPath of postjectCandidates) {
-      if (existsSync(cliPath)) {
-        postjectArgs = [process.execPath, [cliPath]];
-        break;
-      }
-    }
-
-    const postjectCmd = postjectArgs[0];
-    const postjectBaseArgs = postjectArgs[1];
-    const postjectCallArgs = [
-      ...postjectBaseArgs,
-      outputPath,
-      'NODE_SEA_BLOB',
-      blobFile,
-      '--sentinel-fuse',
-      'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
-      '--macho-segment-name',
-      'NODE_SEA',
-      '--overwrite',
-    ];
-
-    const postjectResult = runSync(postjectCmd, postjectCallArgs, { timeout: 30000 });
-
-    if (postjectResult.status !== 0 && postjectResult.status !== null) {
-      // postject not available or failed — the blob was still generated,
-      // but the .exe won't be self-contained. Provide instructions.
-      result.error = `Postject failed (install with: npm install -g postject). Blob available at ${blobFile}`;
-      result.output = blobFile;
-      result.success = true;
-      return result;
-    }
-
-    // Verify the output
-    if (!existsSync(outputPath)) {
-      result.error = `Output binary not found at ${outputPath}`;
-      return result;
-    }
-
-    const stats = readFileSync(outputPath);
     result.success = true;
-    result.output = outputPath;
-    result.size = stats.length;
-
     return result;
   } catch (err) {
     result.error = `Build failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -429,4 +435,4 @@ function main(): void {
   }
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

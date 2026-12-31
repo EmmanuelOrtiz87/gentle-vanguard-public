@@ -32,9 +32,11 @@ function sha256(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
 
-function inspectDatabase(path: string): DatabaseEvidence {
+export function inspectDatabase(path: string, isolatedCopy = false): DatabaseEvidence {
   const db = new Database(path, { readonly: true, fileMustExist: true });
   try {
+    // Cap mapping on private restore copies only. SQLite may use ordinary reads.
+    if (isolatedCopy) db.pragma('mmap_size=201326592');
     const integrity = (db.pragma('integrity_check') as Array<{ integrity_check: string }>)[0]
       ?.integrity_check;
     const tables = db

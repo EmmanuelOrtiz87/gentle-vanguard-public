@@ -415,6 +415,69 @@ const run = (...files: string[][]) =>
     4000,
   );
 
+test('startup compares only exact manuals on first calls of independent matching sessions', () => {
+  const manual = (body: string) =>
+    user('# AGENTS.md instructions for private\n<INSTRUCTIONS>' + body + '</INSTRUCTIONS>');
+  const make = (id: string, body: string, effort = 'medium', cached = 0) => {
+    const rows = fixture(id, id, effort, cached);
+    rows.splice(3, 0, manual(body));
+    return rows;
+  };
+  const report = (...sets: string[][]) =>
+    completedTasks(
+      sets.map((s) => s.join('\n')),
+      process.cwd(),
+      1000,
+      4000,
+      'new\nmanual',
+      'old',
+    ).startup;
+  const a = make('private-a', 'old'),
+    b = make('private-b', 'new\r\nmanual', 'medium', 8);
+  const other = make('private-c', 'new\nmanual', 'high');
+  const result = report(a, a, b, other, make('d', 'older'));
+  assert.deepEqual(result, {
+    baseline: 1,
+    current: 2,
+    unknown: 1,
+    ineligible: 0,
+    firstCallFresh: { baseline: 20, current: 32 },
+    matchedRequests: [
+      {
+        currentSessions: 1,
+        baselineSessions: 1,
+        currentMeanFresh: 12,
+        baselineMeanFresh: 20,
+        freshSaved: 8,
+      },
+    ],
+  });
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.equal(run(a, b).startup, undefined);
+  assert.deepEqual(report(a)?.firstCallFresh, { baseline: 20, current: null });
+  const moreExpensive = make('private-costly', 'old', 'medium', 12);
+  assert.equal(report(moreExpensive, b)?.matchedRequests[0].freshSaved, -4);
+  assert.throws(() => completedTasks([], process.cwd(), 1000, 4000, 'same', 'same'));
+  const duplicate = [...b];
+  duplicate.splice(3, 0, manual('other'));
+  const late = fixture('late');
+  late.splice(5, 0, manual('new\nmanual'));
+  const oldStart = [...a];
+  oldStart[1] = oldStart[1].replace('01.000Z', '00.000Z');
+  const followup = [...b];
+  followup.splice(-1, 0, user('extra'));
+  for (const candidate of [
+    other,
+    duplicate,
+    late,
+    followup,
+    b.slice(0, -1),
+    [...oldStart, ...b.slice(1)],
+  ])
+    assert.deepEqual(report(a, candidate)?.matchedRequests, []);
+  assert.equal(report(duplicate, late)?.ineligible, 2);
+});
+
 test('terminal cuts measure only adjacent complete five-call windows in the same rollout', () => {
   function turn(id: string, effort = 'medium', count = 5) {
     const rows = fixture(id, 'session', effort);

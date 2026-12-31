@@ -65,3 +65,4 @@
 *.docx binary
 *.xls binary
 *.xlsx binary
+apps/academy-landing/sitemap.xml text eol=lf

@@ -39,7 +39,6 @@ function getTimeout(key: string, fallback: number): number {
 }
 
 const DEFAULT_TIMEOUT = getTimeout('process_execution.script_default_ms', 30000);
-const LONG_TIMEOUT = getTimeout('process_execution.script_long_running_ms', 120000);
 
 // Policy lives in config/session-autostart.config.json; the 8h window is only
 // the fallback for when the file is missing.
@@ -336,13 +335,6 @@ export async function runCleanup(
         warn('Tracing script not found, span not closed');
       }
     }
-  }
-
-  log('Pruning old checkpoints...');
-  const ckptMgr = join(ROOT, 'src/ops/checkpoint-manager.ts');
-  if (existsSync(ckptMgr)) {
-    runNpxTsxSync(ckptMgr, ['prune'], { cwd: ROOT, stdio: 'pipe', timeout: LONG_TIMEOUT });
-    ok('Checkpoint prune done');
   }
 
   if (!skipSessionInit) {

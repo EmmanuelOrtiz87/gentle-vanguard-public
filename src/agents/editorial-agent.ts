@@ -1,3 +1,4 @@
+import { editorialContract } from './editorial-contract.js';
 import { LOCAL_EDITORIAL_MODEL, localEditorialOnly } from './editorial-local.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -184,10 +185,13 @@ async function run() {
         ...registryFallbacks(),
       ]);
   const failures: { model: string; reason: string; detail?: string }[] = [];
-  let completion: { model: string; output: ReturnType<typeof parseDraft> } | undefined;
+  let completion:
+    { observedModel?: string; model: string; output: ReturnType<typeof parseDraft> } | undefined;
   let generationTimeoutMs = 0;
   for (const model of models) {
+    const contract = editorialContract(model, operation);
     let raw: string;
+    let observedModel: string | undefined;
     // GB-20261120 S3: el cap de la generación depende de la operación y del tipo
     // de modelo (síntesis multi-fuente no cabe en 90 s, ni en nube ni en el
     // 14B local). Cada candidato recibe su propio presupuesto.
@@ -200,19 +204,11 @@ async function run() {
         constrained ? 0 : temperature,
         prompt,
         input,
-        constrained
-          ? {
-              type: 'object',
-              properties: {
-                status: { type: 'string', enum: ['draft', 'blocked'] },
-                text: { type: 'string' },
-                limitations: { type: 'array', items: { type: 'string' } },
-              },
-              required: ['status', 'text', 'limitations'],
-              additionalProperties: false,
-            }
-          : 'json',
+        contract?.format ?? 'json',
         generationTimeoutMs,
+        (name) => {
+          observedModel = name;
+        },
       );
     } catch (error) {
       const reason =
@@ -225,7 +221,7 @@ async function run() {
       continue;
     }
     try {
-      completion = { model, output: parseDraft(raw) };
+      completion = { model, observedModel, output: contract?.parse(raw) ?? parseDraft(raw) };
       break;
     } catch {
       failures.push({ model, reason: 'invalid-draft' });
@@ -384,6 +380,7 @@ async function run() {
     success,
     executionKind: 'editorial-text',
     llmCalled: true,
+    observedModel: completion.observedModel,
     operation,
     model,
     failedModels,

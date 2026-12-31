@@ -444,7 +444,7 @@ function printStatus() {
 /**
  * Full prune operation
  */
-function runPrune(dryRun: boolean = false) {
+function runPrune(dryRun: boolean = false, keepCheckpoints = false) {
   if (!retentionEnabled()) {
     log(
       'Retention disabled in config/session-autostart.config.json (retention.enabled=false) — nothing pruned',
@@ -461,7 +461,9 @@ function runPrune(dryRun: boolean = false) {
   console.log('═══════════════════════════════════════════\n');
 
   const sessionResult = pruneSessions(dryRun);
-  const checkpointResult = pruneCheckpoints(dryRun);
+  const checkpointResult = keepCheckpoints
+    ? { removed: 0, kept: getCheckpoints().length }
+    : pruneCheckpoints(dryRun);
   const backupResult = pruneBackups(dryRun);
   const reportResult = pruneCloseReports(dryRun);
   const tempResult = cleanOldTempFiles(dryRun);
@@ -502,9 +504,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('  prune     - Remove old sessions, checkpoints, backups');
     console.log('  status    - Show current retention status');
     console.log('  --dry-run - Show what would be removed without deleting');
+    console.log('  --keep-checkpoints - Exclude checkpoints from retention');
   } else if (args[0] === 'prune') {
     const dryRun = args.includes('--dry-run') || args.includes('-n');
-    runPrune(dryRun);
+    runPrune(dryRun, args.includes('--keep-checkpoints'));
   } else if (args[0] === 'status') {
     printStatus();
   } else {

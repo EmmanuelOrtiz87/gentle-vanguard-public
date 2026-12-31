@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Developer Setup Guide
 
 Step-by-step guide for new developers joining the team.
@@ -216,7 +218,7 @@ git config --global core.hooksPath
 ## Next Steps
 
 1. Read [ARCHITECTURE.md](../reference/ARCHITECTURE.md) to understand the system
-2. Explore available [skills](../../skills/INDEX.md)
+2. Explore available skills (referencia interna)
 3. Setup your first project
 
 - Los hooks automticos de Gentle-Vanguard - Development Stack ahora cubren 7 dimensiones: Seguridad,

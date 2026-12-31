@@ -17,6 +17,7 @@
  *   npx tsx src/stack-verify.ts --skip-apps  # skip Layer 5 (auditoria por app)
  */
 
+import { z } from 'zod';
 import { runSync } from '../core/run-command.js';
 import { isOnDemand } from '../core/app-keepalive-policy.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -30,6 +31,11 @@ export interface CheckResult {
   status: 'PASS' | 'WARN' | 'FAIL' | 'SKIP';
   message: string;
   fixCmd?: string;
+  step?: string;
+  durationMs?: number;
+  reason?: string;
+  exitStatus?: number | null;
+  signal?: string | null;
 }
 
 interface VerificationReport {
@@ -338,61 +344,154 @@ export function checkServices(results: CheckResult[]): void {
 
 // ─── Layer 4: Integrity Checks ────────────────────────────────────────
 
+const count = z.number().int().nonnegative();
+const universalReport = z
+  .object({
+    status: z.enum(['pass', 'warn', 'fail']),
+    summary: z.object({
+      total: count.positive(),
+      passed: count,
+      warned: count,
+      failed: count,
+      unverified: count,
+    }),
+    results: z.array(z.object({ status: z.enum(['pass', 'warn', 'fail', 'unverified']) })),
+  })
+  .refine(
+    ({ status, summary, results }) =>
+      summary.total === results.length &&
+      summary.passed === results.filter((r) => r.status === 'pass').length &&
+      summary.warned === results.filter((r) => r.status === 'warn').length &&
+      summary.failed === results.filter((r) => r.status === 'fail').length &&
+      summary.unverified === results.filter((r) => r.status === 'unverified').length &&
+      status === (summary.failed ? 'fail' : summary.warned ? 'warn' : 'pass'),
+  );
+
+/** A valid-looking stdout never overrides process failure. Keep the quick path deferred. */
+export function runIntegrityCheck(step: 'typecheck' | 'universal', execute = runSync): CheckResult {
+  const ts = step === 'typecheck';
+  const args = ts
+    ? [resolve(ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit']
+    : ['--import', 'tsx', 'src/quality/universal-quality-gate.ts'];
+  const start = performance.now();
+  const r = execute(process.execPath, args, { stdio: 'pipe', timeout: 30_000 });
+  const durationMs = Math.round(performance.now() - start);
+  const code = (r.error as NodeJS.ErrnoException | null)?.code;
+  const result = (status: CheckResult['status'], reason: string, detail = reason): CheckResult => ({
+    name: ts ? 'TypeScript Typecheck' : 'Universal Quality Gate',
+    layer: 'integrity',
+    status,
+    step,
+    durationMs,
+    reason,
+    exitStatus: r.status,
+    signal: r.signal,
+    message:
+      detail +
+      ' (' +
+      durationMs +
+      ' ms, exit ' +
+      r.status +
+      (r.signal ? ', ' + r.signal : '') +
+      ')',
+    fixCmd:
+      status === 'FAIL' ? (ts ? 'npm run typecheck' : 'npm run quality:universal') : undefined,
+  });
+  if (r.error)
+    return result('FAIL', code === 'ETIMEDOUT' ? 'timeout' : (code ?? 'execution-error'));
+  if (r.signal || r.status === null) return result('FAIL', r.signal ? 'signal' : 'missing-status');
+  if (ts) {
+    const errors = ((r.stdout + '\n' + r.stderr).match(/error TS\d+/g) ?? []).length;
+    if (errors) return result('FAIL', 'diagnostics', errors + ' TypeScript error(s)');
+    return r.status === 0 ? result('PASS', 'ok', '0 errors') : result('FAIL', 'nonzero-exit');
+  }
+  if (!r.stdout.trim()) return result('FAIL', r.status !== 0 ? 'nonzero-exit' : 'empty-report');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(r.stdout);
+  } catch {
+    return result('FAIL', 'invalid-json');
+  }
+  const gate = universalReport.safeParse(parsed);
+  if (!gate.success) return result('FAIL', 'invalid-report');
+  const { status, summary } = gate.data;
+  if (r.status !== 0 && status !== 'fail') return result('FAIL', 'nonzero-exit');
+  return result(
+    status === 'fail' ? 'FAIL' : status === 'warn' ? 'WARN' : 'PASS',
+    status,
+    summary.passed + '/' + summary.total + ' controls passed',
+  );
+}
+
+export function checkDoctor(quick: boolean, execute = runSync): CheckResult {
+  const start = performance.now();
+  const r = execute('engram', ['doctor', '--json'], {
+    stdio: 'pipe',
+    timeout: quick ? 3000 : 8000,
+  });
+  function outcome(status: CheckResult['status'], reason: string): CheckResult {
+    return {
+      name: 'Engram Memory',
+      layer: 'integrity',
+      step: 'doctor',
+      status,
+      reason,
+      message: 'Engram doctor · ' + reason,
+      durationMs: Math.round(performance.now() - start),
+      exitStatus: r.status,
+      signal: r.signal,
+    };
+  }
+  if (r.error || r.signal || r.status !== 0)
+    return outcome('WARN', (r.error as NodeJS.ErrnoException | null)?.code ?? 'execution-failed');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(r.stdout);
+  } catch {
+    return outcome('WARN', 'invalid-json');
+  }
+  const report = z
+    .object({
+      status: z.string(),
+      summary: z.object({
+        total: count.positive(),
+        ok: count,
+        warnings: count,
+        blocked: count,
+        errors: count,
+      }),
+    })
+    .safeParse(parsed);
+  if (!report.success) return outcome('WARN', 'invalid-report');
+  const { status, summary: s } = report.data;
+  if (s.total !== s.ok + s.warnings + s.blocked + s.errors)
+    return outcome('WARN', 'invalid-counts');
+  return status === 'ok' && s.total === s.ok
+    ? outcome('PASS', 'ok')
+    : outcome(
+        'WARN',
+        s.ok +
+          '/' +
+          s.total +
+          ' ok, ' +
+          s.warnings +
+          ' warnings, ' +
+          s.blocked +
+          ' blocked, ' +
+          s.errors +
+          ' errors',
+      );
+}
 async function checkIntegrity(results: CheckResult[], quick = false): Promise<void> {
   // Engram Doctor
   if (isEngramMcpRunning()) {
     results.push({
       name: 'Engram Memory',
       layer: 'integrity',
-      status: 'PASS',
+      status: 'SKIP',
       message: 'MCP server active (CLI doctor skipped to avoid DB lock)',
     });
-  } else
-    try {
-      // Engram may wait for its local service on Windows. Keep the verifier
-      // bounded and report the condition instead of blocking the whole gate.
-      const r = run('engram', ['doctor', '--json'], quick ? 3000 : 8000);
-      if (r.stdout) {
-        let data: { errors?: unknown[] } | null;
-        try {
-          data = JSON.parse(r.stdout) as { errors?: unknown[] };
-        } catch {
-          data = null;
-        }
-        if (data) {
-          const hasErrors = (data.errors ?? []).length > 0;
-          results.push({
-            name: 'Engram Memory',
-            layer: 'integrity',
-            status: hasErrors ? 'WARN' : 'PASS',
-            message: hasErrors ? `${data.errors?.length} issues found` : 'Healthy',
-            fixCmd: hasErrors ? 'engram doctor --fix' : undefined,
-          });
-        } else {
-          // Non-JSON output but command ran — treat as healthy
-          results.push({
-            name: 'Engram Memory',
-            layer: 'integrity',
-            status: 'PASS',
-            message: 'Available',
-          });
-        }
-      } else {
-        results.push({
-          name: 'Engram Memory',
-          layer: 'integrity',
-          status: 'WARN',
-          message: `Doctor exited (${r.status}): ${r.stderr || 'unknown'}`,
-        });
-      }
-    } catch {
-      results.push({
-        name: 'Engram Memory',
-        layer: 'integrity',
-        status: 'WARN',
-        message: 'Could not run engram doctor',
-      });
-    }
+  } else results.push(checkDoctor(quick));
 
   // Nexus DB Integrity — check DB file exists and is valid
   try {
@@ -452,26 +551,7 @@ async function checkIntegrity(results: CheckResult[], quick = false): Promise<vo
       message: 'Deferred in quick mode (run npm run typecheck)',
       fixCmd: 'npm run typecheck',
     });
-  } else
-    try {
-      const r = run('npx', ['--yes', 'tsc', '--noEmit'], 30000);
-      const errCount = r.stderr ? (r.stderr.match(/error TS\d+/g) || []).length : 0;
-      const hasTsErrors = errCount > 0 || (r.stdout?.includes('error TS') ?? false);
-      results.push({
-        name: 'TypeScript Typecheck',
-        layer: 'integrity',
-        status: hasTsErrors ? 'FAIL' : 'PASS',
-        message: hasTsErrors ? `${errCount} error(s) found` : '0 errors',
-        fixCmd: hasTsErrors ? 'npm run typecheck' : undefined,
-      });
-    } catch {
-      results.push({
-        name: 'TypeScript Typecheck',
-        layer: 'integrity',
-        status: 'SKIP',
-        message: 'Could not run tsc',
-      });
-    }
+  } else results.push(runIntegrityCheck('typecheck'));
 
   // Universal Quality Gate — composes the existing lifecycle controls across
   // software and non-software surfaces, so stack verification remains the
@@ -484,47 +564,7 @@ async function checkIntegrity(results: CheckResult[], quick = false): Promise<vo
       message: 'Deferred in quick mode (run npm run quality:universal)',
       fixCmd: 'npm run quality:universal',
     });
-  } else
-    try {
-      const r = run('node', ['--import', 'tsx', 'src/quality/universal-quality-gate.ts']);
-      type UniversalGateReport = {
-        status?: string;
-        summary?: { total?: number; passed?: number };
-      };
-      let gate: UniversalGateReport | null = null;
-      try {
-        // Tolerate trailing text after the JSON object (older gate builds wrote
-        // a human summary to stdout); stdout is the report, always.
-        const raw = r.stdout ?? '';
-        const start = raw.indexOf('{');
-        const end = raw.lastIndexOf('}');
-        gate =
-          start >= 0 && end > start
-            ? (JSON.parse(raw.slice(start, end + 1)) as UniversalGateReport)
-            : null;
-      } catch {
-        gate = null;
-      }
-      const gateStatus = gate?.status;
-      const gateOk = r.status === 0 && (gateStatus === 'pass' || gateStatus === 'warn');
-      results.push({
-        name: 'Universal Quality Gate',
-        layer: 'integrity',
-        status: gateOk ? (gateStatus === 'warn' ? 'WARN' : 'PASS') : 'FAIL',
-        message: gate?.summary
-          ? `${gate.summary.passed ?? 0}/${gate.summary.total ?? 0} controls passed`
-          : `Gate did not return a valid report${r.stderr ? `: ${r.stderr.slice(0, 120)}` : ''}`,
-        fixCmd: gateOk ? undefined : 'npm run quality:universal',
-      });
-    } catch {
-      results.push({
-        name: 'Universal Quality Gate',
-        layer: 'integrity',
-        status: 'FAIL',
-        message: 'Could not run universal quality gate',
-        fixCmd: 'npm run quality:universal',
-      });
-    }
+  } else results.push(runIntegrityCheck('universal'));
 }
 
 // ─── Reporter ─────────────────────────────────────────────────────────

@@ -23,7 +23,11 @@ import { newAuditEvent, saveAuditEvent } from '../infrastructure/audit-pipeline.
 import { sessionStart } from '../knowledge/engram-session-bridge.js';
 import { ProcessLock } from './process-lock-manager.js';
 import { getConfigService } from '../config/config-service.js';
-import { runStartupCheckpoint, type StartupCheckpointResult } from '../ops/checkpoint-manager.js';
+import {
+  assertStartupCheckpointSpace,
+  runStartupCheckpoint,
+  type StartupCheckpointResult,
+} from '../ops/checkpoint-manager.js';
 import {
   healStepScriptPaths as healScriptPathsCore,
   indexScriptPaths,
@@ -64,21 +68,42 @@ async function checkLoopGuardSoft(): Promise<void> {
 
 // ─── Auto-Checkpoint Helper ──────────────────────────────────────────────
 function reportCheckpointRetention(result: StartupCheckpointResult, label: string): void {
+  if (result.retention?.inventory) {
+    const { directories, withoutDate } = result.retention.inventory;
+    LOG.info(
+      `[CHECKPOINT] ${label}: ${directories} directories, ${withoutDate} without manifest date, no pruning`,
+    );
+    return;
+  }
   if (result.retention && !result.retention.ok) {
     const message = `${label}: ${result.retention.diagnostic}`;
     auditLog(
-      'checkpoint.prune.error',
+      'checkpoint.inventory.error',
       'session-autostart',
       'checkpoint_retention',
       'warning',
       message,
     );
-    LOG.warn(`[CHECKPOINT] Retention failed after successful creation: ${message}`);
+    LOG.warn(`[CHECKPOINT] Inventory failed after successful creation: ${message}`);
+  }
+}
+
+function hasCheckpointCapacity(label: string): boolean {
+  try {
+    assertStartupCheckpointSpace(ROOT);
+    return true;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `[CHECKPOINT] ${label} skipped: ${reason}`;
+    LOG.warn(message);
+    auditLog('checkpoint.skipped', 'session-autostart', label, 'failure', message);
+    return false;
   }
 }
 
 async function createAutoCheckpoint(): Promise<void> {
   try {
+    if (!hasCheckpointCapacity('auto-session-start')) return;
     const result = runStartupCheckpoint(ROOT, 'auto-session-start');
     if (!result.creation.ok) throw new Error(result.creation.diagnostic);
     auditLog(
@@ -728,13 +753,15 @@ async function main() {
   // Pre-start checkpoint: create checkpoint BEFORE pipeline runs (for rollback capability)
   try {
     const { registerResource } = await import('../session/session-validator.js');
-    const result = runStartupCheckpoint(ROOT, 'pre-session-start');
-    if (result.creation.ok) {
-      registerResource('checkpoint', 'pre-session-start');
-      LOG.info('[CHECKPOINT] Pre-start checkpoint created for rollback safety');
-      reportCheckpointRetention(result, 'pre-session-start');
-    } else {
-      LOG.warn(`[CHECKPOINT] Pre-start checkpoint failed: ${result.creation.diagnostic}`);
+    if (hasCheckpointCapacity('pre-session-start')) {
+      const result = runStartupCheckpoint(ROOT, 'pre-session-start');
+      if (result.creation.ok) {
+        registerResource('checkpoint', 'pre-session-start');
+        LOG.info('[CHECKPOINT] Pre-start checkpoint created for rollback safety');
+        reportCheckpointRetention(result, 'pre-session-start');
+      } else {
+        LOG.warn(`[CHECKPOINT] Pre-start checkpoint failed: ${result.creation.diagnostic}`);
+      }
     }
   } catch (err) {
     LOG.warn(`[CHECKPOINT] Pre-start checkpoint failed (non-blocking): ${err}`);

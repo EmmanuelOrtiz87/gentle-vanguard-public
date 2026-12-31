@@ -30,8 +30,6 @@ const FORBIDDEN_TRACKED_PREFIXES = [
   '.github/skills/',
   '.codex/skills/',
   '.agents/skills/',
-  '.zcode/skills/',
-  '.continue/skills/',
 ];
 
 // Root is for entry points and stable docs only. Dated one-offs belong in
@@ -80,18 +78,31 @@ export async function checkDesignCanon(): Promise<void> {
 // gv-fonts.css vs el dist del paquete (sync-surfaces exit 1 si difieren).
 export async function checkDesignSurfacesDrift(): Promise<void> {
   logger.info('  [Design Surfaces] drift de copias estáticas del shell...');
-  const r = spawnSync(process.execPath, ['--import', 'tsx', 'packages/gv-design-system/src/cli/sync-surfaces.ts'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: 120_000,
-    windowsHide: true,
-  });
+  const r = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'packages/gv-design-system/src/cli/sync-surfaces.ts'],
+    {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 120_000,
+      windowsHide: true,
+    },
+  );
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
   if (r.status === 0) {
-    addResult('design-surfaces', 'drift', 'PASS', 'copias estáticas del shell sincronizadas con el canónico', 'ok');
+    addResult(
+      'design-surfaces',
+      'drift',
+      'PASS',
+      'copias estáticas del shell sincronizadas con el canónico',
+      'ok',
+    );
     return;
   }
-  const drifted = out.split('\n').filter((l) => l.startsWith('DRIFT')).slice(0, 4);
+  const drifted = out
+    .split('\n')
+    .filter((l) => l.startsWith('DRIFT'))
+    .slice(0, 4);
   addResult(
     'design-surfaces',
     'drift',
@@ -128,7 +139,13 @@ export async function checkUndefinedClasses(): Promise<void> {
       true,
     );
   } catch (err) {
-    addResult('undefined-classes', 'design', 'WARN', `audit falló: ${(err as Error).message}`, 'ok');
+    addResult(
+      'undefined-classes',
+      'design',
+      'WARN',
+      `audit falló: ${(err as Error).message}`,
+      'ok',
+    );
   }
 }
 
@@ -151,7 +168,12 @@ export async function checkRepoOrganization(): Promise<void> {
   }
 
   // b) Forbidden tracked paths (runtime/build artifacts, duplicated skills).
-  const git = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const git = spawnSync('git', ['ls-files'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+  });
   if (git.status === 0) {
     const tracked = git.stdout.split('\n');
     for (const line of tracked) {

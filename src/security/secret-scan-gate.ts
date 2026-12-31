@@ -26,7 +26,17 @@ function gitDiff(args: CliArgs): string {
   // --no-textconv: el textconv global (astextplain) muere con "unsupported
   // filetype" en entregables binarios (.doc/.docx) y mata el diff entero
   // (incidente 2026-11-14: bloqueó todo push con los ejemplos de migración).
-  const diffArgs = ['diff', '--no-ext-diff', '--no-textconv', '--unified=0'];
+  const diffArgs = [
+    '-c',
+    'core.quotePath=false',
+    'diff',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--unified=0',
+  ];
   if (args.base) {
     if (/^0+$/.test(args.base)) {
       diffArgs.push('--root', args.head ?? 'HEAD');
@@ -45,15 +55,33 @@ function gitDiff(args: CliArgs): string {
 
 function addedContent(diff: string): Map<string, string> {
   const files = new Map<string, string[]>();
-  let current: string | undefined;
+  let current: string | null | undefined;
+  let inHunk = false;
   for (const line of diff.split('\n')) {
-    const header = line.match(/^\+\+\+ b\/(.+)$/);
-    if (header) {
+    if (line.startsWith('diff --git ')) {
+      current = undefined;
+      inHunk = false;
+      continue;
+    }
+    if (line.startsWith('@@ ')) {
+      if (current === undefined) throw Error('Missing Git destination header');
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
+      if (line === '+++ /dev/null') {
+        current = null;
+        continue;
+      }
+      // Git appends a tab to unquoted filenames containing spaces.
+      const header = line.match(/^\+\+\+ b\/([^\t\r\n]+)\t?$/);
+      if (!header) throw Error('Unsupported Git destination header');
       current = header[1];
       if (!files.has(current)) files.set(current, []);
       continue;
     }
-    if (current && line.startsWith('+') && !line.startsWith('+++')) {
+    if (line.startsWith('+')) {
+      if (!current) throw Error('Added line without a Git destination');
       files.get(current)?.push(line.slice(1));
     }
   }
@@ -90,16 +118,16 @@ export function scanAddedContent(
 
 function main(): number {
   const args = parseArgs(process.argv.slice(2));
-  let diff: string;
+  let files: Map<string, string>;
   try {
-    diff = gitDiff(args);
+    files = addedContent(gitDiff(args));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[secret-scan-gate] unable to read git diff: ${message}`);
     return 2;
   }
 
-  const { findings, skipped } = scanAddedContent(addedContent(diff), loadConfig().ignoreFiles);
+  const { findings, skipped } = scanAddedContent(files, loadConfig().ignoreFiles);
   if (skipped.length > 0) {
     console.log(
       `[secret-scan-gate] omitidos por excepcion declarada (config/secret-scanner.json → ignoreFiles): ${skipped.join(', ')}`,

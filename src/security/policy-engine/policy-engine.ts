@@ -33,6 +33,8 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
+import { createRequire } from 'node:module';
+import { z } from 'zod';
 
 // =============================================================================
 // TYPES
@@ -182,7 +184,7 @@ export class GovernanceDenied extends Error {
 const CURRENT_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(CURRENT_DIR, '..', '..', '..');
 const DEFAULT_AUDIT_LOG = join(ROOT, '.runtime', 'policy-audit.jsonl');
-const POLICY_CACHE = new Map<string, { policy: Policy; hash: string; mtime: number }>();
+const POLICY_CACHE = new Map<string, { policy: Policy; hash: string }>();
 
 // Built-in rule evaluators (CEL-like expressions)
 const BUILTIN_EVALUATORS: Record<string, RuleEvaluator> = {
@@ -464,122 +466,89 @@ function logAuditDecision(
 // POLICY LOADING & PARSING
 // =============================================================================
 
-export function loadPolicy(path: string): Policy {
-  // Check cache
-  const cached = POLICY_CACHE.get(path);
-  const stats = existsSync(path) ? readFileSync(path) : null;
-  const mtime = stats ? Date.now() : 0;
+const nonempty = z.string().trim().min(1);
+const actionSchema = z.enum(['allow', 'deny', 'require_approval', 'audit']);
+const ruleSchema = z.object({
+  name: nonempty,
+  condition: z.union([nonempty, z.boolean().transform(String)]),
+  action: actionSchema,
+  priority: z.number().int().optional(),
+  approvers: z.array(nonempty).optional(),
+  description: z.string().optional(),
+  overrideDefault: z.boolean().optional(),
+});
+const specSchema = z.object({
+  defaultAction: actionSchema,
+  rules: z.array(ruleSchema).min(1),
+  extends: z.array(nonempty).optional(),
+});
+const policySchema = z.union([
+  z.object({
+    apiVersion: nonempty,
+    kind: z.literal('Policy'),
+    metadata: z.object({
+      name: nonempty,
+      namespace: nonempty.optional(),
+      labels: z.record(z.string(), z.string()).optional(),
+      annotations: z.record(z.string(), z.string()).optional(),
+    }),
+    spec: specSchema,
+  }),
+  // Flat v1 is the native policy format. Never fill missing policy decisions.
+  z
+    .strictObject({
+      apiVersion: nonempty,
+      kind: z.literal('Policy').optional(),
+      name: nonempty,
+      ...specSchema.shape,
+    })
+    .transform(({ apiVersion, name, kind: _kind, ...spec }) => ({
+      apiVersion,
+      kind: 'Policy' as const,
+      metadata: { name },
+      spec,
+    })),
+]);
 
-  if (cached && cached.mtime === mtime) {
-    return cached.policy;
+function recognizedCondition(condition: string): boolean {
+  return condition.split(/\s+(?:and|or|&&|\|\|)\s+/).every((part) => {
+    if (evalSingleCondition(part, {}) !== null || /^(true|false)$/.test(part)) return true;
+    if (/^[\w.]+\s*(?:[!=]==?|[<>]=?)\s*(?:"[^"]*"|'[^']*'|[\w.-]+)$/.test(part)) return true;
+    if (/^(?:startsWith|contains)\([\w.]+,\s*['"][^'"]+['"]\)$/.test(part)) return true;
+    const match = part.match(/^matches?\([\w.]+,\s*\/([^/]+)\/\)$/);
+    if (!match) return false;
+    new RegExp(match[1]);
+    return true;
+  });
+}
+
+function validatePolicy(raw: unknown): Policy {
+  const policy = policySchema.parse(raw);
+  for (const rule of policy.spec.rules) {
+    // Invalid regexes must invalidate the load, even on lower-priority rules.
+    for (const match of rule.condition.matchAll(/\bmatches\s+'([^']*)'/g)) {
+      new RegExp(match[1]);
+    }
   }
-
-  // Load and parse
-  let content: string;
-  try {
-    content = readFileSync(path, 'utf-8');
-  } catch (error) {
-    throw new Error(`Failed to load policy: ${path} - ${error}`);
-  }
-
-  // Parse YAML (simplified - use regex for basic structure)
-  const policy = parseYamlPolicy(content, path);
-
-  // Update cache
-  const hash = createHash('sha256').update(content).digest('hex');
-  POLICY_CACHE.set(path, { policy, hash, mtime });
-
+  policy.spec.rules.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
   return policy;
 }
 
-function parseYamlPolicy(content: string, path: string): Policy {
-  // Simplified YAML parser for policy structure
-  // In production, use a proper YAML parser like js-yaml
+export function loadPolicy(path: string, cache = true): Policy {
+  try {
+    const content = readFileSync(path, 'utf-8');
+    const hash = createHash('sha256').update(content).digest('hex');
+    const cached = cache && POLICY_CACHE.get(path);
+    if (cached && cached.hash === hash) return structuredClone(cached.policy);
 
-  const lines = content.split('\n');
-  let currentRule: Partial<PolicyRule> = {};
-  let inRules = false;
-
-  const policy: Policy = {
-    apiVersion: '',
-    kind: 'Policy',
-    metadata: { name: '' },
-    spec: {
-      defaultAction: 'allow',
-      rules: [],
-    },
-  };
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    // Skip comments and empty lines
-    if (trimmed.startsWith('#') || trimmed === '') continue;
-
-    // Top-level fields
-    if (trimmed.startsWith('apiVersion:')) {
-      policy.apiVersion = trimmed.split(':')[1].trim();
-    } else if (trimmed.startsWith('name:')) {
-      policy.metadata.name = trimmed.split(':')[1].trim().replace(/['"]/g, '');
-    } else if (trimmed.startsWith('defaultAction:')) {
-      const action = trimmed.split(':')[1].trim().toLowerCase() as PolicyAction;
-      if (['allow', 'deny', 'require_approval', 'audit'].includes(action)) {
-        policy.spec.defaultAction = action;
-      }
-    } else if (trimmed === 'rules:') {
-      inRules = true;
-    } else if (inRules) {
-      // Parse rules
-      if (trimmed.startsWith('- name:')) {
-        // Save previous rule if exists
-        if (currentRule.name) {
-          policy.spec.rules.push(currentRule as PolicyRule);
-        }
-        currentRule = { name: trimmed.split(':')[1].trim().replace(/['"]/g, '') };
-      } else if (trimmed.startsWith('condition:')) {
-        currentRule.condition = trimmed.split(':').slice(1).join(':').trim();
-      } else if (trimmed.startsWith('action:')) {
-        const action = trimmed.split(':')[1].trim().toLowerCase() as PolicyAction;
-        currentRule.action = action;
-      } else if (trimmed.startsWith('description:')) {
-        currentRule.description = trimmed
-          .split(':')
-          .slice(1)
-          .join(':')
-          .trim()
-          .replace(/^['"]|[\'"]$/g, '');
-      } else if (trimmed.startsWith('priority:')) {
-        currentRule.priority = parseInt(trimmed.split(':')[1].trim(), 10) || 0;
-      } else if (trimmed.startsWith('approvers:')) {
-        // Handle inline approvers: ["user1", "user2"]
-        const match = trimmed.match(/\[([^\]]+)\]/);
-        if (match) {
-          currentRule.approvers = match[1].split(',').map((a) => a.trim().replace(/['"]/g, ''));
-        }
-      } else if (trimmed.startsWith('- ') && currentRule.approvers) {
-        // Handle list format approvers
-        const approver = trimmed.replace(/^- /, '').trim().replace(/['"]/g, '');
-        if (!currentRule.approvers.includes(approver)) {
-          currentRule.approvers.push(approver);
-        }
-      }
-    }
+    // Keep parser failures (including a missing local dependency) inside the gate.
+    const { load } = createRequire(import.meta.url)('js-yaml') as typeof import('js-yaml');
+    const policy = validatePolicy(load(content));
+    if (cache) POLICY_CACHE.set(path, { policy: structuredClone(policy), hash });
+    return policy;
+  } catch (cause) {
+    throw new Error('Failed to load policy: ' + path, { cause });
   }
-
-  // Save last rule
-  if (currentRule.name) {
-    policy.spec.rules.push(currentRule as PolicyRule);
-  }
-
-  // Sort rules by priority (higher first)
-  policy.spec.rules.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-
-  // Validate
-  if (!policy.apiVersion || !policy.metadata.name) {
-    throw new Error(`Invalid policy file: ${path} - missing required fields`);
-  }
-
-  return policy;
 }
 
 // =============================================================================
@@ -598,26 +567,28 @@ export class PolicyEngine {
     // Initialize audit log
     initializeAuditLog(this.auditLogPath);
 
-    // Default to the native core tool-safety policy when no paths are given
-    // (backward compat: `new PolicyEngine()` keeps working).
-    const paths =
-      policyPaths && policyPaths.length > 0
-        ? policyPaths
-        : [join(ROOT, 'config', 'policies', 'gv-core-tool-safety.yaml')];
-
-    // Load all policies
-    for (const path of paths) {
-      this.loadPolicyFromPath(path);
-    }
-  }
-
-  private loadPolicyFromPath(path: string): void {
+    // Only the no-argument constructor selects the native policy implicitly.
+    // Validate the entire set before making any decision (ADR-0027).
     try {
-      const policy = loadPolicy(path);
-      this.policies.set(policy.metadata.name, policy);
-    } catch (error) {
-      console.error(`[PolicyEngine] Failed to load policy ${path}:`, error);
-      // Fail-open warning: log error but don't crash
+      const paths = policyPaths ?? [join(ROOT, 'config', 'policies', 'gv-core-tool-safety.yaml')];
+      const policies =
+        policyPaths === undefined && options.policy !== undefined
+          ? [validatePolicy(options.policy)]
+          : paths.map((path) => loadPolicy(path, options.cachePolicies));
+      for (const policy of policies) {
+        const name = policy.metadata.name;
+        if (this.policies.has(name)) throw new Error('Duplicate policy name');
+        if (!Object.keys(options.customEvaluators ?? {}).length) {
+          for (const rule of policy.spec.rules) {
+            if (!recognizedCondition(rule.condition)) throw new Error('Invalid rule condition');
+          }
+        }
+        this.policies.set(name, policy);
+      }
+    } catch {
+      this.policies.clear();
+      // Do not echo parser errors containing policy source or request details.
+      console.error('[PolicyEngine] Failed to load complete policy set. Access denied.');
     }
   }
 
@@ -632,12 +603,12 @@ export class PolicyEngine {
 
     // Default result (fail-closed: deny if no policies)
     let result: PolicyEvaluationResult = {
-      action: this.policies.size === 0 ? 'allow' : 'deny',
+      action: 'deny',
       reason:
         this.policies.size === 0
-          ? 'No policies configured - defaulting to allow'
+          ? 'Fail-closed (ADR-0027): política ausente, inválida o incompleta.'
           : 'No policies matched - fail-closed',
-      evaluated: true,
+      evaluated: this.policies.size > 0,
       decisionId,
       timestamp: new Date().toISOString(),
       policyVersion: 'none',
@@ -832,11 +803,7 @@ export function govern<T extends (...args: any[]) => any>(toolFn: T, options: Go
   if (options.policyPath) {
     engine = new PolicyEngine([options.policyPath], options);
   } else if (options.policy) {
-    // Create engine with inline policy
-    const tempPath = `/tmp/inline-policy-${Date.now()}.yaml`;
-    engine = new PolicyEngine([tempPath], options);
-    // Inject inline policy
-    (engine as any).policies.set(options.policy.metadata.name, options.policy);
+    engine = new PolicyEngine(undefined, options);
   } else {
     throw new Error('Either policyPath or policy must be provided');
   }

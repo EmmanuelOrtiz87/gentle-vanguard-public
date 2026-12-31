@@ -52,40 +52,6 @@ test('OpenCode counts completed summaries, not requests or file-diff summary obj
   });
 });
 
-test('ZCode distinguishes completed/failed/interrupted and prefers true post count', () => {
-  fixture((dir, db, path) => {
-    db.exec(
-      'CREATE TABLE session(id TEXT,directory TEXT); CREATE TABLE part(session_id TEXT,data TEXT);',
-    );
-    db.prepare('INSERT INTO session VALUES (?,?)').run('a', dir);
-    const insert = db.prepare('INSERT INTO part VALUES (?,?)');
-    for (const [status, at] of [
-      ['completed', 10],
-      ['failed', 20],
-      ['interrupted', 30],
-    ] as const) {
-      insert.run(
-        'a',
-        JSON.stringify({
-          type: 'timeline',
-          timelineType: 'context_compaction',
-          status,
-          preCompactTokenCount: 619176,
-          postCompactTokenCount: 566201,
-          truePostCompactTokenCount: 39157,
-          time: { end: at },
-        }),
-      );
-    }
-    insert.run('a', JSON.stringify({ type: 'compaction' }));
-    const result = nativeCompaction('ZCode', dir, path);
-    assert.equal(result.completed, 1);
-    assert.equal(result.failed, 1);
-    assert.equal(result.interrupted, 1);
-    assert.deepEqual(result.last, { at: 10, beforeTokens: 619176, afterTokens: 39157 });
-  });
-});
-
 test('MiniMax follows native history directory, skips corrupt lines and never returns summaries', () => {
   fixture((dir, db, path) => {
     db.exec(
@@ -121,7 +87,7 @@ test('MiniMax follows native history directory, skips corrupt lines and never re
 test('missing, corrupt or incompatible stores are unknown; valid empty evidence is not-observed', () => {
   fixture((dir, db, path) => {
     assert.equal(nativeCompaction('OpenCode', dir, path).status, 'unknown');
-    assert.equal(nativeCompaction('ZCode', dir, join(dir, 'missing')).status, 'unknown');
+    assert.equal(nativeCompaction('OpenCode', dir, join(dir, 'missing')).status, 'unknown');
     const broken = join(dir, 'broken');
     writeFileSync(broken, 'not a database');
     assert.equal(nativeCompaction('MiniMax Code', dir, broken).status, 'unknown');

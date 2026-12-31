@@ -1,7 +1,7 @@
 import Adapter, { AdapterOptions } from './Adapter.js';
-import { convertToAntigravity, convertToCodex, convertToWindsurf } from './index.js';
+import { convertToAntigravity, convertToCodex } from './index.js';
 
-export type AdapterTool = 'antigravity' | 'codex' | 'windsurf';
+export type AdapterTool = 'antigravity' | 'codex';
 
 /**
  * Base class for format adapters.
@@ -43,9 +43,6 @@ export class FormatAdapter extends Adapter {
         break;
       case 'codex':
         convertToCodex(skillPath, output);
-        break;
-      case 'windsurf':
-        convertToWindsurf(skillPath, output);
         break;
       default:
         throw new Error(`Unsupported tool: ${String(tool)}`);

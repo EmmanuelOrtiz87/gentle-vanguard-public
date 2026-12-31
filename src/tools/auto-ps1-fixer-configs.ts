@@ -84,7 +84,7 @@ const PS1_TO_TS_MAP: Record<string, string> = {
   'scripts/utilities/profile/PROFILE-ADAPTIVE/adaptive-opencode-profile.ps1':
     'src/orchestration/adaptive-opencode-profile.ts',
   'scripts/utilities/profile/PROFILE-ADAPTIVE/adaptive-codex-windsurf-profile.ps1':
-    'src/orchestration/adaptive-codex-windsurf-profile.ts',
+    'src/orchestration/adaptive-codex-profile.ts',
   'scripts/utilities/adaptive-claude-cline-profile.ps1': 'src/adaptive-claude-profile.ts',
 
   // Knowledge
@@ -206,10 +206,7 @@ function main(): void {
     'config/gentle-vanguard-sync.json',
     'config/testing.config.json',
     'config/tool-opencode.json',
-    'config/tool-cline.json',
     'config/tool-codex.json',
-    'config/tool-cursor.json',
-    'config/tool-windsurf.json',
     'config/adaptive-config.json',
     'config/hooks-config.json',
     'config/skill-evolution-engine.json',

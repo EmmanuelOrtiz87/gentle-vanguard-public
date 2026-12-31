@@ -316,12 +316,6 @@ export function auditCodegraphUsage(
   const since = Date.now() - days * 86_400_000;
   const hosts = [
     measureHost(
-      'Qoder',
-      '~/.qoder/projects/**/*.jsonl',
-      walkFiles(join(home, '.qoder', 'projects'), '.jsonl', 600),
-      since,
-    ),
-    measureHost(
       'Codex',
       '~/.codex/sessions/**/*.jsonl',
       walkFiles(join(home, '.codex', 'sessions'), '.jsonl', 600),
@@ -331,12 +325,6 @@ export function auditCodegraphUsage(
       'MiniMax Code',
       '~/.minimax/v2/sessions/**/messages.jsonl',
       walkFiles(join(home, '.minimax', 'v2', 'sessions'), '.jsonl', 800),
-      since,
-    ),
-    measureHost(
-      'ZCode',
-      '~/.zcode/cli/rollout/*.jsonl',
-      walkFiles(join(home, '.zcode', 'cli', 'rollout'), '.jsonl', 400),
       since,
     ),
   ];

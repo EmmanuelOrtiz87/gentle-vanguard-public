@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runSync } from '../core/run-command.js';
 import { DatabaseManager } from '../database/nexus/manager.js';
-import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
+import { CRITICAL_SKILLS } from '../integrations/skill-sync.js';
 
 interface LiveCase {
   id: string;

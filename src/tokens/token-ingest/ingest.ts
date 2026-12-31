@@ -6,13 +6,10 @@ import {
   opencodeDbPath,
   readOpencodeSessions,
   readOpencodeTransactions,
-  readZcodeRollout,
   readCodexRollout,
   readMinimaxUsage,
-  readClaudeProjects,
   SessionUsage,
   TransactionUsage,
-  zcodeRolloutDir,
   codexSessionsDir,
   minimaxDbPath,
 } from './readers.js';
@@ -69,21 +66,11 @@ export function ingestOnce(): {
     stateKey: string;
     data: { sessions: SessionUsage[]; txns: TransactionUsage[] };
   }> = [
-    {
-      name: 'ZCode',
-      stateKey: 'zcodeLastCompletedAt',
-      data: readZcodeRollout(lastIngested('zcodeLastCompletedAt')),
-    },
     { name: 'Codex', stateKey: 'codexLastTs', data: readCodexRollout(lastIngested('codexLastTs')) },
     {
       name: 'MiniMax',
       stateKey: 'minimaxLastTs',
       data: readMinimaxUsage(lastIngested('minimaxLastTs')),
-    },
-    {
-      name: 'Claude',
-      stateKey: 'claudeLastTs',
-      data: readClaudeProjects(lastIngested('claudeLastTs')),
     },
   ];
   for (const src of extraSources) {
@@ -227,20 +214,13 @@ export async function watch(intervalSec = 30): Promise<void> {
 
 /** Detecta qué herramientas tienen datos de sesión disponibles (cobertura agnóstica). */
 export function detectSources(): Array<{ tool: string; status: string; path: string }> {
-  const h = process.env.USERPROFILE || process.env.HOME || '';
   const out: Array<{ tool: string; status: string; path: string }> = [];
   const oc = opencodeDbPath();
   out.push({ tool: 'opencode', status: oc ? 'ACTIVE' : 'absent', path: oc ?? '' });
-  const zc = zcodeRolloutDir();
-  out.push({ tool: 'zcode', status: zc ? 'ACTIVE' : 'absent', path: zc ?? '' });
   const codex = codexSessionsDir();
   out.push({ tool: 'codex', status: codex ? 'ACTIVE' : 'absent', path: codex ?? '' });
   const mm = minimaxDbPath();
   out.push({ tool: 'minimax', status: mm ? 'ACTIVE' : 'absent', path: mm ?? '' });
-  const claude = join(h, '.claude', 'projects');
-  out.push({ tool: 'claude', status: existsSync(claude) ? 'present' : 'absent', path: claude });
-  const cursor = join(process.env.APPDATA || '', 'Cursor');
-  out.push({ tool: 'cursor', status: existsSync(cursor) ? 'present' : 'absent', path: cursor });
   return out;
 }
 

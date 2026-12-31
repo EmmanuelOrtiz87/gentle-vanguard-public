@@ -8,6 +8,7 @@
 
 import { modelStatePath, saveSelection } from './model-session-state.js';
 import { fallbackRank } from './model-cost.js';
+import { isHealthCacheFresh } from './model-health-freshness.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { resolve } from 'node:path';
@@ -56,18 +57,6 @@ interface ActiveModel {
   changedAt: string;
   source: string;
   health?: ModelHealth;
-}
-
-const HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
-
-function isHealthCacheFresh(health: ModelHealth | undefined): boolean {
-  if (!health?.lastChecked) return false;
-  const checkedAt = Date.parse(health.lastChecked);
-  return (
-    Number.isFinite(checkedAt) &&
-    Date.now() - checkedAt >= 0 &&
-    Date.now() - checkedAt <= HEALTH_CACHE_TTL_MS
-  );
 }
 
 // Load registry

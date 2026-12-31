@@ -19,7 +19,7 @@
  *
  * Usage:
  *   node --import tsx src/mcp/stack-mcp-server.ts
- *   (configure as MCP server in .opencode/mcp.json or .zcode/config.json)
+ *   (configure as MCP server in .opencode/mcp.json)
  *
  * Por que es nativo y no wrappea otros MCPs (codegraph/engram):
  * - Stack operations son read-mostly y rapidas (< 3min). No necesitan estado
@@ -135,7 +135,9 @@ async function inspectNexusSchema(includeCounts: boolean): Promise<unknown> {
       )
       .all() as Array<{ name: string }>;
     const rows = tables.map((table) => {
-      const columns = db.prepare(`PRAGMA table_info(${JSON.stringify(table.name)})`).all() as Array<{
+      const columns = db
+        .prepare(`PRAGMA table_info(${JSON.stringify(table.name)})`)
+        .all() as Array<{
         name: string;
         type: string;
         notnull: number;
@@ -144,7 +146,9 @@ async function inspectNexusSchema(includeCounts: boolean): Promise<unknown> {
       let count: number | undefined;
       if (includeCounts) {
         const safeName = table.name.replace(/"/g, '""');
-        const result = db.prepare(`SELECT COUNT(*) as count FROM "${safeName}"`).get() as { count: number };
+        const result = db.prepare(`SELECT COUNT(*) as count FROM "${safeName}"`).get() as {
+          count: number;
+        };
         count = result.count;
       }
       return {
@@ -180,7 +184,10 @@ server.tool(
     brief: z.string().min(10).describe('Brief in natural language.'),
     platform: z.enum(['tiktok', 'instagram', 'youtube', 'linkedin', 'x']).default('tiktok'),
     durationSec: z.number().int().min(1).max(600).default(30),
-    accountId: z.string().optional().describe('Expected destination account; never used for network calls.'),
+    accountId: z
+      .string()
+      .optional()
+      .describe('Expected destination account; never used for network calls.'),
   },
   async ({ brief, platform, durationSec, accountId }) => {
     const request = {
@@ -246,7 +253,16 @@ server.tool(
   async ({ brief, platform, durationSec, confirm }) => {
     if (!confirm) {
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, code: 'CONFIRMATION_REQUIRED', persisted: false }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { ok: false, code: 'CONFIRMATION_REQUIRED', persisted: false },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: true,
       };
     }
@@ -257,7 +273,8 @@ server.tool(
       durationSec,
     };
     const intent = buildShortQueueIntent({ id: `MCP-SHORT-${brief.slice(0, 40)}`, request });
-    const baseUrl = process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
+    const baseUrl =
+      process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
     try {
       const response = await fetch(`${baseUrl}/api/shorts/generate`, {
         method: 'POST',
@@ -267,12 +284,42 @@ server.tool(
       });
       const body = await response.text();
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: response.ok, persisted: response.ok, cmsStatus: response.status, eventId: intent.eventId, response: body.slice(0, 4000) }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: response.ok,
+                persisted: response.ok,
+                cmsStatus: response.status,
+                eventId: intent.eventId,
+                response: body.slice(0, 4000),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: !response.ok,
       };
     } catch (error) {
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, persisted: false, code: 'CONTENT_CMS_UNAVAILABLE', message: (error as Error).message, baseUrl }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: false,
+                persisted: false,
+                code: 'CONTENT_CMS_UNAVAILABLE',
+                message: (error as Error).message,
+                baseUrl,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: true,
       };
     }
@@ -290,11 +337,21 @@ server.tool(
   async ({ jobId, confirm }) => {
     if (!confirm) {
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, code: 'CONFIRMATION_REQUIRED', executed: false }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { ok: false, code: 'CONFIRMATION_REQUIRED', executed: false },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: true,
       };
     }
-    const baseUrl = process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
+    const baseUrl =
+      process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
     try {
       const response = await fetch(`${baseUrl}/api/shorts/jobs/${jobId}/run`, {
         method: 'POST',
@@ -302,12 +359,44 @@ server.tool(
       });
       const body = await response.text();
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: response.ok, executed: response.ok, cmsStatus: response.status, jobId, remotePublication: false, response: body.slice(0, 6000) }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: response.ok,
+                executed: response.ok,
+                cmsStatus: response.status,
+                jobId,
+                remotePublication: false,
+                response: body.slice(0, 6000),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: !response.ok,
       };
     } catch (error) {
       return {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, executed: false, code: 'CONTENT_CMS_UNAVAILABLE_OR_TIMEOUT', message: (error as Error).message, baseUrl, jobId }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: false,
+                executed: false,
+                code: 'CONTENT_CMS_UNAVAILABLE_OR_TIMEOUT',
+                message: (error as Error).message,
+                baseUrl,
+                jobId,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
         isError: true,
       };
     }
@@ -322,7 +411,10 @@ server.tool(
     brief: z.string().min(10).describe('Brief in natural language.'),
     platform: z.enum(['tiktok', 'instagram', 'youtube', 'linkedin', 'x']).default('tiktok'),
     durationSec: z.number().int().min(1).max(600).default(30),
-    confirm: z.boolean().default(false).describe('Explicitly authorize local persistence and execution.'),
+    confirm: z
+      .boolean()
+      .default(false)
+      .describe('Explicitly authorize local persistence and execution.'),
     run: z.boolean().default(false).describe('After enqueue, execute the local job synchronously.'),
   },
   async ({ brief, platform, durationSec, confirm, run }) => {
@@ -350,24 +442,107 @@ server.tool(
       publication: { status: 'REQUIRES_APPROVAL', remoteCallMade: false },
     };
     if (!confirm || errors.length > 0) {
-      return { content: [{ type: 'text', text: JSON.stringify({ ...base, code: errors.length ? 'VALIDATION_FAILED' : 'CONFIRMATION_REQUIRED', draft }, null, 2) }], isError: errors.length > 0 };
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ...base,
+                code: errors.length ? 'VALIDATION_FAILED' : 'CONFIRMATION_REQUIRED',
+                draft,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+        isError: errors.length > 0,
+      };
     }
-    const baseUrl = process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
+    const baseUrl =
+      process.env.GV_CONTENT_CMS_URL ?? `http://127.0.0.1:${process.env.CONTENT_OS_PORT ?? '3787'}`;
     try {
       const enqueueResponse = await fetch(`${baseUrl}/api/shorts/generate`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...request, eventId: intent.eventId }), signal: AbortSignal.timeout(2_000),
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...request, eventId: intent.eventId }),
+        signal: AbortSignal.timeout(2_000),
       });
-      const enqueueBody = await enqueueResponse.json() as { job?: { id?: number } };
+      const enqueueBody = (await enqueueResponse.json()) as { job?: { id?: number } };
       if (!enqueueResponse.ok || !run) {
-        return { content: [{ type: 'text', text: JSON.stringify({ ...base, persisted: enqueueResponse.ok, cmsStatus: enqueueResponse.status, jobId: enqueueBody.job?.id ?? null }, null, 2) }], isError: !enqueueResponse.ok };
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  ...base,
+                  persisted: enqueueResponse.ok,
+                  cmsStatus: enqueueResponse.status,
+                  jobId: enqueueBody.job?.id ?? null,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+          isError: !enqueueResponse.ok,
+        };
       }
       const jobId = enqueueBody.job?.id;
-      if (!jobId) return { content: [{ type: 'text', text: JSON.stringify({ ...base, persisted: true, code: 'JOB_ID_MISSING' }, null, 2) }], isError: true };
-      const runResponse = await fetch(`${baseUrl}/api/shorts/jobs/${jobId}/run`, { method: 'POST', signal: AbortSignal.timeout(120_000) });
-      return { content: [{ type: 'text', text: JSON.stringify({ ...base, persisted: true, executed: runResponse.ok, jobId, cmsStatus: runResponse.status, remotePublication: false }, null, 2) }], isError: !runResponse.ok };
+      if (!jobId)
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ ...base, persisted: true, code: 'JOB_ID_MISSING' }, null, 2),
+            },
+          ],
+          isError: true,
+        };
+      const runResponse = await fetch(`${baseUrl}/api/shorts/jobs/${jobId}/run`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(120_000),
+      });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ...base,
+                persisted: true,
+                executed: runResponse.ok,
+                jobId,
+                cmsStatus: runResponse.status,
+                remotePublication: false,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+        isError: !runResponse.ok,
+      };
     } catch (error) {
-      return { content: [{ type: 'text', text: JSON.stringify({ ...base, code: 'CONTENT_CMS_UNAVAILABLE_OR_TIMEOUT', message: (error as Error).message }, null, 2) }], isError: true };
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ...base,
+                code: 'CONTENT_CMS_UNAVAILABLE_OR_TIMEOUT',
+                message: (error as Error).message,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+        isError: true,
+      };
     }
   },
 );
@@ -442,7 +617,9 @@ server.tool(
     const r = runStackAudit(['--json', '--affected', ref || 'HEAD~1', '--check', 'none']);
     if (r.status !== 0) {
       return {
-        content: [{ type: 'text', text: `audit fallo (exit=${r.status}): ${r.stderr.slice(0, 300)}` }],
+        content: [
+          { type: 'text', text: `audit fallo (exit=${r.status}): ${r.stderr.slice(0, 300)}` },
+        ],
         isError: true,
       };
     }
@@ -521,12 +698,17 @@ server.tool(
           },
           failing: (parsed.audits || [])
             .filter((a: { status: string }) => a.status === 'FAIL')
-            .map((a: { app: string; checks: Array<{ kind: string; status: string; message: string }> }) => ({
-              app: a.app,
-              fails: a.checks
-                .filter((c) => c.status === 'FAIL')
-                .map((c) => ({ kind: c.kind, message: c.message.slice(0, 200) })),
-            })),
+            .map(
+              (a: {
+                app: string;
+                checks: Array<{ kind: string; status: string; message: string }>;
+              }) => ({
+                app: a.app,
+                fails: a.checks
+                  .filter((c) => c.status === 'FAIL')
+                  .map((c) => ({ kind: c.kind, message: c.message.slice(0, 200) })),
+              }),
+            ),
           warnings: (parsed.audits || [])
             .filter((a: { status: string }) => a.status === 'WARN')
             .map((a: { app: string }) => a.app),
@@ -540,9 +722,7 @@ server.tool(
       // Filtro post-hoc a una sola app (no exponemos --app porque complica el modulo)
       try {
         const parsed = JSON.parse(r.stdout);
-        const one = (parsed.audits || []).find(
-          (a: { app: string }) => a.app === app,
-        );
+        const one = (parsed.audits || []).find((a: { app: string }) => a.app === app);
         if (!one) {
           return {
             content: [
@@ -596,10 +776,7 @@ server.tool(
       appsWithPackageJson: apps.filter((a) => a.hasPackageJson).length,
       appsWithoutAuditScripts: apps
         .filter((a) => a.hasPackageJson)
-        .filter(
-          (a) =>
-            !a.scripts.some((s) => ['typecheck', 'test', 'lint'].includes(s)),
-        )
+        .filter((a) => !a.scripts.some((s) => ['typecheck', 'test', 'lint'].includes(s)))
         .map((a) => a.app),
       opencodeAgentsSynced: agents.length,
       auditSummary,
@@ -642,7 +819,13 @@ server.tool(
   'Read-only git status summary for the stack repo. Optionally includes diff stat and recent commits.',
   {
     diffStat: z.boolean().optional().describe('Include git diff --stat output (default true).'),
-    recent: z.number().int().min(0).max(20).optional().describe('Number of recent commits to include (default 5).'),
+    recent: z
+      .number()
+      .int()
+      .min(0)
+      .max(20)
+      .optional()
+      .describe('Number of recent commits to include (default 5).'),
   },
   async ({ diffStat, recent }) => {
     const status = runGit(['status', '--short', '--branch']);
@@ -678,7 +861,10 @@ server.tool(
   'stack_nexus_schema',
   'Read-only Nexus SQLite schema/table inventory. Uses local better-sqlite3, not an external MCP package.',
   {
-    includeCounts: z.boolean().optional().describe('Include SELECT COUNT(*) per table (default true).'),
+    includeCounts: z
+      .boolean()
+      .optional()
+      .describe('Include SELECT COUNT(*) per table (default true).'),
   },
   async ({ includeCounts }) => {
     try {
@@ -688,7 +874,9 @@ server.tool(
       };
     } catch (err) {
       return {
-        content: [{ type: 'text', text: `Nexus schema inspection failed: ${(err as Error).message}` }],
+        content: [
+          { type: 'text', text: `Nexus schema inspection failed: ${(err as Error).message}` },
+        ],
         isError: true,
       };
     }
@@ -703,7 +891,10 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
-  log('INFO', `Stack MCP Server running on stdio (${discoverApps().length} apps, ${listAgents().length} agents)`);
+  log(
+    'INFO',
+    `Stack MCP Server running on stdio (${discoverApps().length} apps, ${listAgents().length} agents)`,
+  );
 }
 
 main().catch((error) => {

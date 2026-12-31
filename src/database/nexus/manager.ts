@@ -206,6 +206,11 @@ export class DatabaseManager {
     }
   }
 
+  /** Resolved at module load. Inspect before opening SQLite or running migrations. */
+  static get configuredPath(): string {
+    return DB_PATH;
+  }
+
   /** Get or create the singleton instance */
   static getInstance(): DatabaseManager {
     if (!DatabaseManager.instance) {

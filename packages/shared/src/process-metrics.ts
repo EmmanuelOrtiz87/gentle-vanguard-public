@@ -103,6 +103,14 @@ async function parseWindowsAll(): Promise<Map<number, WinProcSample>> {
 }
 
 async function parseWindows(pid: number): Promise<{ cpuSeconds: number; memoryMb: number } | null> {
+  // The current process can report its working set and cumulative CPU directly.
+  if (pid === process.pid) {
+    const { user, system } = process.cpuUsage();
+    return {
+      cpuSeconds: (user + system) / 1_000_000,
+      memoryMb: Math.round(process.memoryUsage.rss() / 1024 / 1024),
+    };
+  }
   const snapshot = await parseWindowsAll();
   const sample = snapshot.get(pid);
   if (!sample) return null;

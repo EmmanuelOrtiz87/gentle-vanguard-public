@@ -11,7 +11,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { pathToFileURL } from 'url';
-import { runCheckpointCreation, runStartupCheckpoint } from '../../src/ops/checkpoint-manager.ts';
+import {
+  assertStartupCheckpointSpace,
+  createCheckpoint,
+  runCheckpointCreation,
+  runStartupCheckpoint,
+} from '../../src/ops/checkpoint-manager.ts';
 import { runSync } from '../../src/core/run-command.ts';
 import type { RunOptions, RunSyncResult } from '../../src/core/run-command.ts';
 
@@ -25,6 +30,66 @@ function makeTempRoot(): string {
 }
 
 describe('Bounded checkpoint copying', () => {
+  it('preserves the larger D5 budget and rechecks WAL growth on the same volume', (t) => {
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const env = { LOCALAPPDATA: root, ENGRAM_DATA_DIR: root };
+    for (const name of ['engram', 'nexus'])
+      mkdirSync(join(root, 'GentleVanguard', 'continuity-v1', name), { recursive: true });
+    mkdirSync(join(root, '.runtime'));
+    const nexus = join(root, '.runtime', 'gentle-vanguard.db');
+    writeFileSync(nexus, Buffer.alloc(20));
+    writeFileSync(join(root, 'engram.db'), Buffer.alloc(10));
+    writeFileSync(join(root, 'engram.db-wal'), Buffer.alloc(30));
+    const available = 512 * 1024 ** 2 + 8 * 1024 ** 3 + 120;
+    const space = () => ({ bsize: 1, bavail: available });
+    assert.equal(assertStartupCheckpointSpace(root, space, env).reserve, available);
+    writeFileSync(nexus + '-wal', Buffer.alloc(21));
+    assert.throws(
+      () => assertStartupCheckpointSpace(root, space, env),
+      /Insufficient checkpoint space/,
+    );
+  });
+
+  it('rechecks free blocks for the second startup copy and preserves manual creation', (t) => {
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const session = join(root, '.session');
+    writeFileSync(join(session, 'small'), 'x');
+    mkdirSync(join(session, 'nested'));
+    writeFileSync(join(session, 'nested', 'large'), Buffer.alloc(4097));
+    const reserve = 512 * 1024 ** 2;
+    const exact = () => ({ bsize: 4096, bavail: reserve / 4096 + 3 });
+    const before = assertStartupCheckpointSpace(root, exact, {});
+    assert.equal(before.copy, 12288);
+    assert.equal(before.available, before.required);
+    assert.equal(before.reserve, reserve);
+    const first = createCheckpoint(root, { prune: false });
+    assert.equal(first.count, 2);
+    assert.deepEqual(assertStartupCheckpointSpace(root, exact, {}), before);
+    assert.throws(
+      () =>
+        assertStartupCheckpointSpace(root, () => ({ ...exact(), bavail: exact().bavail - 1 }), {}),
+      /Insufficient checkpoint space/,
+    );
+    assert.throws(
+      () => assertStartupCheckpointSpace(root, () => ({ ...exact(), bsize: 0 }), {}),
+      /Invalid checkpoint/,
+    );
+    assert.throws(
+      () =>
+        assertStartupCheckpointSpace(
+          root,
+          () => {
+            throw Error('unavailable');
+          },
+          {},
+        ),
+      /unavailable/,
+    );
+    assert.ok(existsSync(join(session, 'checkpoints', first.checkpointId, 'small')));
+    assert.equal(createCheckpoint(root, { prune: false }).count, 2);
+  });
   it('accepts the same UTF-8 BOM manifest for retention, listing, verification and recovery', async (t) => {
     const mod = await import(SRC);
     const root = makeTempRoot();
@@ -125,6 +190,7 @@ describe('Startup checkpoint phase boundaries', () => {
   it('captures a large close manifest without launching retention during creation', () => {
     const calls: string[][] = [];
     const result = runCheckpointCreation(ROOT, 'session-close-test', (_, args = [], options) => {
+      assert.equal(options?.timeout, 90_000);
       calls.push(args);
       return runSync(
         process.execPath,
@@ -147,29 +213,75 @@ describe('Startup checkpoint phase boundaries', () => {
     assert.match(result.diagnostic ?? '', /ENOBUFS/);
   });
 
-  it('runs creation before retention with separate bounded native invocations', () => {
+  function receipt(root: string, label: string) {
+    return JSON.stringify(createCheckpoint(root, { label, prune: false }));
+  }
+  it('rejects missing, malformed, stale and inconsistent startup receipts even on exit zero', (t) => {
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const label = 'pre-session-start';
+    const samples = [
+      'empty',
+      'truncated',
+      'wrong label',
+      'missing file',
+      'missing directory',
+      'changed',
+      'corrupt',
+      'stale',
+      'traversal',
+    ];
+    for (const sample of samples) {
+      let calls = 0;
+      const result = runStartupCheckpoint(root, label, () => {
+        calls++;
+        const record = JSON.parse(receipt(root, label));
+        const file = join(root, '.session/manifests', record.checkpointId + '.json');
+        if (sample === 'empty') return success;
+        if (sample === 'truncated') return { ...success, stdout: '{' };
+        if (sample === 'missing file') rmSync(file);
+        if (sample === 'missing directory')
+          rmSync(join(root, '.session/checkpoints', record.checkpointId), { recursive: true });
+        if (sample === 'wrong label') record.label = 'session-close';
+        if (sample === 'changed') record.totalSize++;
+        if (sample === 'traversal') record.checkpointId = '../escape';
+        if (sample === 'stale') record.createdAt = '2000-01-01T00:00:00.000Z';
+        if (sample === 'corrupt') record.files = [{}];
+        const stdout = JSON.stringify(record);
+        if (['stale', 'corrupt', 'wrong label'].includes(sample)) writeFileSync(file, stdout);
+        return { ...success, stdout };
+      });
+      assert.equal(result.creation.ok, false, sample);
+      assert.ok(result.creation.diagnostic);
+      assert.equal(calls, 1);
+      assert.equal(result.retention, null);
+    }
+  });
+  it('runs creation before a bounded read-only inventory', (t) => {
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
     const calls: Array<{ script: string; args: string[]; options: RunOptions }> = [];
     const result = runStartupCheckpoint(
-      ROOT,
+      root,
       'pre-session-start',
       (script, args = [], options = {}) => {
         calls.push({ script, args, options });
-        return success;
+        return args[0] === 'list'
+          ? { ...success, stdout: '[{"id":"partial"}]' }
+          : { ...success, stdout: receipt(root, 'pre-session-start') };
       },
     );
     assert.equal(result.creation.ok, true);
     assert.equal(result.retention?.ok, true);
+    assert.deepEqual(result.retention?.inventory, { directories: 1, withoutDate: 1 });
     assert.deepEqual(
       calls.map((call) => call.args),
-      [
-        ['create', '--label', 'pre-session-start', '--no-prune'],
-        ['prune', '3'],
-      ],
+      [['create', '--label', 'pre-session-start', '--no-prune'], ['list']],
     );
     for (const call of calls) {
       assert.equal(call.script, join(ROOT, 'src/ops/checkpoint-manager.ts'));
-      assert.equal(call.options.cwd, ROOT);
-      assert.equal(call.options.timeout, call.args[0] === 'create' ? 90_000 : 30_000);
+      assert.equal(call.options.cwd, root);
+      assert.equal(call.options.timeout, call.args[0] === 'create' ? 240_000 : 30_000);
       assert.equal(call.options.maxBuffer, 16 * 1024 * 1024);
     }
   });
@@ -193,25 +305,53 @@ describe('Startup checkpoint phase boundaries', () => {
     });
   }
 
+  it('keeps older snapshots across both startup calls and allows explicit manual pruning', async (t) => {
+    const mod = await import(SRC);
+    const root = makeTempRoot();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(root, '.session', 'state'), String(i));
+      mod.createCheckpoint(root, { checkpointId: 'ckpt-old-' + i, prune: false });
+    }
+    for (const label of ['pre-session-start', 'auto-session-start']) {
+      const result = runStartupCheckpoint(root, label);
+      assert.equal(result.creation.ok, true, result.creation.diagnostic);
+      assert.equal(result.retention?.ok, true, result.retention?.diagnostic);
+      assert.equal(result.retention?.inventory?.directories, label === 'pre-session-start' ? 5 : 6);
+      for (let i = 0; i < 4; i++) {
+        assert.equal(mod.verifyCheckpoint(root, 'ckpt-old-' + i).status, 'INTACT');
+      }
+    }
+    assert.equal(mod.pruneCheckpoints(root, 3).length, 3);
+    assert.equal(mod.listCheckpoints(root).length, 3);
+  });
+
   for (const failure of [
-    { name: 'nonzero exit', result: { ...success, status: 1, stderr: 'prune failed' } },
+    { name: 'nonzero exit', result: { ...success, status: 1, stderr: 'list failed' } },
+    { name: 'invalid list at exit zero', result: success },
     { name: 'timeout', result: { ...success, status: null, error: new Error('ETIMEDOUT') } },
     {
-      name: 'partial prune at exit zero',
-      result: { ...success, stderr: '[CHECKPOINT] Failed to prune ckpt-old' },
+      name: 'corrupt manifest at exit zero',
+      result: { ...success, stderr: '[CHECKPOINT] Skipping corrupt manifest: ckpt-old' },
     },
     { name: 'launcher exception', result: null },
   ]) {
-    it(`preserves successful creation when retention reports ${failure.name}`, () => {
+    it(`preserves successful creation when retention reports ${failure.name}`, (t) => {
+      const root = makeTempRoot();
+      t.after(() => rmSync(root, { recursive: true, force: true }));
+      let stdout = '';
       let calls = 0;
-      const result = runStartupCheckpoint(ROOT, 'auto-session-start', () => {
-        if (++calls === 1) return { ...success, stdout: '{"checkpointId":"new"}' };
+      const result = runStartupCheckpoint(root, 'auto-session-start', () => {
+        if (++calls === 1) {
+          stdout = receipt(root, 'auto-session-start');
+          return { ...success, stdout };
+        }
         if (!failure.result) throw new Error('launcher failed');
         return failure.result;
       });
       assert.equal(calls, 2);
       assert.equal(result.creation.ok, true);
-      assert.equal(result.creation.stdout, '{"checkpointId":"new"}');
+      assert.equal(result.creation.stdout, stdout);
       assert.equal(result.retention?.ok, false);
       assert.ok(result.retention?.diagnostic);
     });

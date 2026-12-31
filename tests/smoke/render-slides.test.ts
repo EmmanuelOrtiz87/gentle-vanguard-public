@@ -11,16 +11,22 @@
  *
  * Uso: node --import tsx --test tests/smoke/render-slides.test.ts
  */
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 const ROOT = resolve(process.cwd());
 const TOOL = resolve(ROOT, 'tools/render-slides.mjs');
 const EXAMPLE = resolve(ROOT, 'apps/design-gallery/examples/carrusel-ejemplo.html');
-const OUT = resolve(ROOT, '.runtime/render-slides-test');
+
+function outputDirectory(t: TestContext): string {
+  const dir = mkdtempSync(join(tmpdir(), 'gv-render-slides-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  return dir;
+}
 
 const run = (args: string[]) =>
   execFileSync(process.execPath, [TOOL, ...args], {
@@ -36,8 +42,8 @@ function pngSize(path: string): { width: number; height: number } {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-test('render-slides produce un PNG 2x por slide y el contact sheet', () => {
-  rmSync(OUT, { recursive: true, force: true });
+test('render-slides produce un PNG 2x por slide y el contact sheet', (t) => {
+  const OUT = outputDirectory(t);
   const stdout = run([EXAMPLE, '--out', OUT, '--scale', '2']);
 
   assert.match(stdout, /10 slide\(s\) renderizadas/, 'debe reportar 10 slides');
@@ -53,12 +59,13 @@ test('render-slides produce un PNG 2x por slide y el contact sheet', () => {
   assert.equal(size.height, 2700, `el alto del PNG debe ser 2700 (fue ${size.height})`);
 });
 
-test('render-slides falla con código 1 si no hay slides', () => {
+test('render-slides falla con código 1 si no hay slides', (t) => {
+  const OUT = outputDirectory(t);
   const empty = resolve(OUT, 'vacio.html');
   writeFileSync(empty, '<!doctype html><html><body><p>sin slides</p></body></html>', 'utf-8');
   assert.throws(
     () => run([empty, '--out', resolve(OUT, 'vacio-out')]),
-    (error: NodeJS.ErrnoException & { status?: number }) => {
+    (error: NodeJS.ErrnoException & { status?: number; stderr?: string | Buffer }) => {
       assert.equal(error.status, 1, 'debe salir con código 1');
       assert.match(String(error.stderr), /No encontré slides/, 'debe decir por qué');
       return true;

@@ -5,6 +5,7 @@
  * TS migration of scripts/gentle-vanguard/engram-policy.ps1
  */
 
+import { assessBinding } from './codex-binding.js';
 import { runSync } from '../core/run-command.js';
 import { pathToFileURL } from 'url';
 import { getExternalApiTimeouts } from '../core/timeout-config.js';
@@ -78,11 +79,7 @@ function main(): number {
       input: JSON.stringify({ session_id: hostId, cwd: process.cwd() }),
       env: { ENGRAM_HOOK_OUTPUT: 'json' }, timeout: 5000,
     });
-    let confirmed = false;
-    try {
-      const identity = JSON.parse(resolved.stdout);
-      confirmed = resolved.status === 0 && typeof identity.session_id === 'string' && identity.session_id.length > 0;
-    } catch { /* empty or malformed output is never a confirmed binding */ }
+    const confirmed = assessBinding(resolved.status, resolved.stdout, hostId);
     log(confirmed ? 'Codex host binding confirmed by Engram'
       : '[WARN] Codex host binding unconfirmed; a genuine startup/resume hook is required for attributed MCP writes');
   }

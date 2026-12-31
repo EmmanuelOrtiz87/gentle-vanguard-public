@@ -22,7 +22,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CRITICAL_SKILLS } from '../integrations/zcode-sync.js';
+import { CRITICAL_SKILLS } from '../integrations/skill-sync.js';
 
 const ROOT = resolve(process.cwd());
 const BASELINE_PATH = join(ROOT, 'config', 'skill-size-baseline.json');
@@ -71,7 +71,7 @@ interface Baseline {
 }
 
 /** Hosts cap shared skill metadata (excerpt per skill); exceeding it degrades
- *  auto-trigger for every other skill in that host. See zcode-sync.ts CRITICAL_SKILLS. */
+ *  auto-trigger for every other skill in that host. See skill-sync.ts CRITICAL_SKILLS. */
 const CRITICAL_MAX_TOKENS = 700;
 
 interface SkillSize {
@@ -139,7 +139,8 @@ function main(): void {
   const maxLines = overrideLines ?? budget.default.maxLines;
   // A global --max-tokens override is for probing the ratchet; it must never
   // loosen the critical bar, only tighten the default one.
-  if (overrideTokens !== null) budget.critical.bodyMaxTokens = Math.min(overrideTokens, budget.critical.bodyMaxTokens);
+  if (overrideTokens !== null)
+    budget.critical.bodyMaxTokens = Math.min(overrideTokens, budget.critical.bodyMaxTokens);
 
   const critical = new Set(CRITICAL_SKILLS.map((s) => s.dir));
   const skills = [...scan(join(ROOT, 'skills'), critical)];
@@ -207,7 +208,9 @@ function main(): void {
   );
 
   if (improved.length > 0) {
-    console.log(`[PROGRESS] ${improved.length} skill(s) improved — run --update-baseline to tighten:`);
+    console.log(
+      `[PROGRESS] ${improved.length} skill(s) improved — run --update-baseline to tighten:`,
+    );
     for (const line of improved.slice(0, 20)) console.log(`  ${line}`);
   }
 

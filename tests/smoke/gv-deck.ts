@@ -23,6 +23,7 @@ try {
   const script = 'validation/qr-lab.ts';
   for (const file of [
     script,
+    'validation/telemetry-field.ts',
     'validation/LabDecode.java',
     'validation/NativePairLab.java',
     'android/PinnedPc.java',

@@ -6,7 +6,6 @@
  * Fuentes de nombre:
  *  - OpenCode: columna `agent` o sufijo `(@<agent> subagent)` del título de la
  *    sesión hija (parent_id != ROOT).
- *  - ZCode: `querySource`/sessionId de cada request en los rollouts JSONL.
  *  - MiniMax: el nombre nunca llegó al ledger (NULL en origen) → queda unknown.
  *
  * Uso:
@@ -18,7 +17,7 @@ import Database from 'better-sqlite3';
 import { existsSync, mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'url';
-import { opencodeDbPath, opencodeSubagentName, readZcodeRollout } from './token-ingest/readers.js';
+import { opencodeDbPath, opencodeSubagentName } from './token-ingest/readers.js';
 import { NEXUS_DB_PATH } from './token-budget-usage.js';
 
 interface Update {
@@ -49,13 +48,6 @@ function collectOpencodeNames(): Update[] {
   }
 }
 
-function collectZcodeNames(): Update[] {
-  const { txns } = readZcodeRollout(0);
-  return txns
-    .filter((t) => t.agent === 'subagent' && t.agentName)
-    .map((t) => ({ source: 'zcode', key: t.messageId, agentName: t.agentName as string }));
-}
-
 async function main(): Promise<void> {
   const apply = process.argv.slice(2).includes('--apply');
   if (!existsSync(NEXUS_DB_PATH)) {
@@ -63,7 +55,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const updates = [...collectOpencodeNames(), ...collectZcodeNames()];
+  const updates = collectOpencodeNames();
 
   const db = new Database(NEXUS_DB_PATH);
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);

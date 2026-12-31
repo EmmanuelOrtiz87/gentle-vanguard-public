@@ -11,8 +11,12 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runSync } from '../core/run-command.js';
+
+import { LOCAL_QUARANTINE, isQuarantinedApp } from '../core/local-quarantine.js';
+export { LOCAL_QUARANTINE, isQuarantinedApp };
 
 interface ExclusionsFile {
   excluded?: Array<{ dir: string; kind?: string; reason?: string }>;
@@ -25,6 +29,8 @@ export interface CoverageReport {
   missingDirs: string[];
   overlaps: string[];
   staleExclusions: string[];
+  quarantined: string[];
+  quarantineViolations: string[];
 }
 
 const norm = (dir: string): string => dir.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -44,7 +50,24 @@ export function checkCoverage(root: string): CoverageReport {
     .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
     .map((e) => `apps/${e.name}`);
 
-  const uncovered = dirs.filter((d) => !registered.has(d) && !excluded.has(d));
+  const quarantined = dirs.filter(isQuarantinedApp);
+  const uncovered = dirs.filter(
+    (d) => !isQuarantinedApp(d) && !registered.has(d) && !excluded.has(d),
+  );
+  const declared = [...registered, ...excluded].some((d) => {
+    const path = resolve(root, d).toLowerCase();
+    const target = resolve(root, LOCAL_QUARANTINE).toLowerCase();
+    return path === target || path.startsWith(target + sep);
+  });
+  // Consultar solo el índice, incluso si la ruta ya desapareció del disco.
+  let unsafe = declared;
+  if (quarantined.length || existsSync(join(root, '.git'))) {
+    const index = runSync('git', ['ls-files', '-z', '--', ':(icase,literal)' + LOCAL_QUARANTINE], {
+      cwd: root,
+      timeout: 10000,
+    });
+    unsafe ||= index.status !== 0 || Boolean(index.stdout);
+  }
   const missingDirs = [...registered, ...excluded].filter((d) => !existsSync(join(root, d)));
   const overlaps = [...registered].filter((d) => excluded.has(d));
   const staleExclusions = [...excluded].filter((d) => registered.has(d));
@@ -56,6 +79,8 @@ export function checkCoverage(root: string): CoverageReport {
     missingDirs,
     overlaps,
     staleExclusions,
+    quarantined,
+    quarantineViolations: unsafe ? [LOCAL_QUARANTINE] : [],
   };
 }
 
@@ -65,7 +90,8 @@ function main(): void {
   const ok =
     report.uncovered.length === 0 &&
     report.missingDirs.length === 0 &&
-    report.overlaps.length === 0;
+    report.overlaps.length === 0 &&
+    report.quarantineViolations.length === 0;
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ ok, ...report }, null, 2));
   } else {
@@ -81,6 +107,10 @@ function main(): void {
       console.log(`  ERROR: ${dir} registrada Y excluida a la vez`);
     for (const dir of report.staleExclusions)
       console.log(`  WARN: ${dir} figura como exclusión obsoleta (ya está registrada)`);
+    for (const dir of report.quarantined)
+      console.log(`  CUARENTENA: ${dir} no pertenece al inventario de entrega`);
+    for (const dir of report.quarantineViolations)
+      console.log(`  ERROR: ${dir} declarado, presente en el índice o sin evidencia de Git`);
     if (ok) console.log('  OK: cobertura completa');
   }
   if (!ok) process.exitCode = 1;

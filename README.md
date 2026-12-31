@@ -3,7 +3,7 @@
 ![GentleVanguard · Capa local-first de orquestación, memoria y verificación para equipos con IA](docs/assets/covers/gentle-vanguard-public-cover.png)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.11.5-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-4.12.0-06B6D4?style=flat-square&labelColor=0B1020" alt="Versión">
   <img src="https://img.shields.io/badge/Licencia-MIT-06B6D4?style=flat-square&labelColor=0B1020" alt="Licencia">
   <img src="https://img.shields.io/badge/Plataforma-Windows%20%7C%20macOS%20%7C%20Linux-06B6D4?style=flat-square&labelColor=0B1020" alt="Plataforma">
 </p>
@@ -11,7 +11,7 @@
 <p align="center"><strong>Capa local-first de orquestación, memoria y verificación para equipos que desarrollan con asistentes de IA.</strong></p>
 
 <p align="center">
-  <strong>Versión 4.11.5</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
+  <strong>Versión 4.12.0</strong> (Licencia MIT) · <a href="https://gentlevanguard.github.io/">Sitio institucional</a> · <a href="https://gentlevanguard.github.io/academy/">Academia técnica</a> · <a href="demos/README.md">Guías prácticas</a>
 </p>
 
 ---
@@ -36,7 +36,7 @@ El desarrollo con asistentes de código presenta fricciones comunes al escalar e
 - **Costos y consumo opacos:** el gasto de tokens, reintentos y tiempo de ejecución queda disperso
   en el historial del chat.
 
-Herramientas como Cursor, Claude Code, Codex y Copilot escriben código. **GentleVanguard aporta la
+Herramientas como OpenCode, Codex y GitHub Copilot escriben código. **GentleVanguard aporta la
 estructura que les falta:** orquestación de tareas, memoria persistente, puertas de calidad
 independientes y observabilidad en tiempo real, operando de forma 100% local en tu máquina.
 
@@ -53,29 +53,36 @@ independientes y observabilidad en tiempo real, operando de forma 100% local en 
 
 ---
 
-## Inventario y novedades de la versión 4.11.5
+## Inventario y novedades de la versión 4.12.0
 
-Inventario de referencia del lanzamiento del 23 de diciembre de 2026. El número de comandos
+Inventario de referencia del lanzamiento del 30 de diciembre de 2026. El número de comandos
 corresponde al archivo `package.json` del proyecto de origen al preparar esta versión.
 
 | Elemento              | Valor vigente                     |
 | --------------------- | --------------------------------- |
-| Versión del paquete   | 4.11.5                            |
+| Versión del paquete   | 4.12.0                            |
 | Agentes OpenCode      | 22                                |
 | Habilidades canónicas | 263 (265 indexadas · 29 críticas) |
 | Nexus (SQLite local)  | 45 tablas · 24 migraciones        |
-| Comandos npm          | 784                               |
+| Comandos npm          | 793                               |
 
+- **Selección de modelos.** El respaldo exige una señal de disponibilidad vigente. Un aviso de cuota
+  repetido ya no provoca dos cambios consecutivos en el mismo observador.
+- **Recuperación local.** Los controles de continuidad distinguen una copia terminada de una
+  rotación pendiente y permiten medir el intervalo entre dos respaldos.
+- **Instalador de Windows.** El empaquetado limita los archivos de configuración y comprueba los
+  insumos de la distribución para reducir el riesgo de incluir material privado.
 - **Asistente en español.** La bienvenida, las instrucciones y los mensajes de error usan el mismo
   idioma que el aviso de privacidad. Los títulos se ajustan a la ventana.
 - **Privacidad antes de instalar.** El aviso se muestra en texto plano y conserva las direcciones
   web, las rutas y las advertencias de la guía. Podés volver a leerlo antes de elegir el destino.
 - **Instalación en Windows.** El asistente muestra el aviso de privacidad y rechaza carpetas
-  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es optativa.
+  ocupadas, enlaces de directorio y rutas que pasan por un enlace. La descarga de paquetes es
+  optativa.
 - **Desinstalación.** El desinstalador conserva la base de Nexus, archivos agregados y cambios
   locales. Elimina las dependencias administradas por pnpm y los archivos originales sin cambios.
-- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una
-  copia externa de la carpeta completa. Su desinstalador elimina todo el contenido.
+- **Migración desde 4.11.3.** Antes de desinstalar esa versión, cerrá el stack y verificá una copia
+  externa de la carpeta completa. Su desinstalador elimina todo el contenido.
 
 ---
 
@@ -97,7 +104,7 @@ Para acceder al catálogo completo, consulte [`demos/README.md`](demos/README.md
 
 ## Cómo funciona
 
-![Arquitectura local-first de GentleVanguard v4.11.5](docs/assets/diagrams/gv-public-architecture.png)
+![Arquitectura local-first de GentleVanguard v4.12.0](docs/assets/diagrams/gv-public-architecture.png)
 
 El ciclo de ejecución es directo y estructurado: entender, diseñar, construir y comprobar.
 
@@ -135,52 +142,56 @@ Linux.
 
 ### Instalador para Windows
 
-Consultá la [última versión estable](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/latest).
-Estas instrucciones corresponden a la 4.11.5. Usalas cuando esa versión esté publicada y comprobá
-que el instalador y el archivo `.sha256` pertenezcan a la misma entrega.
+Consultá la
+[última versión estable](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/latest).
+Para probar la
+[versión preliminar 4.12.0](https://github.com/EmmanuelOrtiz87/gentle-vanguard-public/releases/tag/v4.12.0),
+descargá el instalador y el archivo `.sha256` de esa entrega. La calificación en dos entornos de
+Windows sigue pendiente. Usá una carpeta vacía y conservá tu instalación habitual.
 
 El instalador prepara el entorno de trabajo. Esta versión no tiene firma Authenticode, por lo que
 Windows puede indicar que desconoce al editor. Descargá también el archivo `.sha256` de la misma
 versión. Desde la carpeta de descargas, ejecutá estos comandos en PowerShell.
 
 ```powershell
-Get-FileHash .\Gentle-Vanguard-Setup-4.11.5.exe -Algorithm SHA256
-Get-Content .\Gentle-Vanguard-Setup-4.11.5.exe.sha256
+Get-FileHash .\Gentle-Vanguard-Setup-4.12.0.exe -Algorithm SHA256
+Get-Content .\Gentle-Vanguard-Setup-4.12.0.exe.sha256
 ```
 
 Compará el hash calculado con los 64 caracteres del archivo de referencia. Si difieren, detené la
 instalación. Si coinciden, verificaste la integridad de la descarga. La identidad del editor
 requiere una firma digital válida. El instalador se distribuye desde GitHub Releases.
 
-Elegí una carpeta nueva o vacía. Al finalizar, marcá **Download locked packages** o
-abrí **Gentle-Vanguard** desde Inicio. Necesitás conexión a Internet para la primera ejecución.
-Esperá el mensaje `Bootstrap finished.` antes de cerrar la ventana. Si la instalación quedó
-incompleta, usá **Repair Gentle-Vanguard**. Si alguna dependencia nativa requiere compilación,
-instalá Python y las herramientas de C++ de Visual Studio Build Tools y repetí la reparación.
+Elegí una carpeta nueva o vacía. Al finalizar, marcá **Download locked packages** o abrí
+**Gentle-Vanguard** desde Inicio. Necesitás conexión a Internet para la primera ejecución. Esperá el
+mensaje `Bootstrap finished.` antes de cerrar la ventana. Si la instalación quedó incompleta, usá
+**Repair Gentle-Vanguard**. Si alguna dependencia nativa requiere compilación, instalá Python y las
+herramientas de C++ de Visual Studio Build Tools y repetí la reparación.
 
 Antes de desinstalar, cerrá las herramientas del stack, respaldá los datos locales que quieras
-conservar y mantené Node.js 22.18 o superior instalado hasta que termine la limpieza. En la 4.11.5
+conservar y mantené Node.js 22.18 o superior instalado hasta que termine la limpieza. En la 4.12.0
 se conservan Nexus y los archivos agregados o modificados fuera de `node_modules`. Para reinstalar,
 elegí otra carpeta vacía y migrá tus datos desde la copia verificada. Consultá la
 [guía de privacidad y conservación](docs/guides/installer-privacy.md).
 
 ### Code signing policy
 
-El instalador 4.11.5 está sin firma Authenticode. Todavía no se ha concedido un
-certificado de SignPath Foundation. Cada versión indicará si el instalador está firmado.
+El instalador 4.12.0 está sin firma Authenticode. Todavía no se ha concedido un certificado de
+SignPath Foundation. Cada versión indicará si el instalador está firmado.
 
-[EmmanuelOrtiz87](https://github.com/EmmanuelOrtiz87) es responsable de la autoría del código,
-la revisión de aportes externos y la aprobación manual de cada solicitud de firma. Antes de
-aprobarla, debe comprobar el commit de origen, la compilación en GitHub Actions y los resultados
-de instalación, reparación y desinstalación. Después de firmar, debe verificar el editor y el
-sello de tiempo, calcular el SHA-256 del ejecutable firmado y repetir las pruebas.
+[EmmanuelOrtiz87](https://github.com/EmmanuelOrtiz87) es responsable de la autoría del código, la
+revisión de aportes externos y la aprobación manual de cada solicitud de firma. Antes de aprobarla,
+debe comprobar el commit de origen, la compilación en GitHub Actions y los resultados de
+instalación, reparación y desinstalación. Después de firmar, debe verificar el editor y el sello de
+tiempo, calcular el SHA-256 del ejecutable firmado y repetir las pruebas.
 
-[Privacidad durante la instalación y el uso](docs/guides/installer-privacy.md). Al iniciar la configuración o la reparación, pnpm se
-conecta a los registros de paquetes configurados para descargar las dependencias. El registro
-recibe las solicitudes de paquetes y la dirección IP de la conexión. Si usás el registro de
-npm, consultá su [política de privacidad](https://docs.npmjs.com/policies/privacy).
-Nexus guarda su base de datos en la carpeta local de instalación. Las integraciones externas
-tienen sus propias políticas de tratamiento de datos.
+[Privacidad durante la instalación y el uso](docs/guides/installer-privacy.md). Al iniciar la
+configuración o la reparación, pnpm se conecta a los registros de paquetes configurados para
+descargar las dependencias. El registro recibe las solicitudes de paquetes y la dirección IP de la
+conexión. Si usás el registro de npm, consultá su
+[política de privacidad](https://docs.npmjs.com/policies/privacy). Nexus guarda su base de datos en
+la carpeta local de instalación. Las integraciones externas tienen sus propias políticas de
+tratamiento de datos.
 
 ### Instalación desde el código fuente
 
@@ -218,7 +229,6 @@ La configuración del stack está formalmente auditada para:
 
 - **OpenCode**
 - **Codex**
-- **ZCode**
 - **MiniMax Code**
 - **GitHub Copilot**
 - **Antigravity**

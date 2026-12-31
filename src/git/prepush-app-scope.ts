@@ -7,6 +7,24 @@ import { runSync } from '../core/run-command.js';
 type GitRead = (args: string[]) => string | null;
 type FilePair = (path: string) => [string | null, string | null];
 
+// Direct imports in vanguard-connect/bridge/flow.ts. Keep selection deterministic
+// even if a path has been deleted or the selector runs outside the checkout.
+const CONNECT_FLOW_INPUTS = new Set([
+  'apps/wpp-bot/src/adapters/db/advisor-repository.ts',
+  'apps/wpp-bot/src/adapters/db/conversation-repository.ts',
+  'apps/wpp-bot/src/adapters/db/lead-repository.ts',
+  'apps/wpp-bot/src/adapters/db/sqlite-connection.ts',
+  'apps/wpp-bot/src/application/ports/logger.ts',
+  'apps/wpp-bot/src/application/ports/platform.ts',
+  'apps/wpp-bot/src/application/services/advisor-router.ts',
+  'apps/wpp-bot/src/application/services/conversation-limit-policy.ts',
+  'apps/wpp-bot/src/application/services/flow-loader.ts',
+  'apps/wpp-bot/src/application/services/origin-detector.ts',
+  'apps/wpp-bot/src/application/services/retry-policy.ts',
+  'apps/wpp-bot/src/application/services/ttl-tracker.ts',
+  'apps/wpp-bot/src/orchestrator/flow-runner.ts',
+]);
+
 const ALEXANDRIA_DOC_BUILDERS =
   /^scripts\/alexandria\/(?:build-doc(?:-guia|-propuesta|-tecnico)?|docx-kit|md-blocks|section-(?:costs|khorall|propuesta-publicacion))\.ts$/;
 
@@ -39,7 +57,7 @@ const STACK_ONLY = new Set([
   'src/tokens/token-safety.ts',
   'src/tokens/native-compaction.ts',
   'tests/unit/tokens/native-compaction.test.ts',
-  'tests/unit/zcode-sync.test.ts',
+  'tests/unit/skill-sync.test.ts',
   // These launch agent MCPs only; app OpenCode consumers read model/provider fields.
   'src/tools/mcp-native-launch.ts',
   'tests/unit/mcp-native-launch.test.ts',
@@ -287,6 +305,15 @@ export function classifyAppScope(paths: readonly string[] | null, readFiles?: Fi
       (Object.hasOwn(LAUNCHER_APPS, path) ? LAUNCHER_APPS[path] : undefined);
     if (app) {
       apps.add(app);
+      if (CONNECT_FLOW_INPUTS.has(path)) apps.add('vanguard-connect');
+      // academy-crm/src/academy-products.ts imports this file directly.
+      if (path === 'apps/academy-landing/catalog.json') apps.add('academy-crm');
+      // CRM imports pricing directly. Landing recommendations and Portal read it at runtime.
+      if (path === 'apps/academy-web/data/store/pricing.json') {
+        apps.add('academy-crm');
+        apps.add('academy-landing');
+        apps.add('academy-portal');
+      }
       continue;
     }
     if (

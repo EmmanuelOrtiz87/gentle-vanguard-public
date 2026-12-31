@@ -3,28 +3,9 @@
 import { existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { isQuarantinedApp } from '../core/local-quarantine.js';
 import { runSync } from '../core/run-command.js';
-
-interface VulnCounts {
-  critical: number;
-  high: number;
-  moderate: number;
-  low: number;
-}
-
-interface AuditResult {
-  metadata: {
-    vulnerabilities: VulnCounts;
-  };
-  advisories?: Record<
-    string,
-    {
-      module_name: string;
-      severity: string;
-      github_advisory_id: string;
-    }
-  >;
-}
+import { auditDependencies } from '../security/dependency-security-checker.js';
 
 const VALID_LEVELS = ['critical', 'high', 'moderate', 'low'] as const;
 type AuditLevel = (typeof VALID_LEVELS)[number];
@@ -36,20 +17,18 @@ const BLOCK_LEVELS: Record<AuditLevel, AuditLevel[]> = {
   low: ['critical', 'high', 'moderate', 'low'],
 };
 
-function parseArgs(): { auditLevel: AuditLevel; verbose: boolean } {
-  const args = process.argv.slice(2);
+function parseArgs(args: string[]): { auditLevel: AuditLevel; verbose: boolean } | null {
   let auditLevel: AuditLevel = 'moderate';
   let verbose = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--audit-level' && args[i + 1]) {
-      const level = args[i + 1].toLowerCase() as AuditLevel;
-      if (VALID_LEVELS.includes(level)) {
-        auditLevel = level;
-      }
+    if (args[i] === '--audit-level' || args[i] === '--AuditLevel') {
+      const level = args[i + 1]?.toLowerCase() as AuditLevel;
+      if (!VALID_LEVELS.includes(level)) return null;
+      auditLevel = level;
       i++;
     } else if (args[i] === '--verbose' || args[i] === '-v') {
       verbose = true;
-    }
+    } else return null;
   }
   return { auditLevel, verbose };
 }
@@ -59,101 +38,55 @@ export function discoverAuditRoots(root: string): string[] {
   if (!existsSync(appsRoot)) return [root];
 
   const appRoots = readdirSync(appsRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !isQuarantinedApp('apps/' + entry.name))
     .map((entry) => join(appsRoot, entry.name))
     .filter(
       (appRoot) =>
         existsSync(join(appRoot, 'package.json')) &&
         (existsSync(join(appRoot, 'pnpm-lock.yaml')) ||
-          existsSync(join(appRoot, 'package-lock.json'))),
+          existsSync(join(appRoot, 'package-lock.json')) ||
+          existsSync(join(appRoot, 'npm-shrinkwrap.json'))),
     )
     .sort();
 
   return [root, ...appRoots];
 }
 
-function sumVulnerabilities(results: AuditResult[]): VulnCounts {
-  return results.reduce(
-    (total, result) => ({
-      critical: total.critical + result.metadata.vulnerabilities.critical,
-      high: total.high + result.metadata.vulnerabilities.high,
-      moderate: total.moderate + result.metadata.vulnerabilities.moderate,
-      low: total.low + result.metadata.vulnerabilities.low,
-    }),
-    { critical: 0, high: 0, moderate: 0, low: 0 },
-  );
-}
-
-function main(): number {
-  const { auditLevel, verbose } = parseArgs();
-  const cwd = process.cwd();
-
-  const auditRoots = discoverAuditRoots(cwd);
-  if (!existsSync(join(cwd, 'package.json'))) {
-    console.log(`[npm-audit] No package.json found, skipping audit`);
-    return 0;
+export function npmAuditPrePush(
+  args = process.argv.slice(2),
+  cwd = process.cwd(),
+  run = runSync,
+): number {
+  const parsed = parseArgs(args);
+  if (!parsed || !existsSync(join(cwd, 'package.json'))) {
+    console.error('[npm-audit] Invalid arguments or missing root package.json');
+    return 2;
   }
-
-  const audits: AuditResult[] = [];
-  for (const auditRoot of auditRoots) {
-    const isPnpm = existsSync(join(auditRoot, 'pnpm-lock.yaml'));
-    const pm = isPnpm ? 'pnpm' : 'npm';
-    const relativeRoot = auditRoot === cwd ? '.' : auditRoot.slice(cwd.length + 1);
-    console.log(`\n[npm-audit] Running ${pm} production vulnerability scan (${relativeRoot})...`);
-    const args = isPnpm ? ['audit', '--prod', '--json'] : ['audit', '--omit=dev', '--json'];
-    const auditResult = runSync(pm, args, { cwd: auditRoot });
-    let audit: AuditResult | null = null;
-    try {
-      audit = JSON.parse(auditResult.stdout || '{}') as AuditResult;
-    } catch {
-      // JSON parse failure
-    }
-    if (!audit || !audit.metadata?.vulnerabilities) {
-      console.log(
-        `[npm-audit] Invalid audit JSON for ${relativeRoot}; retrying with text output...`,
-      );
-      const textResult = runSync(pm, ['audit'], { cwd: auditRoot });
-      console.log(textResult.stdout || textResult.stderr);
-      if (textResult.status !== 0 && /vulnerabilities/i.test(textResult.stdout)) {
-        console.log(`[BLOCKED] ${pm} audit found vulnerabilities in ${relativeRoot}`);
-        return 1;
+  const { auditLevel, verbose } = parsed;
+  let blocked = false;
+  try {
+    for (const root of discoverAuditRoots(cwd)) {
+      const relative = root === cwd ? '.' : root.slice(cwd.length + 1);
+      const audit = auditDependencies(root, run);
+      if (!audit) {
+        console.error(`[npm-audit] No valid audit evidence for ${relative}`);
+        return 2;
       }
-      continue;
+      if (verbose) console.log('[npm-audit]', relative, audit);
+      if (BLOCK_LEVELS[auditLevel].some((level) => audit[level] > 0)) {
+        console.error(`[BLOCKED] ${audit.source} audit: ${auditLevel}+ findings in ${relative}`);
+        blocked = true;
+      }
     }
-    audits.push(audit);
+  } catch {
+    console.error('[npm-audit] Unable to enumerate audit roots');
+    return 2;
   }
-
-  const vulnerabilities = sumVulnerabilities(audits);
-
-  if (verbose) {
-    console.log(`[npm-audit] Vulnerability summary:`);
-    console.log(`  Critical:  ${vulnerabilities.critical}`);
-    console.log(`  High:      ${vulnerabilities.high}`);
-    console.log(`  Moderate:  ${vulnerabilities.moderate}`);
-    console.log(`  Low:       ${vulnerabilities.low}`);
-  }
-
-  const hasBlockingVuln = BLOCK_LEVELS[auditLevel].some((level) => vulnerabilities[level] > 0);
-
-  if (hasBlockingVuln) {
-    console.log(`\n[BLOCKED] npm audit found vulnerabilities at ${auditLevel} level or above`);
-    console.log(`\nTo fix:`);
-    console.log(`  1. Run: npm audit fix`);
-    console.log(`  2. Review changes to package-lock.json`);
-    console.log(`  3. Test changes: npm test`);
-    console.log(
-      `  4. Commit: git add package-lock.json && git commit -m 'fix(security): resolve npm vulnerabilities'`,
-    );
-    console.log(`  5. Push again`);
-    return 1;
-  }
-
-  console.log(`[OK] npm audit passed (audit-level: ${auditLevel})`);
+  if (blocked) return 1;
+  console.log(`[OK] Dependency audit passed (production + development, ${auditLevel}+)`);
   return 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exit(main());
+  process.exitCode = npmAuditPrePush();
 }
-
-export { main as npmAuditPrePush };

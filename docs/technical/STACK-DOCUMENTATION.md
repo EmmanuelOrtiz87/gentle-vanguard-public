@@ -1,8 +1,10 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # GentleVanguard · Documentación técnica
 
 Este manual amplía el [README principal](../../README.md) y acompaña al mapa de arquitectura
-([`ARCHITECTURE.md`](../../ARCHITECTURE.md)) y al inventario generado
-([`docs/generated/STACK-FACTS.md`](../generated/STACK-FACTS.md)). Versión vigente: `4.10.0`.
+(`ARCHITECTURE.md` (referencia interna)) y al inventario generado
+(`docs/generated/STACK-FACTS.md` (referencia interna)). Versión vigente: `4.10.0`.
 
 ## 1. Modelo mental
 
@@ -34,7 +36,7 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  L1[Herramientas IA: OpenCode, Codex, Antigravity, Copilot, ZCode, MiniMax, Kimi, Qoder] --> L2[Orquestación, ODD y SDD opt-in]
+  L1[Herramientas IA: OpenCode, Codex, GitHub Copilot, Antigravity y MiniMax] --> L2[Orquestación, ODD y SDD opt-in]
   L2 --> L3[22 Agentes y 263 Skills canónicas]
   L3 --> L4[Engram, Nexus SQLite, CodeGraph y Graphify]
   L4 --> L5[Watchtower, Dashboard, Command Center y 27 Apps registradas]
@@ -69,9 +71,7 @@ estructurales o multi-sesión:
 - **Agentes (22):** definidos en `.opencode/agents/` y referenciados en `opencode.json`. OpenCode
   opera en scope de sesión (`npm run opencode:session`, `NORM-OPENCODE-001`) para impedir que una
   sesión interactiva sobrescriba el canon.
-- **Skills (263 canónicas, 265 indexadas, 29 críticas):** viven en `skills/` con frontmatter y
-  triggers verificados por `npm run gates:skills`. Las 29 críticas se sincronizan a las superficies
-  externas con `src/integrations/zcode-sync.ts`.
+- **Skills:** la cantidad depende de la versión y del cliente. Las fichas internas quedan fuera de esta distribución.
 - **MCP (16 servidores en `config/mcp-registry.json`):** política de carga en
   `config/mcp-lifecycle-policy.json`. Solo tres quedan precargados (`engram`, `skill-server` y
   `codegraph`); el resto se invoca bajo demanda por `npm run mcp:call` sin inflar el contexto. La
@@ -121,8 +121,8 @@ Center y 6 de clientes bajo GV Sandbox), complementadas por `apps/command-center
 | Productos con repo independiente | GV Music, GV Agenda, GV Deck, GV Voice Studio, GV Connect | Fuente en `apps/`; exportación controlada a 5 repos hermanos privados |
 | Sandbox de clientes | Phone Auth Sandbox, Genesis 3D Catalog, Agenda Kairós, Malabis Indumentaria, WhatsApp Viandas Bot, WhatsApp Lead-Capture Bot | Aisladas en `GV Sandbox` (`:4000`) |
 
-El listado completo de puertos y comandos está en [`docs/OPERATIONS.md`](../OPERATIONS.md) y las
-referencias generadas por app en [`docs/operations/REFERENCIAS-DE-APPS.md`](../operations/REFERENCIAS-DE-APPS.md).
+El listado completo de puertos y comandos está en `docs/OPERATIONS.md` (referencia interna) y las
+referencias generadas por app en `docs/operations/REFERENCIAS-DE-APPS.md` (referencia interna).
 
 ## 7. Seguridad y resiliencia autónoma
 

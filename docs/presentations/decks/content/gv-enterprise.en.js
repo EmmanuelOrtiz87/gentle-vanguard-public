@@ -244,7 +244,7 @@ export default {
         {
           icon: 'shield',
           heading: '80 quality gates',
-          body: '26 on pre-commit, 2 on commit-msg, 2 on post-commit, 36 registered on pre-push, 8 in CI, 1 governance, 1 deploy and 4 runtime. 75 of 80 enforced strictly; the Dependabot alerts gate runs on every push.',
+          body: 'The catalog lists 26 on pre-commit, 2 on commit-msg, 2 on post-commit, 39 on pre-push, 6 for CI, 1 for governance, 1 for deployment and 3 for runtime. Of the 80 catalog entries, 75 have a verified static execution path. Some only issue warnings.',
         },
         {
           icon: 'search',

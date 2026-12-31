@@ -14,16 +14,10 @@ export interface DetectedTool {
   source: string;
   configFile: string;
   promptFile: string;
-  isClaude: boolean;
   isOpenCode: boolean;
-  isCline: boolean;
-  isCursor: boolean;
-  isWindsurf: boolean;
-  isContinueDev: boolean;
   isCopilot: boolean;
   isAntigravity: boolean;
   isCodex: boolean;
-  isZCode: boolean;
   isMiniMax: boolean;
   confidence: number;
   os: {
@@ -63,64 +57,29 @@ function pathExists(filePath: string): boolean {
   }
 }
 
-function getHomeDir(): string {
-  return process.env.USERPROFILE || process.env.HOME || '';
-}
-
-const KNOWN_TOOL_NAMES = [
-  'opencode',
-  'claude-code',
-  'cline',
-  'cursor',
-  'windsurf',
-  'codex',
-  'zcode',
-  'minimax',
-  'continue-dev',
-  'copilot',
-  'antigravity',
-  'claude-generic',
-] as const;
+const KNOWN_TOOL_NAMES = ['opencode', 'codex', 'minimax', 'copilot', 'antigravity'] as const;
 
 const DEFAULT_CONFIG_FILES: Record<string, string> = {
   opencode: 'opencode.json',
-  'claude-code': '.claude/settings.json',
-  cline: '.clinerules',
-  cursor: '.cursorrules',
-  windsurf: '.windsurf/config.json',
+  copilot: '.vscode/settings.json',
   codex: '.codex/config.toml',
-  zcode: '.zcode/config.json',
   minimax: '~/.minimax/config.yaml',
-  'continue-dev': '.continue/config.json',
   antigravity: '.antigravity/config.json',
 };
 
 const DEFAULT_PROMPT_FILES: Record<string, string> = {
-  opencode: 'CLAUDE.md',
-  'claude-code': 'CLAUDE.md',
-  cline: '.clinerules',
-  cursor: '.cursorrules',
-  windsurf: 'CLAUDE.md',
+  opencode: 'AGENTS.md',
   codex: 'AGENTS.md',
-  zcode: 'AGENTS.md',
   minimax: 'AGENTS.md',
-  'continue-dev': 'CLAUDE.md',
-  copilot: 'CLAUDE.md',
-  antigravity: 'CLAUDE.md',
-  'claude-generic': 'CLAUDE.md',
+  copilot: 'AGENTS.md',
+  antigravity: 'AGENTS.md',
 };
 
 function setToolFlags(tool: DetectedTool, name: string): void {
-  tool.isClaude = name === 'claude-code' || name === 'claude-generic';
   tool.isOpenCode = name === 'opencode';
-  tool.isCline = name === 'cline';
-  tool.isCursor = name === 'cursor';
-  tool.isWindsurf = name === 'windsurf';
-  tool.isContinueDev = name === 'continue-dev';
   tool.isCopilot = name === 'copilot';
   tool.isAntigravity = name === 'antigravity';
   tool.isCodex = name === 'codex';
-  tool.isZCode = name === 'zcode';
   tool.isMiniMax = name === 'minimax';
 }
 
@@ -132,16 +91,10 @@ export function getDetectedTool(): DetectedTool {
     source: 'unknown',
     configFile: '',
     promptFile: '',
-    isClaude: false,
     isOpenCode: false,
-    isCline: false,
-    isCursor: false,
-    isWindsurf: false,
-    isContinueDev: false,
     isCopilot: false,
     isAntigravity: false,
     isCodex: false,
-    isZCode: false,
     isMiniMax: false,
     confidence: 0,
     os: { ...OS_INFO },
@@ -174,16 +127,6 @@ export function getDetectedTool(): DetectedTool {
     return tool;
   }
 
-  if (process.env.ZCODE_SESSION_ID || process.env.ZCODE_HOME) {
-    tool.name = 'zcode';
-    tool.source = process.env.ZCODE_SESSION_ID ? 'env:ZCODE_SESSION_ID' : 'env:ZCODE_HOME';
-    tool.isZCode = true;
-    tool.confidence = 100;
-    tool.configFile = '.zcode/config.json';
-    tool.promptFile = 'AGENTS.md';
-    return tool;
-  }
-
   if (process.env.MINIMAX_SESSION_ID || process.env.MINIMAX_HOME) {
     tool.name = 'minimax';
     tool.source = process.env.MINIMAX_SESSION_ID ? 'env:MINIMAX_SESSION_ID' : 'env:MINIMAX_HOME';
@@ -201,40 +144,7 @@ export function getDetectedTool(): DetectedTool {
     tool.isOpenCode = true;
     tool.confidence = 100;
     tool.configFile = 'opencode.json';
-    tool.promptFile = 'CLAUDE.md';
-    return tool;
-  }
-
-  // Claude Code runtime signals (CLI exports CLAUDECODE=1; entrypoint reports origin)
-  if (process.env.CLAUDECODE || process.env.CLAUDE_CODE_ENTRYPOINT) {
-    tool.name = 'claude-code';
-    tool.source = process.env.CLAUDECODE ? 'env:CLAUDECODE' : 'env:CLAUDE_CODE_ENTRYPOINT';
-    tool.isClaude = true;
-    tool.confidence = 100;
-    tool.configFile = '.claude/settings.json';
-    tool.promptFile = 'CLAUDE.md';
-    return tool;
-  }
-
-  // Cursor agent runtime signal
-  if (process.env.CURSOR_AGENT) {
-    tool.name = 'cursor';
-    tool.source = 'env:CURSOR_AGENT';
-    tool.isCursor = true;
-    tool.confidence = 100;
-    tool.configFile = '.cursorrules';
-    tool.promptFile = '.cursorrules';
-    return tool;
-  }
-
-  // Claude Code VS Code extension
-  if (process.env.CLAUDE_VSCODE_VERSION) {
-    tool.name = 'claude-code';
-    tool.source = 'env:CLAUDE_VSCODE_VERSION';
-    tool.isClaude = true;
-    tool.confidence = 90;
-    tool.configFile = '.claude/settings.json';
-    tool.promptFile = 'CLAUDE.md';
+    tool.promptFile = 'AGENTS.md';
     return tool;
   }
 
@@ -246,7 +156,7 @@ export function getDetectedTool(): DetectedTool {
     tool.isOpenCode = true;
     tool.confidence = 85;
     tool.configFile = 'opencode.json';
-    tool.promptFile = 'CLAUDE.md';
+    tool.promptFile = 'AGENTS.md';
     return tool;
   }
 
@@ -257,40 +167,7 @@ export function getDetectedTool(): DetectedTool {
     tool.isOpenCode = true;
     tool.confidence = 75;
     tool.configFile = 'opencode.json';
-    tool.promptFile = 'CLAUDE.md';
-    return tool;
-  }
-
-  // 4. Check for .clinerules file (Cline)
-  if (pathExists('.clinerules')) {
-    tool.name = 'cline';
-    tool.source = 'file:.clinerules';
-    tool.isCline = true;
-    tool.confidence = 85;
-    tool.configFile = '.clinerules';
-    tool.promptFile = '.clinerules';
-    return tool;
-  }
-
-  // 5. Check for .cursorrules file (Cursor)
-  if (pathExists('.cursorrules')) {
-    tool.name = 'cursor';
-    tool.source = 'file:.cursorrules';
-    tool.isCursor = true;
-    tool.confidence = 85;
-    tool.configFile = '.cursorrules';
-    tool.promptFile = '.cursorrules';
-    return tool;
-  }
-
-  // 6. Check for .windsurf directory
-  if (pathExists('.windsurf')) {
-    tool.name = 'windsurf';
-    tool.source = 'dir:.windsurf';
-    tool.isWindsurf = true;
-    tool.confidence = 80;
-    tool.configFile = '.windsurf/config.json';
-    tool.promptFile = 'CLAUDE.md';
+    tool.promptFile = 'AGENTS.md';
     return tool;
   }
 
@@ -301,38 +178,8 @@ export function getDetectedTool(): DetectedTool {
     tool.isAntigravity = true;
     tool.confidence = 80;
     tool.configFile = '.antigravity/config.json';
-    tool.promptFile = 'CLAUDE.md';
+    tool.promptFile = 'AGENTS.md';
     return tool;
-  }
-
-  // 7. Check for Continue config
-  const continueConfig = path.join(getHomeDir(), '.continue', 'config.json');
-  if (fs.existsSync(continueConfig)) {
-    tool.name = 'continue-dev';
-    tool.source = `file:${continueConfig}`;
-    tool.isContinueDev = true;
-    tool.confidence = 70;
-    tool.configFile = '.continue/config.json';
-    tool.promptFile = 'CLAUDE.md';
-    return tool;
-  }
-
-  // 8. Fallback: detect by prompt instruction file
-  const candidates = [
-    { file: 'CLAUDE.md', name: 'claude-generic', promptFile: 'CLAUDE.md' },
-    { file: '.clinerules', name: 'cline', promptFile: '.clinerules' },
-    { file: '.cursorrules', name: 'cursor', promptFile: '.cursorrules' },
-  ];
-  for (const c of candidates) {
-    if (pathExists(c.file)) {
-      tool.name = c.name;
-      tool.source = `file:${c.file}`;
-      tool.confidence = 50;
-      tool.promptFile = c.promptFile;
-      if (c.name === 'cline') tool.isCline = true;
-      if (c.name === 'cursor') tool.isCursor = true;
-      return tool;
-    }
   }
 
   // 9. Final fallback: OpenCode default
@@ -341,7 +188,7 @@ export function getDetectedTool(): DetectedTool {
   tool.isOpenCode = true;
   tool.confidence = 40;
   tool.configFile = 'opencode.json';
-  tool.promptFile = 'CLAUDE.md';
+  tool.promptFile = 'AGENTS.md';
   return tool;
 }
 

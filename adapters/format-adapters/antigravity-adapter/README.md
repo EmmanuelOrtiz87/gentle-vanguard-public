@@ -9,7 +9,7 @@ Converts Gentle-Vanguard skills and workflows to Antigravity Mission Control for
 Antigravity uses:
 
 - **Mission Control**: Multi-agent orchestration dashboard
-- **AGENTS.md**: Agent configuration (cross-tool compatible with Cursor, Claude Code)
+- **AGENTS.md**: Agent configuration (cross-tool compatible with Codex, OpenCode)
 - **AgentKit 2.0**: Framework for building specialized agents
 - **mission.yaml**: Task definition for multi-agent workflows
 
@@ -53,8 +53,8 @@ node adapter.js generate-agents-md skills/ AGENTS.md
 Creates cross-tool compatible `AGENTS.md` that works with:
 
 - ✅ Antigravity Mission Control
-- ✅ Cursor
-- ✅ Claude Code / OpenCode
+- Codex
+- OpenCode
 
 ### 3. Generate mission.yaml
 

@@ -1,11 +1,13 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # 🏗️ Architecture Documentation
 
 Public web release:
-[mandatory artifact QA, publication and operational limits](public-web-release-gate.md).
+mandatory artifact QA, publication and operational limits (referencia interna).
 
-Current public-presence/design work: [status and evidence](../status/PRESENCIA-PUBLICA-Y-DISENO.md),
-[app adoption plan](visual-homologation-plan.md), [canonical brand](../brand/BRAND-KIT.md) and
-[interaction standard](../design/07-motion-ux-standard.md). Corporate web and campaign rendering
+Current public-presence/design work: status and evidence (referencia interna),
+app adoption plan (referencia interna), [canonical brand](../brand/BRAND-KIT.md) and
+interaction standard (referencia interna). Corporate web and campaign rendering
 reuse the stack; public exports do not include internal apps or operational data.
 
 <p align="center">
@@ -18,8 +20,8 @@ reuse the stack; public exports do not include internal apps or operational data
 
 | Document                                   | Description                                                       |
 | ------------------------------------------ | ----------------------------------------------------------------- |
-| **[layer-topology.md](layer-topology.md)** | 5-layer topology: Agents, Commands, MCP, Skills, Memory           |
-| **[role-workflows.md](role-workflows.md)** | Role-based workflows: PM, Architect, Developer, QA, DevOps, UX/UI |
+| **layer-topology.md (referencia interna)** | 5-layer topology: Agents, Commands, MCP, Skills, Memory           |
+| **role-workflows.md (referencia interna)** | Role-based workflows: PM, Architect, Developer, QA, DevOps, UX/UI |
 
 ---
 
@@ -27,7 +29,7 @@ reuse the stack; public exports do not include internal apps or operational data
 
 | Document                                                   | Description                                              |
 | ---------------------------------------------------------- | -------------------------------------------------------- |
-| **[architecture-standards.md](architecture-standards.md)** | Default decision shape, common areas, repository targets |
+| **architecture-standards.md (referencia interna)** | Default decision shape, common areas, repository targets |
 
 ---
 
@@ -67,7 +69,7 @@ docs/architecture/
 └─────────────────────────────────────────────────────┘
 ```
 
-> 💡 **Agnostic**: Functions with OpenCode, Cursor, Codex, Windsurf, VS Code, Cline. You choose!
+> Supported clients are OpenCode, Codex, GitHub Copilot, Antigravity and MiniMax (provisional).
 
 ---
 
@@ -119,7 +121,7 @@ docs/architecture/
 | Document            | Purpose                                 | Link                                                                           |
 | ------------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
 | **System Overview** | Full architecture rationale             | [../reference/ARCHITECTURE.md](../reference/ARCHITECTURE.md)                   |
-| **SDD Governance**  | Specification-driven development policy | [../reference/SDD-GOVERNANCE-POLICY.md](../reference/SDD-GOVERNANCE-POLICY.md) |
+| **SDD Governance**  | Specification-driven development policy | ../reference/SDD-GOVERNANCE-POLICY.md (referencia interna) |
 | **Plugin System**   | Plugin development guide                | [../reference/PLUGIN-ARCHITECTURE.md](../reference/PLUGIN-ARCHITECTURE.md)     |
 | **Token Tracking**  | AI token monitoring guide               | [../reference/REAL-TOKEN-TRACKING.md](../reference/REAL-TOKEN-TRACKING.md)     |
 
@@ -129,24 +131,24 @@ docs/architecture/
 
 | Documento                                                                            | Qué resuelve                                               |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| [MCP-REGISTRY.md](MCP-REGISTRY.md)                                                   | Censo, política y ciclo de vida de los servidores MCP      |
-| [MODEL-IDS-CANONICOS.md](MODEL-IDS-CANONICOS.md)                                     | Ids de modelo canónicos que consumen los hosts             |
-| [MULTI-TOOL-SHARED-VS-ENCAPSULATED.md](MULTI-TOOL-SHARED-VS-ENCAPSULATED.md)         | Qué se comparte entre herramientas y qué queda encapsulado |
-| [STACK-GOVERNANCE-MATRIX.md](STACK-GOVERNANCE-MATRIX.md)                             | Dónde vive cada regla y cómo se enforcea                   |
-| [STACK-HYGIENE-POLICY.md](STACK-HYGIENE-POLICY.md)                                   | Higiene de artefactos, regenerables y limpieza             |
-| [ai-reliability-and-performance.md](ai-reliability-and-performance.md)               | Baseline de confiabilidad y performance de IA              |
-| [asset-format-policy.md](asset-format-policy.md)                                     | Formatos de assets aceptados por el stack                  |
-| [codex-engram-runtime-binding.md](codex-engram-runtime-binding.md)                   | Binding de Codex con Engram                                |
-| [public-web-presence.md](public-web-presence.md)                                     | Sitio público unificado y su alcance                       |
-| [public-web-release-gate.md](public-web-release-gate.md)                             | Gate de publicación del sitio público                      |
-| [replicated-apps-policy.md](replicated-apps-policy.md)                               | Política de apps replicadas                                |
-| [skills-governance-and-conflict-policy.md](skills-governance-and-conflict-policy.md) | Gobierno de skills y resolución de conflictos              |
-| [stack-latency-operating-model.md](stack-latency-operating-model.md)                 | Modelo operativo de latencia                               |
-| [universal-quality-gate.md](universal-quality-gate.md)                               | Gate universal de calidad y sus controles                  |
-| [stack-assessment-2026-10.md](stack-assessment-2026-10.md)                           | Evaluación integral de octubre 2026 (evidencia vigente)    |
-| [visual-homologation-plan.md](visual-homologation-plan.md)                           | Plan de homologación visual de apps                        |
-| [adr-0022-orchestrator-loop-guard.md](adr-0022-orchestrator-loop-guard.md)           | ADR: anti-loop nativo del orquestador                      |
-| [adr-0023-guardrails-defense-in-depth.md](adr-0023-guardrails-defense-in-depth.md)   | ADR: guardrails defense-in-depth                           |
+| MCP-REGISTRY.md (referencia interna)                                                   | Censo, política y ciclo de vida de los servidores MCP      |
+| MODEL-IDS-CANONICOS.md (referencia interna)                                     | Ids de modelo canónicos que consumen los hosts             |
+| MULTI-TOOL-SHARED-VS-ENCAPSULATED.md (referencia interna)         | Qué se comparte entre herramientas y qué queda encapsulado |
+| STACK-GOVERNANCE-MATRIX.md (referencia interna)                             | Dónde vive cada regla y cómo se enforcea                   |
+| STACK-HYGIENE-POLICY.md (referencia interna)                                   | Higiene de artefactos, regenerables y limpieza             |
+| ai-reliability-and-performance.md (referencia interna)               | Baseline de confiabilidad y performance de IA              |
+| asset-format-policy.md (referencia interna)                                     | Formatos de assets aceptados por el stack                  |
+| codex-engram-runtime-binding.md (referencia interna)                   | Binding de Codex con Engram                                |
+| public-web-presence.md (referencia interna)                                     | Sitio público unificado y su alcance                       |
+| public-web-release-gate.md (referencia interna)                             | Gate de publicación del sitio público                      |
+| replicated-apps-policy.md (referencia interna)                               | Política de apps replicadas                                |
+| skills-governance-and-conflict-policy.md (referencia interna) | Gobierno de skills y resolución de conflictos              |
+| stack-latency-operating-model.md (referencia interna)                 | Modelo operativo de latencia                               |
+| universal-quality-gate.md (referencia interna)                               | Gate universal de calidad y sus controles                  |
+| stack-assessment-2026-10.md (referencia interna)                           | Evaluación integral de octubre 2026 (evidencia vigente)    |
+| visual-homologation-plan.md (referencia interna)                           | Plan de homologación visual de apps                        |
+| adr-0022-orchestrator-loop-guard.md (referencia interna)           | ADR: anti-loop nativo del orquestador                      |
+| adr-0023-guardrails-defense-in-depth.md (referencia interna)   | ADR: guardrails defense-in-depth                           |
 
 <p align="center">
   <b>🏗️ Understand the architecture. Master the stack.</b><br>

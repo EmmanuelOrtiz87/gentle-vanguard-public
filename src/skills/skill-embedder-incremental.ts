@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, statSync } from 'fs';
 import { join, resolve } from 'path';
 import { runNpxTsxSync } from '../core/run-command.js';
+import { readJsonOrThrow } from '../core/json-io.js';
 import { createHash } from 'crypto';
 import { pathToFileURL } from 'url';
 import { buildSkillCatalog } from './skill-embedder.js';
@@ -76,15 +77,30 @@ function writeMetadata(
     lastFullRebuild: fullRebuild ? now : previousFullRebuild || now,
     totalSkills: Object.keys(currentSkills).length,
     vocabularySize: prevEmbeddings
-      ? ((prevEmbeddings.metadata as Record<string, number> | undefined)?.vocabularySize || 0)
+      ? (prevEmbeddings.metadata as Record<string, number> | undefined)?.vocabularySize || 0
       : 0,
     contentHashes: buildContentHashes(currentSkills),
     incrementalUpdates: [
       ...((prevMeta?.incrementalUpdates as Array<unknown> | undefined) || []),
-      { timestamp: now, added: changes.added, removed: changes.removed, modified: changes.modified },
+      {
+        timestamp: now,
+        added: changes.added,
+        removed: changes.removed,
+        modified: changes.modified,
+      },
     ],
   };
   writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
+}
+
+function matchesCatalog(index: Record<string, unknown> | null, catalog: Record<string, string>) {
+  const names = new Set(Object.keys(catalog));
+  return (
+    typeof index?.generated === 'string' &&
+    Array.isArray(index.skills) &&
+    index.skills.length === names.size &&
+    index.skills.every((entry) => typeof entry?.name === 'string' && names.delete(entry.name))
+  );
 }
 
 function main(): void {
@@ -107,7 +123,7 @@ function main(): void {
   let prevMeta: Record<string, unknown> | null = null;
   if (existsSync(metaPath)) {
     try {
-      prevMeta = JSON.parse(readFileSync(metaPath, 'utf-8'));
+      prevMeta = readJsonOrThrow<Record<string, unknown>>(metaPath);
     } catch {
       log('Could not parse existing metadata, doing full rebuild', 'WARN');
     }
@@ -117,7 +133,7 @@ function main(): void {
   let prevEmbeddings: Record<string, unknown> | null = null;
   if (existsSync(outputPath)) {
     try {
-      prevEmbeddings = JSON.parse(readFileSync(outputPath, 'utf-8'));
+      prevEmbeddings = readJsonOrThrow<Record<string, unknown>>(outputPath);
     } catch {
       log('Could not parse existing embeddings, doing full rebuild', 'WARN');
     }
@@ -188,57 +204,40 @@ function main(): void {
     `DIFF: Added: ${added.length} | Removed: ${removed.length} | Modified: ${modified.length} | Unchanged: ${unchanged.length}`,
   );
 
-  if (totalChanged === 0) {
+  const full =
+    force || !prevMeta || changePercent > 50 || !matchesCatalog(prevEmbeddings, prevSkills);
+  if (!full && totalChanged === 0) {
+    if (dryRun) return;
     writeMetadata(currentSkills, prevMeta, prevEmbeddings, { added, removed, modified }, false);
     log('No changes detected, embeddings are up to date', 'OK');
     return;
   }
 
-  if (changePercent > 50 || force) {
+  if (full || modified.length > 0 || added.length > 0) {
     if (dryRun) {
       log(`[DRY-RUN] Would run full rebuild via skill-embedder.ts`);
       return;
     }
-    log(
-      `${force ? 'Force flag set' : `${Math.round(changePercent)}% skills changed (>50%)`}, doing full rebuild`,
-    );
-    try {
-      const result = runNpxTsxSync(FULL_REBUILD_SCRIPT, [], { cwd: projectRoot, timeout: 60000 });
-      if (result.status !== 0) {
-        log(`Full rebuild exited with status ${result.status}`, 'ERROR');
-        return;
-      }
-      const rebuiltEmbeddings = existsSync(outputPath)
-        ? (JSON.parse(readFileSync(outputPath, 'utf-8')) as Record<string, unknown>)
-        : null;
-      if (!rebuiltEmbeddings) {
-        log('Full rebuild completed without writing the embeddings index', 'ERROR');
-        return;
-      }
-      writeMetadata(currentSkills, prevMeta, rebuiltEmbeddings, { added, removed, modified }, true);
-    } catch (e: unknown) {
-      log(`Full rebuild failed: ${e instanceof Error ? e.message : String(e)}`, 'ERROR');
+    log(full ? 'Performing full rebuild' : 'Rebuilding changed catalog');
+    const result = runNpxTsxSync(FULL_REBUILD_SCRIPT, [], { cwd: projectRoot, timeout: 60000 });
+    if (result.status !== 0) throw Error(`Skill rebuild failed (status ${result.status})`);
+    const rebuilt = readJsonOrThrow<Record<string, unknown>>(outputPath);
+    if (
+      !matchesCatalog(rebuilt, currentSkills) ||
+      rebuilt.generated === prevEmbeddings?.generated
+    ) {
+      throw Error('Rebuilt embeddings do not match the skill catalog');
     }
-    return;
-  }
-
-  log('Performing incremental update...');
-
-  if (dryRun) {
-    log(`[DRY-RUN] Would add: ${added.join(', ')}`);
-    log(`[DRY-RUN] Would remove: ${removed.join(', ')}`);
-    log(`[DRY-RUN] Would modify: ${modified.join(', ')}`);
-    return;
-  }
-
-  if (modified.length > 0 || added.length > 0) {
-    try {
-      const result = runNpxTsxSync(FULL_REBUILD_SCRIPT, [], { cwd: projectRoot, timeout: 60000 });
-      if (result.status !== 0) log(`Rebuild exited with status ${result.status}`, 'ERROR');
-    } catch (e: unknown) {
-      log(`Rebuild failed: ${e instanceof Error ? e.message : String(e)}`, 'ERROR');
+    prevEmbeddings = rebuilt;
+    if (full) {
+      writeMetadata(currentSkills, prevMeta, rebuilt, { added, removed, modified }, true);
+      return;
     }
   } else {
+    if (dryRun) {
+      log(`[DRY-RUN] Would remove: ${removed.join(', ')}`);
+      return;
+    }
     // Only removals
     if (prevEmbeddings && (prevEmbeddings as Record<string, unknown>).skills) {
       const existingSkills = new Map<string, unknown>();

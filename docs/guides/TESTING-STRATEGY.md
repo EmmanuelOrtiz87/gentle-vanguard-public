@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Automated Testing and CI/CD Enforcement
 
 ## Current Status
@@ -58,6 +60,6 @@ Coverage reports are uploaded as artifacts in CI.
 <!-- REF-OBSOLETA: scripts/run-tests-simple.ps1 no tiene equivalente TS (migración PS1→TS) -->
 
 - CI workflow: `.github/workflows/test-suite.yml`
-- See [skills/testing-skill/SKILL.md](../../skills/testing-skill/SKILL.md) for strategy details
+- See skills/testing-skill/SKILL.md (referencia interna) for strategy details
 - See [docs/guides/SECURITY-AUTH-SECRETS.md](SECURITY-AUTH-SECRETS.md) for secret management during
   tests

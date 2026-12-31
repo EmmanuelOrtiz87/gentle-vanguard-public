@@ -15,8 +15,9 @@
  * Usage (CLI):
  *   npx tsx src/core/config-loader.ts --validate-all [--json]
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { existsSync, readdirSync, statSync } from 'fs';
 import { join, resolve } from 'path';
+import { readJsonOrThrow } from './json-io.js';
 
 const ROOT = resolve(process.cwd());
 const CONFIG_DIR = join(ROOT, 'config');
@@ -27,6 +28,7 @@ type Schema = {
   type?: string | string[];
   required?: string[] | string;
   properties?: Record<string, Schema>;
+  patternProperties?: Record<string, Schema>;
   items?: Schema;
   enum?: unknown[];
   pattern?: string;
@@ -111,19 +113,28 @@ export function validateAgainstSchema(value: unknown, schema: Schema, path = '$'
         }
       }
     }
-    if (schema.additionalProperties && schema.properties) {
-      const known = new Set(Object.keys(schema.properties));
-      for (const key of Object.keys(obj)) {
-        if (!known.has(key)) {
-          if (schema.additionalProperties === true) continue;
-          errors.push(
-            ...validateAgainstSchema(
-              obj[key],
-              schema.additionalProperties as Schema,
-              `${path}.${key}`,
-            ),
-          );
+    const extra = schema.additionalProperties;
+    if (schema.patternProperties || extra === false || typeof extra === 'object') {
+      const known = new Set(Object.keys(schema.properties ?? {}));
+      for (const [pattern, sub] of Object.entries(schema.patternProperties ?? {})) {
+        let matcher: RegExp;
+        try {
+          matcher = new RegExp(pattern);
+        } catch {
+          errors.push(`${path}: invalid patternProperties expression '${pattern}'`);
+          continue;
         }
+        for (const key of Object.keys(obj)) {
+          if (!matcher.test(key)) continue;
+          known.add(key);
+          errors.push(...validateAgainstSchema(obj[key], sub, `${path}.${key}`));
+        }
+      }
+      for (const key of Object.keys(obj)) {
+        if (known.has(key)) continue;
+        if (extra === false) errors.push(`${path}: unexpected property '${key}'`);
+        else if (typeof extra === 'object')
+          errors.push(...validateAgainstSchema(obj[key], extra, `${path}.${key}`));
       }
     }
   }
@@ -153,9 +164,6 @@ export function deepMerge<T extends object>(base: T, override: unknown): T {
 interface CacheEntry {
   data: unknown;
   mtimeMs: number;
-  loadedAt: number;
-  path: string;
-  localMtimeMs?: number;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -196,40 +204,30 @@ export function loadConfigFile<T extends object>(
   const warnings: string[] = [];
 
   // Local layer (3-tier governance, docs/GOVERNANCE-USERS.md): config/local/<name>.json
-  // overrides canon. Precedence: local wins. Cache key includes both mtimes.
+  // overrides canon. Only the canonical document is cached, never caller options.
   let localData: unknown;
-  let localMtime = 0;
   if (!options.noLocal && existsSync(localPath)) {
     try {
-      localMtime = statSync(localPath).mtimeMs;
-      localData = JSON.parse(readFileSync(localPath, 'utf-8'));
+      localData = readJsonOrThrow(localPath);
     } catch (e) {
       warnings.push(`local override parse error in ${localPath}: ${(e as Error).message}`);
       localData = undefined;
     }
   }
 
-  let entry = cache.get(filePath);
-  if (entry && !options.noCache) {
-    try {
-      const mtime = statSync(filePath).mtimeMs;
-      if (mtime === entry.mtimeMs && localMtime === (entry.localMtimeMs ?? 0)) {
-        stats.hits++;
-        return { data: entry.data as T, source: entry.path, warnings };
-      }
-    } catch {
-      /* file vanished — fall through to reload */
-    }
-  }
-
-  stats.misses++;
   let data: unknown;
-
   if (existsSync(filePath)) {
     try {
-      const mtime = statSync(filePath).mtimeMs;
-      data = JSON.parse(readFileSync(filePath, 'utf-8'));
-      entry = { data, mtimeMs: mtime, loadedAt: Date.now(), path: filePath };
+      const { mtimeMs } = statSync(filePath);
+      const entry = cache.get(filePath);
+      if (!options.noCache && entry?.mtimeMs === mtimeMs) {
+        stats.hits++;
+        data = structuredClone(entry.data);
+      } else {
+        data = readJsonOrThrow(filePath);
+        cache.set(filePath, { data: structuredClone(data), mtimeMs });
+        stats.misses++;
+      }
     } catch (e) {
       warnings.push(`parse error in ${filePath}: ${(e as Error).message}`);
       data = undefined;
@@ -237,13 +235,18 @@ export function loadConfigFile<T extends object>(
   } else {
     warnings.push(`config not found: ${filePath}`);
   }
+  const source = data === undefined ? '' : filePath;
+  if (data === undefined) {
+    stats.misses++;
+    cache.delete(filePath);
+  }
 
   // Schema validation (auto-detect sibling .schema.json)
   if ((options.validate ?? true) && data !== undefined) {
     const schemaPath = join(dir, `${name}.schema.json`);
     if (existsSync(schemaPath)) {
       try {
-        const schema = JSON.parse(readFileSync(schemaPath, 'utf-8')) as Schema;
+        const schema = readJsonOrThrow<Schema>(schemaPath);
         const errs = validateAgainstSchema(data, schema);
         if (errs.length) {
           warnings.push(`schema violations in ${name}.json: ${errs.slice(0, 10).join('; ')}`);
@@ -261,8 +264,7 @@ export function loadConfigFile<T extends object>(
   if (localData !== undefined && localData !== null) {
     merged = deepMerge(merged as object, localData) as T;
   }
-  if (entry) cache.set(filePath, { ...entry, localMtimeMs: localMtime });
-  return { data: merged as T, source: entry?.path ?? '', warnings };
+  return { data: merged as T, source, warnings };
 }
 
 /** Drop cached entries (all, or one config name). */

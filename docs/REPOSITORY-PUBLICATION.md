@@ -44,6 +44,32 @@ Use a clean checkout of the approved private commit. The product command updates
 checkout. Keep unrelated work out of it. Verify the remote commit after publication and check the
 live site separately. Local Git pushes do not require GitHub Actions minutes.
 
+## Rehearsing exact recovery offline
+
+Use a dedicated local vault outside both exports. Protect the vault as private data. Keep the
+receipt ID separately so a later restore can check the receipt and every object against it. Use
+clean private Git checkouts with the canonical origin or a local clone of this workspace. Pass full
+commit IDs. The supported targets are `EmmanuelOrtiz87/gentle-vanguard-public` and
+`gentlevanguard/gentlevanguard.github.io`. Run this sequence separately for each target.
+
+```powershell
+node --import tsx src/release/distribution-recovery.ts capture $vault $target $priorExport $priorSha $priorSource
+node --import tsx src/release/distribution-recovery.ts rehearse $vault $target $firstExport $sha $source $secondExport $priorId $newDirectory
+node --import tsx src/release/distribution-recovery.ts restore $vault $target $anotherNewDirectory $priorId
+```
+
+Set `$priorId` to the first command's returned `id`. Generate the two exports independently from the
+same inputs. Use the public exporter with `--skip-push` into empty directories for the product. For
+the website, use the static site builder and run the existing web QA gate on the candidate. Keep the
+installer and its sidecar fixed across product runs. Verify that both the source commit and any
+extra build inputs belong to the intended release before distribution.
+
+The rehearsal verifies matching receipt IDs and creates `current` and `previous` under a new
+directory. A restore writes only to a new directory. Trust the result only after exit code 0.
+Receipts bind the declared source SHA, target, version, staged Git tree and raw SHA-256 hashes. They
+verify files and paths. They do not attest how a supplied export was built, preserve ACLs or grant
+publication approval. The CLI never updates a live checkout or contacts a remote.
+
 ## Before changing GitHub visibility
 
 Run a secret and history review, confirm branch protection and verify that `PAT_SYNC` is configured
@@ -157,6 +183,14 @@ descarta sólo `.github/workflows`, reescribe el commit del mirror y reintenta u
 publica y el drift queda reportado con el comando de arreglo (`gh auth refresh -s workflow`).
 
 ## Release and Installer Distribution
+
+For a manual release, run `npm run release:manual -- vX.Y.Z --dry-run` first. This checks the local
+RDD receipt and previews notes without compiling or publishing. When the manual release builds NSIS,
+it materializes the approved tag's installer inputs under a fresh `.runtime/nsis-*` directory,
+verifies Git blobs and local Git LFS objects, then checks the generated file and its checksum.
+Missing LFS objects or a failed attempted build stop this path. The local Node dependencies and NSIS
+toolchain remain external inputs. Review signing and distribution policy independently. The
+standalone build below uses the current workspace.
 
 When a new version is released:
 
@@ -347,7 +381,7 @@ with both blob hashes.
   destination remote already serves that content, closing the silent gap where a different
   destination lagged and nobody noticed.
 
-## Distribución privada de apps nativas
+## Distribución de apps nativas
 
 El stack conserva la fuente de **GV Music**, **GV Agenda**, **GV Deck**, **GV Voice Studio** y **GV
 Connect**. Cada producto tiene un repositorio hermano con historial independiente. Kairós y los
@@ -360,14 +394,29 @@ correspondiente con
 nombre según el producto). Si figura como público, detené el envío privado y revisá el canal de
 distribución con el titular. Reintentar la sincronización no corrige la visibilidad.
 
+### GV Agenda pública
+
+Desde el 29 de diciembre de 2026 el titular conserva únicamente el canal público
+`EmmanuelOrtiz87/GV-Agenda` (ID 1502691582). Ejecutá `npm run apps:sync -- --check-agenda` con la
+copia hermana limpia. Este modo comprueba exclusivamente Agenda, incluso con la sincronización
+pausada. Exige identidad, visibilidad pública, repositorio activo original, rama predeterminada
+main, ambas URL y las ramas main y develop alineadas con la copia local. Calcula la exportación en
+una copia temporal y compara el árbol completo. Una diferencia exige revisión y un PR público
+autorizado. No se publica ni importa automáticamente. El hook del stack solo avanza su referencia
+interna si la comparación pasa. `--apply` requiere seleccionar destinos privados y rechaza Agenda
+incluso en una lista mixta.
+
+### Procedimiento de distribución
+
 1. Antes de editar, traé los cambios de cada repo privado con avance rápido. Si alguien modificó una
    copia, incorporá los cambios a la fuente nativa y revisá las diferencias antes de continuar.
 2. Para **Music, Agenda, Deck y Voice Studio**, prepará los cambios nativos en Git y ejecutá
    `npm run apps:private` para comparar el índice contra las copias hermanas (o filtrá una sola app,
    por ejemplo `npm run apps:private -- gv-voice-studio`).
-3. Revisá el diff y ejecutá `npm run apps:private -- --apply <app>` para crear el commit local de la
-   app. Se rechazan bajas, ramas inesperadas y cambios independientes. Tras clonar, ejecutá el mismo
-   comando con las fuentes iguales para registrar la primera referencia local.
+3. Solo para Music y Voice Studio, revisá el diff y ejecutá `npm run apps:private -- --apply <app>`
+   para crear el commit local de la app. Se rechazan bajas, ramas inesperadas y cambios
+   independientes. Tras clonar, ejecutá el mismo comando con las fuentes iguales para registrar la
+   primera referencia local.
 4. Para **GV Connect**, la entrega autónoma y el árbol del repositorio hermano `GV-Connect` se
    generan desde `apps/vanguard-connect/scripts/package-installer.ts --repository` (allowlist sin
    `.env`, perfiles ni laboratorio) y se validan con `npm test` (`scripts/standalone.test.mjs`)
@@ -377,19 +426,21 @@ distribución con el titular. Reintentar la sincronización no corrige la visibi
    `npm test` y `npm run build` en Voice Studio; `npm test` en Connect; y `personal/HOST.md` en Deck
    (`format-baseline.json` conserva los bytes base de los archivos intactos).
 6. Repetí la comparación. Revisá los cambios salientes y la visibilidad privada del destino antes
-   del push manual a cada repo. El comando no publica ni concede permisos. Compartí únicamente el
-   proyecto que corresponda, sin credenciales ni perfiles.
+   del push manual a cada repo privado. Agenda y Deck se verifican como canales públicos. El comando
+   no publica ni concede permisos. Compartí únicamente el proyecto que corresponda, sin credenciales
+   ni perfiles.
 
 ### Sincronización automática de las apps privadas
 
 En la copia principal del titular, los hooks post-commit y post-merge de Lefthook ejecutan
-`src/ops/private-apps-sync.ts` al confirmar en `main` o `develop` para Music, Agenda, Deck y Voice
-Studio. El origen es el stack privado y el punto de control de cada aplicación vive en
-`refs/gv-sync/gv-*`. Las copias independientes deben estar limpias en `main`, con `develop`
-integrada. El flujo revisa la identidad privada en GitHub, los destinos de lectura y escritura, los
-cambios independientes y las posibles credenciales, y publica `main` y `develop` de cada app en una
-operación Git atómica, sin forzar. GV Connect usa su propio empaquetador por versión
-(`package-installer.ts`), mientras Kairós y los proyectos de clientes quedan aparte en Sandbox.
+`src/ops/private-apps-sync.ts` al confirmar en `main` o `develop` para Music y Voice Studio. Agenda
+y Deck solo se comparan con sus repositorios públicos. El origen es el stack privado y el punto de
+control de cada aplicación vive en `refs/gv-sync/gv-*`. Las copias independientes deben estar
+limpias en `main`, con `develop` integrada. Para Music y Voice Studio, el flujo revisa la identidad
+privada en GitHub, los destinos de lectura y escritura, los cambios independientes y las posibles
+credenciales, y publica `main` y `develop` de cada app en una operación Git atómica, sin forzar. GV
+Connect usa su propio empaquetador por versión (`package-installer.ts`), mientras Kairós y los
+proyectos de clientes quedan aparte en Sandbox.
 
 Si aparece «Pendiente», el commit del stack se conserva. Revisá las diferencias con
 `npm run apps:private`, conciliá los cambios del repo hermano y usá `npm run apps:sync`. La

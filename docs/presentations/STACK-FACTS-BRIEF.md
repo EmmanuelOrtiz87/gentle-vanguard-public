@@ -1,6 +1,8 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # GentleVanguard · Stack facts de referencia
 
-Generados el 2026-12-21T19:09:20.666Z desde configuración, archivos y SQLite read-only. Fuente: [inventario JSON](../generated/stack-facts.json) y [Markdown](../generated/STACK-FACTS.md). Regenerar con npm run stack:facts y luego npm run docs:presentations:sync.
+Generados el 2026-12-21T19:09:20.666Z desde configuración, archivos y SQLite read-only. Fuente: inventario JSON (referencia interna) y Markdown (referencia interna). Regenerar con npm run stack:facts y luego npm run docs:presentations:sync.
 
 - Versión: 4.10.0.
 - Skills: 263 canónicas (265 indexadas, 29 críticas).

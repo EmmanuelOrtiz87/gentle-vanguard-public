@@ -16,6 +16,7 @@ import { readJsonOrThrow } from './json-io.js';
 import { getEffectiveProcessTimeout } from './timeout-config.js';
 import { printBanner } from '../cli/banner.js';
 import { getEmbeddingFreshnessHours } from '../skills/skill-embedder-incremental.js';
+import { healthyCodegraph } from '../security/gateguard-mcp.js';
 
 const ROOT = process.cwd();
 let quiet = false;
@@ -148,9 +149,9 @@ async function checkMCP(log: CheckLog) {
   const compile = () => {
     fs.mkdirSync(path.resolve(ROOT, '.runtime'), { recursive: true });
     return runAsync(
-      bin('npx'),
+      process.execPath,
       [
-        'tsc',
+        path.resolve(ROOT, 'node_modules/typescript/bin/tsc'),
         '--noEmit',
         '--noEmitOnError',
         '-p',
@@ -324,9 +325,9 @@ async function checkGateGuard(log: CheckLog) {
   );
   writeCheck(
     log,
-    'GateGuard responds',
-    r.status === 0,
-    r.status === 0 ? parseGateguardOutput(r.stdout) : 'TS execution failed',
+    'GateGuard · CodeGraph healthy',
+    r.status === 0 && healthyCodegraph(r.stdout),
+    r.stdout ? parseGateguardOutput(r.stdout) : 'TS execution failed',
   );
 }
 

@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { definitionHash } from '../../src/mcp/security-gateway/mcp-security-gateway.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import {
   classify,
@@ -41,13 +42,18 @@ describe('probe de operabilidad MCP', () => {
       join(root, 'config', 'mcp-registry.json'),
       JSON.stringify({ servers: [{ name: server, command: 'unused-offline-fixture' }] }),
     );
+    const definition = { name: tool, inputSchema: { type: 'object' } };
+    writeFileSync(
+      join(root, 'config', 'mcp-tool-pins.json'),
+      JSON.stringify({ [server]: { [tool]: definitionHash(definition) } }),
+    );
     const events: string[] = [];
     t.mock.method(Client.prototype, 'connect', async () => {
       events.push('connect');
     });
     t.mock.method(Client.prototype, 'listTools', async () => {
       events.push('list');
-      return { tools: [{ name: tool, inputSchema: { type: 'object' } }] };
+      return { tools: [definition] };
     });
     t.mock.method(Client.prototype, 'callTool', async ({ name }: { name: string }) => {
       events.push(name);

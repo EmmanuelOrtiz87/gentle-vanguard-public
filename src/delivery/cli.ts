@@ -42,8 +42,10 @@ import {
   getPrState,
   ghAvailable,
   ghRepo,
+  validRollbackTarget,
+  rollbackRemote,
 } from './git-adapter.js';
-import { runDeliveryGate } from './gate.js';
+import { runDeliveryGate, runDeliveryGateCli } from './gate.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -521,8 +523,23 @@ function approveFlow(runId: string, purpose: string): DeliveryResult {
 
 // ─── Rollback ────────────────────────────────────────────────────────────────
 
-function rollbackFlow(runId: string, scope: string, confirm: boolean): DeliveryResult {
-  const cp = loadCheckpoint(runId);
+type RollbackStore = {
+  load: typeof loadCheckpoint;
+  resume: (
+    id: string,
+  ) => Pick<DeliveryStateMachine, 'checkpointData' | 'canTransition' | 'transition'> | null;
+};
+
+export function rollbackFlow(
+  runId: string,
+  scope: string,
+  confirm: boolean,
+  store: RollbackStore = { load: loadCheckpoint, resume: DeliveryStateMachine.resume },
+): DeliveryResult {
+  if (!/^[\w-][\w.-]*$/.test(runId)) {
+    return { runId, state: 'blocked', exitCode: 2, message: 'Invalid rollback run ID' };
+  }
+  const cp = store.load(runId);
   if (!cp) {
     return {
       runId,
@@ -545,39 +562,53 @@ function rollbackFlow(runId: string, scope: string, confirm: boolean): DeliveryR
       if (sm) sm.transition('rolled_back', 'human', { scope });
       return { runId, state: 'rolled_back', exitCode: 0, message: 'Local worktree removed' };
     }
-    case 'branch': {
-      // Delete remote branch (via gh)
-      if (cp.branch && ghAvailable()) {
-        try {
-          execSync(`git push origin --delete ${cp.branch}`, {
-            cwd: ROOT,
-            windowsHide: true,
-            encoding: 'utf-8',
-          });
-        } catch {
-          /* branch may not exist */
-        }
-      }
-      const sm = DeliveryStateMachine.resume(runId);
-      if (sm) sm.transition('rolled_back', 'human', { scope });
-      return { runId, state: 'rolled_back', exitCode: 0, message: 'Branch deleted' };
-    }
+    case 'branch':
     case 'pr': {
-      // Close PR
-      if (cp.prNumber && ghAvailable()) {
-        try {
-          execSync(`gh pr close ${cp.prNumber}`, {
-            cwd: ROOT,
-            windowsHide: true,
-            encoding: 'utf-8',
-          });
-        } catch {
-          /* PR may already be closed */
-        }
+      const target =
+        scope === 'branch' ? { branch: cp.branch ?? '' } : { prNumber: cp.prNumber ?? 0 };
+      const fail = (message: string): DeliveryResult => ({
+        runId,
+        state: cp.state,
+        exitCode: 2,
+        message,
+      });
+      if (
+        cp.runId !== runId ||
+        !Number.isSafeInteger(cp.stateVersion) ||
+        !validRollbackTarget(target)
+      ) {
+        return fail('Invalid rollback target');
       }
-      const sm = DeliveryStateMachine.resume(runId);
-      if (sm) sm.transition('rolled_back', 'human', { scope });
-      return { runId, state: 'rolled_back', exitCode: 0, message: 'PR closed' };
+      // resume() computes the workspace hash, so reject invalid states first.
+      if (!DeliveryStateMachine.canTransition(cp.state, 'rolled_back')) {
+        return fail('Rollback not allowed in the current state');
+      }
+      const sm = store.resume(runId);
+      const current = sm?.checkpointData;
+      if (
+        !sm ||
+        !current ||
+        current.runId !== runId ||
+        current.stateVersion !== cp.stateVersion ||
+        current.state !== cp.state ||
+        current.branch !== cp.branch ||
+        current.prNumber !== cp.prNumber ||
+        !sm.canTransition('rolled_back')
+      ) {
+        return fail('Rollback checkpoint changed or unavailable');
+      }
+      if (!rollbackRemote(target)) return fail('Remote rollback failed or unavailable');
+      if (!sm.transition('rolled_back', 'human', { scope })) {
+        return fail(
+          'Remote action completed but rollback was not recorded. Inspect before retrying.',
+        );
+      }
+      return {
+        runId,
+        state: 'rolled_back',
+        exitCode: 0,
+        message: scope === 'pr' ? 'PR closed' : 'Branch deleted',
+      };
     }
     case 'promotion': {
       return {
@@ -701,19 +732,7 @@ function main(): void {
       break;
     }
     case 'gate': {
-      const stage = args.includes('--stage') ? args[args.indexOf('--stage') + 1] : 'pre-pr';
-      const json = args.includes('--json');
-      const quiet = args.includes('--quiet');
-      const force = args.includes('--force');
-      const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : '';
-      runDeliveryGate({ stage: stage as never, json, quiet, force, only })
-        .then((report) => {
-          process.exit(report.blocked ? 1 : 0);
-        })
-        .catch((err) => {
-          console.error(`Gate error: ${(err as Error).message}`);
-          process.exit(3);
-        });
+      void runDeliveryGateCli(args.slice(1)).then((code) => process.exit(code));
       return;
     }
     case 'list': {

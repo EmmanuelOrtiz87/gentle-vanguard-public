@@ -21,7 +21,7 @@
  * solo informa.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +30,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 
 import { GV_SURFACE, readSurfaceTree } from '../core/harness-surface.js';
-import { runHarnessLoop } from '../core/harness-loop.js';
+import { domainSchema, roundsSchema, prepareHarnessInput } from '../core/harness-mcp-input.js';
+import { proposalFromEdits, runHarnessLoop } from '../core/harness-loop.js';
 import { createOllamaSubstrate } from '../eval/ollama-substrate.js';
 import { createCliAgentSubstrate } from '../eval/cli-agent-substrate.js';
 
@@ -64,7 +65,7 @@ server.tool(
   { strict: z.boolean().optional() },
   async ({ strict }) => {
     const { diagnose } = await import('../tools/harness-doctor.js');
-    const tree = readSurfaceTree(GV_SURFACE, ROOT);
+    const tree = readSurfaceTree(GV_SURFACE, ROOT, { rejectLinks: true });
     const report = diagnose(GV_SURFACE, tree);
     return {
       content: [
@@ -95,7 +96,7 @@ server.tool(
     limit: z.number().optional().describe('cantidad maxima de paths a listar (default 200)'),
   },
   async ({ path, limit }) => {
-    const tree = readSurfaceTree(GV_SURFACE, ROOT);
+    const tree = readSurfaceTree(GV_SURFACE, ROOT, { rejectLinks: true });
     if (path) {
       const content = tree[path];
       if (content === undefined) {
@@ -127,21 +128,24 @@ server.tool(
   'Corre el bucle de auto-mejora: propone una regla (o usa las propuestas indicadas), ejecuta las variantes, compara a ciegas y mide con el juez. Tarda minutos.',
   {
     task: z.string().describe('la tarea, con sus datos embebidos si hace falta'),
-    domain: z.string().describe('dominio de trabajo (kebab-case)'),
-    k: z.number().optional().describe('k del bucle (default 1)'),
+    domain: domainSchema.describe('dominio de trabajo (kebab-case)'),
+    k: roundsSchema.optional().describe('rondas del bucle, 1 a 4 (default 1)'),
     mode: z.enum(['agg', 'seq']).optional().describe('agg: ancho (default) | seq: profundo'),
     judge_file: z.string().optional().describe('ruta a los checks del juez (JSON)'),
-    propose_auto: z.boolean().optional().describe('que el proposer genere las reglas'),
+    propose_auto: z.boolean().optional().describe('modo automático sin directorios. De lo contrario se requieren proposal_a y proposal_b relativos'),
     proposal_a: z.string().optional().describe('directorio de la propuesta invariante'),
     proposal_b: z.string().optional().describe('directorio de la propuesta de dominio'),
     model: z.string().optional().describe('modelo local de Ollama (default qwen2.5-coder:7b)'),
     substrate: z
       .enum(['ollama', 'codex'])
       .optional()
-      .describe('ollama (local, default) | codex (CLI headless gpt-6-luna, consume cuota ChatGPT)'),
+      .describe('ollama (local, default) | codex (CLI headless gpt-6-luna, requiere permiso de cuota en el servidor)'),
   },
   async ({ task, domain, k, mode, judge_file, propose_auto, proposal_a, proposal_b, model, substrate: substrateKind }) => {
-    const baseTree = readSurfaceTree(GV_SURFACE, ROOT);
+    const { taskId, output, edits, judge } = prepareHarnessInput(ROOT, {
+      domain, k, judge_file, propose_auto, proposal_a, proposal_b, substrate: substrateKind,
+    });
+    const baseTree = readSurfaceTree(GV_SURFACE, ROOT, { rejectLinks: true });
     const basePrompt = baseTree['AGENTS.md'] ?? '';
     const substrate =
       substrateKind === 'codex'
@@ -158,33 +162,14 @@ server.tool(
           })
         : createOllamaSubstrate({ model: model ?? 'qwen2.5-coder:7b' });
 
-    const { proposalFromDirectory, proposalFromEdits } = await import('../core/harness-loop.js');
-    const proposals = propose_auto
-      ? [
-          proposalFromEdits('invariante', 'invariant', 'Propuesta transversal automatica', {}),
-          proposalFromEdits('dominio', 'domain', 'Propuesta de dominio automatica', {}),
-        ]
-      : [
-          proposalFromDirectory(
-            'invariante',
-            'invariant',
-            'Edicion invariante',
-            resolve(ROOT, proposal_a ?? '.')
-          ),
-          proposalFromDirectory(
-            'dominio',
-            'domain',
-            'Edicion de dominio',
-            resolve(ROOT, proposal_b ?? '.')
-          ),
-        ];
-
-    const judge = judge_file
-      ? (JSON.parse(readFileSync(resolve(ROOT, judge_file), 'utf-8')) as Record<string, unknown>)
-      : undefined;
-
+    const proposals = [
+      proposalFromEdits('invariante', 'invariant', 'Propuesta transversal', edits?.[0] ?? {}),
+      proposalFromEdits('dominio', 'domain', 'Propuesta de dominio', edits?.[1] ?? {}),
+    ];
+    mkdirSync(output, {recursive:true});
+    const directory = mkdtempSync(join(output, `mcp-${domain}-`));
     const result = await runHarnessLoop({
-      taskId: `${domain}-${k ?? 1}`,
+      taskId,
       domain,
       task,
       k: k ?? 1,
@@ -193,10 +178,10 @@ server.tool(
       basePrompt,
       proposals,
       substrate,
-      judge: judge as never,
+      judge,
       proposer: propose_auto ? { substrate, domain } : undefined,
-      workDir: join(ROOT, '.runtime', 'harness-loop', `mcp-${domain}-${Date.now()}`),
-      outDir: join(ROOT, '.runtime', 'harness-loop', `mcp-${domain}-${Date.now()}`),
+      workDir: directory,
+      outDir: directory,
       repoRoot: ROOT,
     });
 
@@ -234,7 +219,7 @@ server.tool(
   {},
   async () => {
     const { auditRules } = await import('../eval/rules-audit.js');
-    const tree = readSurfaceTree(GV_SURFACE, ROOT);
+    const tree = readSurfaceTree(GV_SURFACE, ROOT, { rejectLinks: true });
     const audit = auditRules(tree);
     return {
       content: [

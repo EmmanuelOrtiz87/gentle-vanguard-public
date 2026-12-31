@@ -16,7 +16,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import Database from 'better-sqlite3';
+import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runSync } from '../../adapters/command-runner.js';
@@ -277,6 +277,10 @@ function emitAppliedEvent(
   try {
     const dbPath = join(process.cwd(), '.runtime', 'gentle-vanguard.db');
     if (!existsSync(dbPath)) return;
+    // Only applied plans need native SQLite. SEA's built-in require cannot load addons.
+    const Database = createRequire(import.meta.url ?? process.execPath)(
+      'better-sqlite3',
+    ) as typeof import('better-sqlite3');
     const db = new Database(dbPath);
     try {
       db.prepare(

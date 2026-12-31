@@ -152,11 +152,11 @@ export function evaluateAction(
   action: SecurityAction,
   content?: string,
   mode: SecurityMode = 'prompt',
-  apiKey?: string,
+  _apiKey?: string,
   authenticated = false,
 ): SecurityActionResult {
   const restrictedActions = new Set<SecurityAction>(['enable', 'disable', 'audit', 'scan']);
-  if (restrictedActions.has(action) && !authenticated && !apiKey) {
+  if (restrictedActions.has(action) && authenticated !== true) {
     return {
       status: 'AUTH_REQUIRED',
       requireAuth: true,

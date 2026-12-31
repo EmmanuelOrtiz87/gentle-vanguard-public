@@ -4,13 +4,19 @@
  * Verifies coverage parsing, threshold computation and config loading.
  */
 
+import { runSync } from '../../src/core/run-command.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { writeFileSync, mkdtempSync, rmSync, readFileSync } from 'fs';
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
   pct,
+  coverageBudget,
+  coverageSpace,
+  coverageDestination,
+  coverageOutcome,
+  coverageInvocation,
   parseCoverage,
   loadConfig,
   parseArgs,
@@ -118,4 +124,131 @@ describe('Coverage Runner', () => {
       process.argv = saved;
     }
   });
+});
+
+it('c8 actually produces the report at the configured location', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'gv-c8-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const out = join(root, 'custom reports');
+  const probe = join(root, 'sample.cjs');
+  // c8 defaults its clean target to the inherited NODE_V8_COVERAGE directory.
+  const parent = join(root, 'outer');
+  const sentinel = join(parent, 'existing');
+  mkdirSync(parent);
+  writeFileSync(sentinel, 'existing');
+  writeFileSync(probe, 'module.exports = 42;');
+  const result = runSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, '../../node_modules/c8/bin/c8.js'),
+      '--temp-directory',
+      join(root, 'child-v8'),
+      '--reporter',
+      'json',
+      ...coverageDestination(out),
+      process.execPath,
+      probe,
+    ],
+    { cwd: root, timeout: 30000, env: { NODE_V8_COVERAGE: parent } },
+  );
+  assert.equal(readFileSync(sentinel, 'utf8'), 'existing');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(parseCoverage(join(out, 'coverage-final.json'))[probe].statements, 100);
+});
+
+it('full coverage delegates every batch and engine to the native selector', () => {
+  assert.deepEqual(coverageInvocation(false), [
+    '--import',
+    'tsx',
+    'src/review/test-runner-optimized.ts',
+    '--all',
+    '--parallel',
+    '1',
+    '--verbose',
+  ]);
+  assert.ok(coverageInvocation(true).includes('--quick'));
+  assert.ok(!coverageInvocation(true).includes('--all'));
+});
+
+it('partial reports cannot hide suite, reporter or execution failures', () => {
+  const ok = { status: 0, signal: null };
+  const fail = { status: 1, signal: null };
+  const killed = { status: null, signal: 'SIGTERM' };
+  const outcome = (
+    tests: typeof ok | typeof killed,
+    report: typeof ok | typeof killed,
+    produced = true,
+    enforce = true,
+    failed = false,
+  ) => coverageOutcome(tests, report, produced, enforce, failed);
+  assert.equal(outcome(ok, ok).exitCode, 0);
+  assert.equal(outcome(fail, ok).reason, 'tests-failed');
+  assert.equal(outcome(fail, ok, true, false).exitCode, 1);
+  assert.equal(outcome(ok, fail).reason, 'c8-failed');
+  assert.equal(outcome(ok, fail).testsPassed, true);
+  assert.equal(outcome(killed, ok).exitCode, 2);
+  assert.equal(outcome(ok, killed).exitCode, 2);
+  assert.equal(outcome(ok, ok, false).exitCode, 2);
+  assert.equal(outcome(ok, ok, true, true, true).exitCode, 1);
+  assert.equal(outcome(ok, ok, true, false, true).exitCode, 0);
+});
+
+it('c8 merges isolated V8 processes without changing an existing report', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'gv-c8-report-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const raw = join(root, 'raw');
+  const out = join(root, 'reports');
+  const previous = join(root, 'coverage-final.json');
+  writeFileSync(previous, 'existing');
+  const probes = ['one.cjs', 'two.cjs', 'absent.cjs'];
+  for (const file of probes) {
+    writeFileSync(join(root, file), 'module.exports = 42;');
+    if (file === 'absent.cjs') continue;
+    const r = runSync(process.execPath, [file], {
+      cwd: root,
+      env: { NODE_V8_COVERAGE: raw },
+      timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const reporter = runSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, '../../node_modules/c8/bin/c8.js'),
+      'report',
+      '--temp-directory',
+      raw,
+      '--reporter',
+      'json',
+      '--all',
+      '--include',
+      '*.cjs',
+      ...coverageDestination(out),
+    ],
+    { cwd: root, timeout: 30000 },
+  );
+  assert.equal(reporter.status, 0, reporter.stderr);
+  const report = parseCoverage(join(out, 'coverage-final.json'));
+  assert.deepEqual(
+    probes.map((file) => report[join(root, file)].statements),
+    [100, 100, 0],
+  );
+  assert.equal(readFileSync(previous, 'utf8'), 'existing');
+});
+
+it('reserves D5 and V8 at the exact boundary using only the larger store with WAL', (t) => {
+  const floor = 10 * 1024 ** 3;
+  assert.equal(coverageBudget(floor + 30, 10, 9).ok, true);
+  assert.equal(coverageBudget(floor + 29, 9, 10).ok, false);
+  assert.throws(() => coverageBudget(NaN, 10, 9));
+  const root = mkdtempSync(join(tmpdir(), 'gv-q4-space-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const db = join(root, 'engram.db');
+  assert.equal(coverageSpace(root, root, db).required, floor);
+  mkdirSync(join(root, '.runtime'));
+  writeFileSync(join(root, '.runtime', 'gentle-vanguard.db'), 'abcdefgh');
+  writeFileSync(db, '123');
+  writeFileSync(db + '-wal', '456789');
+  assert.equal(coverageSpace(root, root, db).required, floor + 27);
+  assert.throws(() => coverageSpace(root, root, root), /database file/);
 });

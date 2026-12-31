@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # DESIGN DECISIONS LOG — Registro de decisiones de diseño y marca
 
 > **Patrón:** `rules/HOMOLOGACION-MULTI-TOOL.md` (log de decisiones + anti-repetición). **Regla:**
@@ -147,7 +149,7 @@ clientes. La lectura runtime normaliza CSS compilado con el navegador y evita tr
 sonda; la regresión conserva la detección de colores incorrectos. El control de Agenda deja de
 aceptar azure/purple históricos como canon. Base de 21 superficies/84 casos comprobada; el smoke de
 idioma no certifica traducciones completas. Brechas, waivers y revisión documental se mantienen
-explícitos en [la matriz](../design/10-native-homologation-2026-10-18.md), sin declarar homologación
+explícitos en la matriz (referencia interna), sin declarar homologación
 integral por aprobar tokens.
 
 ## 2. Matriz de estatus de identidades (VEREDICTO ÚNICO)

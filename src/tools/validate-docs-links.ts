@@ -15,7 +15,6 @@ const IGNORED = new Set([
   '.antigravity',
   '.opencode',
   '.kilo',
-  '.windsurf',
   'build',
   'graphify-out',
   'knowledge-base',
@@ -42,7 +41,16 @@ function isCanonical(file: string): boolean {
   const rel = relative(ROOT, file).replaceAll('\\', '/');
   return (
     !rel.includes('/') ||
-    ['docs/README.md', 'docs/brand/README.md', 'docs/marketing/README.md', 'docs/operations/README.md', 'docs/presentations/README.md', 'docs/status/CANONICAL-STATUS.md', 'docs/status/PRESENCIA-PUBLICA-Y-DISENO.md', 'docs/marketing/campaigns/2026-10-gv-social-v2/README.md'].includes(rel) ||
+    [
+      'docs/README.md',
+      'docs/brand/README.md',
+      'docs/marketing/README.md',
+      'docs/operations/README.md',
+      'docs/presentations/README.md',
+      'docs/status/CANONICAL-STATUS.md',
+      'docs/status/PRESENCIA-PUBLICA-Y-DISENO.md',
+      'docs/marketing/campaigns/2026-10-gv-social-v2/README.md',
+    ].includes(rel) ||
     rel.startsWith('docs/architecture/') ||
     rel === 'docs/stack-manual-modules.md' ||
     rel === 'docs/stack-manual-full.md' ||
@@ -81,5 +89,7 @@ if (broken.length) {
   console.error(`Found ${broken.length} broken local Markdown link(s).`);
   process.exitCode = 1;
 } else {
-  console.log(`[DOCS] PASS — ${files.length}/${allFiles.length} canonical Markdown files, no broken local links.`);
+  console.log(
+    `[DOCS] PASS — ${files.length}/${allFiles.length} canonical Markdown files, no broken local links.`,
+  );
 }

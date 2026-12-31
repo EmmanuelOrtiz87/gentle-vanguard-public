@@ -155,10 +155,23 @@ test('installation PASS does not certify runtime task execution', () => {
   assert.equal(surfaceQualification('PASS').level, 'declared');
   assert.equal(surfaceQualification('PASS').qualified, false);
 });
-test('binding requires successful resolver with a nonempty host-returned identity', () => {
-  assert.equal(assessBinding(0, '{}'), false);
-  assert.equal(assessBinding(1, '{"session_id":"host-returned"}'), false);
-  assert.equal(assessBinding(0, '{"session_id":"host-returned"}'), true);
+test('binding requires a successful resolver returning the exact host identity', () => {
+  const receipt = JSON.stringify({ session_id: 'host-returned' });
+  assert.equal(assessBinding(0, receipt, 'host-returned'), true);
+  for (const invalid of [
+    '{}',
+    'null',
+    '{',
+    '{"session_id":123}',
+    '{"session_id":"host-returned "}',
+  ]) {
+    assert.equal(assessBinding(0, invalid, 'host-returned'), false);
+  }
+  for (const status of [1, null])
+    assert.equal(assessBinding(status, receipt, 'host-returned'), false);
+  for (const id of [undefined, '', '  ', 'foreign'])
+    assert.equal(assessBinding(0, receipt, id), false);
+  assert.equal(assessBinding(0, '{"session_id":" "}', ' '), false);
 });
 test('model error, fallback, or a marker without accepted output never qualifies SDD', () => {
   const answer =

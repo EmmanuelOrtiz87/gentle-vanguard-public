@@ -1,9 +1,11 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Plugin Architecture Specification
 
 # FF-011: Extensibility contract for third-party plugins
 
 > **Referencia histórica de v2.9.0**. Para operar usá
-> [el gestor local](../product/PLUGIN-SYSTEM.md). El diseño PowerShell de este documento no describe
+> el gestor local (referencia interna). El diseño PowerShell de este documento no describe
 > la ejecución actual de plugins TypeScript. **Core scripts**: `src/skills/plugins-discovery.ts`,
 > `plugin-loader.ps1`
 

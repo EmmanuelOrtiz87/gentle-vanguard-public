@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
 import { fallbackRank } from './model-cost.js';
+import { isHealthCacheFresh } from './model-health-freshness.js';
 
 const ROOT = process.cwd();
 const HEALTH_REGISTRY_PATH = join(ROOT, 'config', 'model-health-registry.json');
@@ -30,7 +31,7 @@ interface ModelHealthRegistry {
     {
       provider: string;
       capabilities?: string[];
-      health: { status: string };
+      health: { status: string; lastChecked?: string | null };
       fallbackChain: string[];
     }
   >;
@@ -81,11 +82,13 @@ function getNextAvailableModel(currentModel: string): string | null {
   const fallbackChain = registry.models[currentModel].fallbackChain || [];
 
   const ids = new Set([...fallbackChain, registry.routingRules.subagents.default]);
+  const now = Date.now();
   const available = [...ids].filter(
     (id) =>
       id !== currentModel &&
       registry.models[id]?.capabilities?.includes('tools') &&
-      registry.models[id].health?.status === 'available',
+      registry.models[id].health?.status === 'available' &&
+      isHealthCacheFresh(registry.models[id].health, now),
   );
   available.sort(
     (a, b) => fallbackRank(a, registry.models[a]) - fallbackRank(b, registry.models[b]),
@@ -165,9 +168,16 @@ function watchAgentErrors(agentName: string): void {
 
   console.log(`👁️  Monitoreando: ${sessionWatchPath}`);
 
-  // Monitoreo simple con polling cada 5 segundos
+  // El aviso sigue en recentErrors tras cambiar de modelo. Recordar solo conmutaciones
+  // exitosas permite volver a buscar una alternativa si no había ninguna disponible.
+  const switched = new Map<string, number>();
+  const windowMs = 30_000;
   setInterval(() => {
     try {
+      const now = Date.now();
+      for (const [key, expires] of switched) {
+        if (expires <= now) switched.delete(key);
+      }
       const currentState = readFileSync(sessionWatchPath, 'utf-8');
       const data = JSON.parse(currentState);
 
@@ -178,33 +188,34 @@ function watchAgentErrors(agentName: string): void {
         text?: string;
       }
       const errors: SessionError[] = data.recentErrors || [];
-      const recentErrors = errors.filter(
-        (error) => error.timestamp && Date.now() - new Date(error.timestamp).getTime() < 30000, // Últimos 30 segundos
-      );
+      for (const error of errors) {
+        if (typeof error?.timestamp !== 'string') continue;
+        const stamp = Date.parse(error.timestamp);
+        if (!Number.isFinite(stamp) || stamp > now || now - stamp >= windowMs) continue;
+        const errorMessage = error.message || error.text || '';
+        if (typeof errorMessage !== 'string') continue;
+        const key = JSON.stringify([stamp, errorMessage]);
+        if (switched.has(key)) continue;
+        console.log(`[AGENT-ERROR] ${agentName}: ${errorMessage.substring(0, 100)}...`);
 
-      if (recentErrors.length > 0) {
-        recentErrors.forEach((error) => {
-          const errorMessage = error.message || error.text || '';
-          console.log(`[AGENT-ERROR] ${agentName}: ${errorMessage.substring(0, 100)}...`);
+        if (isQuotaExceeded(errorMessage)) {
+          console.log(`⚠️  Cuota agotada detectada para ${agentName}`);
 
-          if (isQuotaExceeded(errorMessage)) {
-            console.log(`⚠️  Cuota agotada detectada para ${agentName}`);
+          // Obtener modelo actual
+          const currentModel = getCurrentModel();
+          const nextModel = getNextAvailableModel(currentModel);
 
-            // Obtener modelo actual
-            const currentModel = getCurrentModel();
-            const nextModel = getNextAvailableModel(currentModel);
-
-            if (nextModel) {
-              console.log(`🔄 Cambiando a modelo: ${nextModel}`);
-              switchActiveModel(
-                nextModel,
-                `Cuota agotada en ${currentModel} para agente ${agentName}`,
-              );
-            } else {
-              console.log(`❌ No hay modelo disponible para fallback`);
-            }
+          if (nextModel) {
+            console.log(`🔄 Cambiando a modelo: ${nextModel}`);
+            const changed = switchActiveModel(
+              nextModel,
+              `Cuota agotada en ${currentModel} para agente ${agentName}`,
+            );
+            if (changed) switched.set(key, stamp + windowMs);
+          } else {
+            console.log(`❌ No hay modelo disponible para fallback`);
           }
-        });
+        }
       }
     } catch {
       // Ignorar errores temporales

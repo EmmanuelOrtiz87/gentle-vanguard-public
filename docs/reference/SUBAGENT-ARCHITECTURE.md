@@ -1,3 +1,5 @@
+> [Guía vigente de instalación y uso](../getting-started/README.md). Las rutas, cifras y herramientas de versiones anteriores se conservan como referencia histórica.
+
 # Subagent Architecture
 
 ## 1. Purpose
@@ -335,7 +337,7 @@ Metrics are persisted to Engram with topic_key `metrics/subagent-delegation` for
 ## 15. Implementation Reference
 
 **Full specification**: See
-[skills/multi-agent-registry/SKILL.md](../../skills/multi-agent-registry/SKILL.md)
+skills/multi-agent-registry/SKILL.md (referencia interna)
 
 **Skill mapping matrix**: 35+ skills distributed across 29 agents with zero overlap redundancy. See
 `config/subagent-mapping.json` for the complete agent→skill matrix and `config/auto-delegation.json`

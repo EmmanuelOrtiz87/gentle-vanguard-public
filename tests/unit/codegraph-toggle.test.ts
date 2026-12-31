@@ -31,7 +31,7 @@ function fixtureRoot(options: { withMcp?: boolean; withPolicy?: boolean } = {}):
             codegraph: {
               role: 'code-intelligence',
               activation: 'disabled-by-policy',
-              surfaces: { repo: 'disabled-by-policy', zcode: 'disabled-by-policy' },
+              surfaces: { repo: 'disabled-by-policy', codex: 'disabled-by-policy' },
             },
           },
         },

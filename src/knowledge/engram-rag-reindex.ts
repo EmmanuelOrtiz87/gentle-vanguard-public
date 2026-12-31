@@ -1,94 +1,47 @@
-#!/usr/bin/env node
+// Compatibility entry point. Engram maintains FTS5 via triggers.
+import Database from 'better-sqlite3';
+import { statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { resolveEngramDbPath } from './engram-paths.js';
 
-import { runSync } from '../core/run-command.js';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join, resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-interface EngramRagReindexArgs {
-  project: string;
-  exportFile: string;
-}
-
-function parseArgs(): EngramRagReindexArgs {
-  const raw = process.argv.slice(2);
-  return {
-    project: extractArg(raw, '--project') || '',
-    exportFile: extractArg(raw, '--export-file') || '',
-  };
-}
-
-function extractArg(args: string[], name: string): string | undefined {
-  const idx = args.indexOf(name);
-  if (idx !== -1 && idx + 1 < args.length) return args[idx + 1];
-  return undefined;
-}
-
-function findRepoRoot(dir: string): string {
-  const envDir = process.env.GENTLE_VANGUARD_BASE_DIR;
-  if (envDir && existsSync(envDir)) return envDir;
-  let current = resolve(dir);
-  while (current) {
-    if (existsSync(join(current, 'config', 'orchestrator.json'))) return current;
-    const parent = resolve(current, '..');
-    if (parent === current) break;
-    current = parent;
-  }
-  return dir;
-}
-
-function log(m: string, _c = 'Cyan'): void {
-  console.log(`[ENGRAM-RAG-REINDEX] ${m}`);
-}
-
-function main(): void {
-  const args = parseArgs();
-  const repoRoot = findRepoRoot(__dirname);
-  const indexDir = join(repoRoot, '.session', 'engram-rag');
-  const indexFile = join(indexDir, 'vector-index.json');
-  const metaFile = join(indexDir, 'index-meta.json');
-  const tmpExport = join(indexDir, '_export-tmp.json');
-
-  log('Starting full re-index...');
-
-  if (existsSync(indexFile)) {
-    rmSync(indexFile, { force: true });
-    log('Removed existing index file');
-  }
-  if (existsSync(metaFile)) {
-    rmSync(metaFile, { force: true });
-    log('Removed existing index metadata');
-  }
-  if (existsSync(tmpExport)) {
-    rmSync(tmpExport, { force: true });
-  }
-
-  // The legacy engram-vector-index.ps1 was removed in Phase 1 cleanup.
-  // Freshness is maintained via `engram export` (native CLI).
+export function probeEngramFts(path = resolveEngramDbPath(), project = 'gentle-vanguard') {
+  if (project.trim().length < 3 || project.includes('\0'))
+    return { status: 'FAIL', reason: 'invalid-project' } as const;
   try {
-    runSync('engram', ['--version'], { stdio: 'pipe' });
-    const exportArgs = ['export', tmpExport];
-    if (args.project) exportArgs.push('--project', args.project);
-    runSync('engram', exportArgs, { stdio: 'pipe' });
-    if (existsSync(tmpExport)) rmSync(tmpExport, { force: true });
-    log('engram export completed', 'Green');
+    if (!statSync(path, { throwIfNoEntry: false }))
+      return { status: 'WARN', reason: 'missing-database' } as const;
+    const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 2000 });
+    try {
+      return db.transaction(() => {
+        const live = db
+          .prepare('SELECT count(*) FROM observations WHERE project=? AND deleted_at IS NULL')
+          .pluck()
+          .get(project) as number;
+        if (!live) return { status: 'WARN', reason: 'empty-project' } as const;
+        // External content tables can return all rows without MATCH, even when the index is empty.
+        const indexed = db
+          .prepare(
+            'SELECT count(*) FROM observations_fts JOIN observations o ON o.id=observations_fts.rowid WHERE observations_fts MATCH ? AND o.project=? AND o.deleted_at IS NULL',
+          )
+          .pluck()
+          .get('project : "' + project.replaceAll('"', '""') + '"', project) as number;
+        return indexed === live
+          ? ({ status: 'PASS', reason: 'project-match', live, indexed } as const)
+          : ({ status: 'FAIL', reason: 'incomplete-index', live, indexed } as const);
+      })();
+    } finally {
+      db.close();
+    }
   } catch {
-    log('engram CLI not available', 'Yellow');
+    return { status: 'FAIL', reason: 'unreadable-database-or-index' } as const;
   }
-
-  const ragLog = join(repoRoot, '.atl', 'rag-reindex.log');
-  const ragLogDir = dirname(ragLog);
-  mkdirSync(ragLogDir, { recursive: true });
-  const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  writeFileSync(
-    ragLog,
-    `[RAG-REINDEX] ${ts} — completed — project=${args.project || 'all'} — method=engram-export`,
-    'utf8',
-  );
-  log(`Freshness log: ${ragLog}`, 'Green');
 }
-
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2);
+  const result =
+    args.length === 0 || (args.length === 2 && args[0] === '--project')
+      ? probeEngramFts(undefined, args[1])
+      : { status: 'FAIL', reason: 'invalid-arguments' };
+  console.log(JSON.stringify(result));
+  process.exitCode = result.status === 'PASS' ? 0 : result.status === 'WARN' ? 2 : 1;
+}
